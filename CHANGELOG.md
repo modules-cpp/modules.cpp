@@ -48,6 +48,7 @@ Linux SDL environments.
 - **GCC 14 aggregate initialization crash.** Avoided compiler crash in
   manifest parsing when handling sketch profiles.
 
+
 ## [v1.3.3] — 2026-10-07
 
 Something to build beyond the checkout with. v1.3.3 lets an application

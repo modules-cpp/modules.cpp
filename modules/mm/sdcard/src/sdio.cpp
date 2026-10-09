@@ -63,6 +63,15 @@ mm::fs::Status SdioCard::forget(mm::fs::Status status) {
     return status;
 }
 
+// A transfer that failed on the identified card: the next identification
+// asks for half the clock this one ran at.
+mm::fs::Status SdioCard::slow_down(mm::fs::Status status) {
+    if ((status == mm::fs::Status::Timeout || status == mm::fs::Status::TransportError) &&
+        clock_hz_ != 0)
+        clock_limit_hz_ = std::max(clock_hz_ / 2, slowest_data_clock_hz);
+    return forget(status);
+}
+
 mm::fs::Status SdioCard::command(unsigned int index, std::uint32_t argument,
                                  mm::mcu::SdioResponse response,
                                  std::span<std::uint32_t> words) {
@@ -164,7 +173,10 @@ mm::fs::Status SdioCard::initialize() {
         if (status != mm::fs::Status::Ok) return forget(status);
     }
 
-    status = from(mm::mcu::sdio_clock(wiring_.instance, wiring_.data_clock_hz, actual));
+    const auto data_hz = clock_limit_hz_ != 0
+                             ? std::min(wiring_.data_clock_hz, clock_limit_hz_)
+                             : wiring_.data_clock_hz;
+    status = from(mm::mcu::sdio_clock(wiring_.instance, data_hz, actual));
     if (status != mm::fs::Status::Ok) return forget(status);
     clock_hz_ = actual;
     ready_ = true;
@@ -197,7 +209,7 @@ mm::fs::Status SdioCard::read(std::uint64_t block, std::span<std::byte> data) {
                                              std::span{bounce_}, block_size));
             if (status == mm::fs::Status::Ok && (response & status_errors) != 0)
                 status = mm::fs::Status::TransportError;
-            if (status != mm::fs::Status::Ok) return forget(status);
+            if (status != mm::fs::Status::Ok) return slow_down(status);
             std::copy_n(bounce_, block_size, data.begin());
             data = data.subspan(block_size);
             ++block;
@@ -221,7 +233,7 @@ mm::fs::Status SdioCard::read(std::uint64_t block, std::span<std::byte> data) {
             const auto stopped = status_command(12, 0, mm::mcu::SdioResponse::ShortBusy);
             if (status == mm::fs::Status::Ok) status = stopped;
         }
-        if (status != mm::fs::Status::Ok) return forget(status);
+        if (status != mm::fs::Status::Ok) return slow_down(status);
         data = data.subspan(blocks * block_size);
         block += blocks;
     }
@@ -245,10 +257,10 @@ mm::fs::Status SdioCard::write(std::uint64_t block, std::span<const std::byte> d
         const auto stopped = status_command(12, 0, mm::mcu::SdioResponse::ShortBusy);
         if (status == mm::fs::Status::Ok) status = stopped;
     }
-    if (status != mm::fs::Status::Ok) return forget(status);
+    if (status != mm::fs::Status::Ok) return slow_down(status);
     // CMD13 reports a write the card accepted and then failed to program.
     status = status_command(13, rca_ << 16, mm::mcu::SdioResponse::Short);
-    return status == mm::fs::Status::Ok ? status : forget(status);
+    return status == mm::fs::Status::Ok ? status : slow_down(status);
 }
 
 mm::fs::Status SdioCard::sync() { return mm::fs::Status::Ok; }

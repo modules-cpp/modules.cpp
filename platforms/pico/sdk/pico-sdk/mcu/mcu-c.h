@@ -134,6 +134,30 @@ int mm_pico_mcu_sdio_write(unsigned int instance, unsigned int index, uint32_t a
                            unsigned int block_size);
 int mm_pico_mcu_sdio_release(unsigned int instance);
 
+// A bring-up diagnostic: why the last failed sdio transfer failed. reason is
+// one of MM_PICO_SDIO_FAIL_*, index the command, response the R1 when one
+// came, and words the data words a read had received when it gave up.
+enum {
+    MM_PICO_SDIO_FAIL_NONE = 0,
+    MM_PICO_SDIO_FAIL_RESPONSE_TIMEOUT = 1,
+    MM_PICO_SDIO_FAIL_RESPONSE_FRAME = 2,    // start, end bit, index, or CRC7
+    MM_PICO_SDIO_FAIL_STATUS_BITS = 3,       // R1 error bits set
+    MM_PICO_SDIO_FAIL_DATA_TIMEOUT = 4,
+    MM_PICO_SDIO_FAIL_DATA_CRC = 5,          // words: the block that failed
+    MM_PICO_SDIO_FAIL_BUSY_TIMEOUT = 6
+};
+typedef struct {
+    unsigned int reason;
+    unsigned int index;
+    uint32_t response;
+    unsigned int words;
+    unsigned int pc;      // the command state machine's, relative to its program
+    unsigned int pins;    // CLK, CMD, DAT0 to DAT3 in bits 0 to 5, when it gave up
+    unsigned int data_us; // a read's response to its last CRC word
+} mm_pico_sdio_failure_t;
+// The last read's response-to-last-CRC-word time, failed or not.
+unsigned int mm_pico_sdio_last_data_us(void);
+void mm_pico_sdio_last_failure(mm_pico_sdio_failure_t* failure);
 // The data region at the top of program flash, MM_BOARD_FLASH_REGION_BYTES
 // long and ending at PICO_FLASH_SIZE_BYTES. Offsets are bytes from its start.
 // UNSUPPORTED on a board whose region is zero bytes, or whose image reaches

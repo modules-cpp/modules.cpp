@@ -18,4 +18,6 @@ mm.sdcard's SdioCard on mm.mcu's sdio facility: clock GP19, CMD GP20, and
 DAT0 to DAT3 on GP21 to GP24, from Waveshare's schematic. Hardware SPI
 cannot reach this socket -- GP19 is an SPI transmit position, GP20 a
 receive one -- so SD mode over PIO is its only transport. rp2350_touch_lcd_28
-binds it. The card is identified at 400 kHz and runs at 25 MHz.
+binds it. The card is identified at 400 kHz and runs at 100 kHz: on this
+board it answers no command at 25 MHz and reads fail intermittently from 1 to
+12.5 MHz, so the data clock is held at 100 kHz, about 50 KB/s.

@@ -40,53 +40,6 @@
 #include "pio_usb.h"
 #endif
 
-// C++ without exceptions. Firmware lanes compile project C++ with
-// -fno-exceptions, but libstdc++'s headers still call its std::__throw_*
-// helpers -- std::string_view::substr past the end calls
-// __throw_out_of_range_fmt -- and the library's own versions of them throw,
-// which links the exception runtime and libgcc's unwinder, the unwinder into
-// RAM. These definitions stand in for every helper libstdc++'s functexcept.o
-// provides, so that member is never linked: each ends the program with the
-// message it would have thrown, which is what libstdc++ itself does when it
-// is built without exceptions. They are C, under the helpers' mangled names,
-// because the bridge compiles this file into every program and the module
-// build gives no other place outside a named module.
-__attribute__((noreturn)) void _ZSt16__throw_bad_castv(void);
-__attribute__((noreturn)) void _ZSt17__throw_bad_allocv(void);
-__attribute__((noreturn)) void _ZSt18__throw_bad_typeidv(void);
-__attribute__((noreturn)) void _ZSt21__throw_bad_exceptionv(void);
-__attribute__((noreturn)) void _ZSt28__throw_bad_array_new_lengthv(void);
-__attribute__((noreturn)) void _ZSt19__throw_logic_errorPKc(const char* what);
-__attribute__((noreturn)) void _ZSt19__throw_range_errorPKc(const char* what);
-__attribute__((noreturn)) void _ZSt20__throw_domain_errorPKc(const char* what);
-__attribute__((noreturn)) void _ZSt20__throw_length_errorPKc(const char* what);
-__attribute__((noreturn)) void _ZSt20__throw_out_of_rangePKc(const char* what);
-__attribute__((noreturn)) void _ZSt21__throw_runtime_errorPKc(const char* what);
-__attribute__((noreturn)) void _ZSt22__throw_overflow_errorPKc(const char* what);
-__attribute__((noreturn)) void _ZSt23__throw_underflow_errorPKc(const char* what);
-__attribute__((noreturn)) void _ZSt24__throw_invalid_argumentPKc(const char* what);
-__attribute__((noreturn)) void _ZSt24__throw_out_of_range_fmtPKcz(const char* what, ...);
-
-static void __attribute__((noreturn)) mm_pico_cxx_abort(const char* what) {
-    panic("C++ library error: %s", what != NULL ? what : "");
-}
-
-void _ZSt16__throw_bad_castv(void) { mm_pico_cxx_abort("std::bad_cast"); }
-void _ZSt17__throw_bad_allocv(void) { mm_pico_cxx_abort("std::bad_alloc"); }
-void _ZSt18__throw_bad_typeidv(void) { mm_pico_cxx_abort("std::bad_typeid"); }
-void _ZSt21__throw_bad_exceptionv(void) { mm_pico_cxx_abort("std::bad_exception"); }
-void _ZSt28__throw_bad_array_new_lengthv(void) { mm_pico_cxx_abort("std::bad_array_new_length"); }
-void _ZSt19__throw_logic_errorPKc(const char* what) { mm_pico_cxx_abort(what); }
-void _ZSt19__throw_range_errorPKc(const char* what) { mm_pico_cxx_abort(what); }
-void _ZSt20__throw_domain_errorPKc(const char* what) { mm_pico_cxx_abort(what); }
-void _ZSt20__throw_length_errorPKc(const char* what) { mm_pico_cxx_abort(what); }
-void _ZSt20__throw_out_of_rangePKc(const char* what) { mm_pico_cxx_abort(what); }
-void _ZSt21__throw_runtime_errorPKc(const char* what) { mm_pico_cxx_abort(what); }
-void _ZSt22__throw_overflow_errorPKc(const char* what) { mm_pico_cxx_abort(what); }
-void _ZSt23__throw_underflow_errorPKc(const char* what) { mm_pico_cxx_abort(what); }
-void _ZSt24__throw_invalid_argumentPKc(const char* what) { mm_pico_cxx_abort(what); }
-void _ZSt24__throw_out_of_range_fmtPKcz(const char* what, ...) { mm_pico_cxx_abort(what); }
-
 // The vendor surface: ext.pico, for code that wants Pico SDK specifically.
 
 static int mm_pico_stdio_attempted;
@@ -1009,7 +962,6 @@ int mm_pico_mcu_ticks_us(unsigned long* ticks) {
     return MM_PICO_MCU_OK;
 }
 
-#if MM_BOARD_HAS_I2S
 // I2S over PIO and DMA. One link, instance zero, the RP2350's and RP2040's
 // only form of I2S, since neither has the peripheral.
 //
@@ -1524,52 +1476,6 @@ int mm_pico_mcu_i2s_release(unsigned int instance) {
     return MM_PICO_MCU_OK;
 }
 
-#else
-// This board's table row leaves I2S out (MM_BOARD_HAS_I2S is 0): no PIO
-// programs and none of the link's DMA blocks and rings, about 5 KB of static
-// RAM, in the image. Every call answers Unsupported; releasing is Ok.
-int mm_pico_mcu_i2s_configure(unsigned int instance, unsigned int bit_clock,
-                              unsigned int word_clock, int has_transmit, unsigned int transmit,
-                              int has_receive, unsigned int receive, unsigned long rate_hz,
-                              unsigned int slot_bits) {
-    (void)instance; (void)bit_clock; (void)word_clock; (void)has_transmit; (void)transmit;
-    (void)has_receive; (void)receive; (void)rate_hz; (void)slot_bits;
-    return MM_PICO_MCU_UNSUPPORTED;
-}
-int mm_pico_mcu_i2s_rate(unsigned int instance, unsigned long long* numerator,
-                         unsigned long long* denominator) {
-    (void)instance; (void)numerator; (void)denominator;
-    return MM_PICO_MCU_UNSUPPORTED;
-}
-int mm_pico_mcu_i2s_start(unsigned int instance, int receive) {
-    (void)instance; (void)receive;
-    return MM_PICO_MCU_UNSUPPORTED;
-}
-int mm_pico_mcu_i2s_write(unsigned int instance, const uint32_t* words, size_t frames,
-                          size_t* accepted) {
-    (void)instance; (void)words; (void)frames; (void)accepted;
-    return MM_PICO_MCU_UNSUPPORTED;
-}
-int mm_pico_mcu_i2s_read(unsigned int instance, uint32_t* words, size_t frames,
-                         size_t* count) {
-    (void)instance; (void)words; (void)frames; (void)count;
-    return MM_PICO_MCU_UNSUPPORTED;
-}
-int mm_pico_mcu_i2s_progress(unsigned int instance, int receive,
-                             unsigned long long* completed, size_t* queued,
-                             unsigned long* missed) {
-    (void)instance; (void)receive; (void)completed; (void)queued; (void)missed;
-    return MM_PICO_MCU_UNSUPPORTED;
-}
-int mm_pico_mcu_i2s_stop(unsigned int instance, int receive) {
-    (void)instance; (void)receive;
-    return MM_PICO_MCU_UNSUPPORTED;
-}
-int mm_pico_mcu_i2s_release(unsigned int instance) {
-    return instance == 0 ? MM_PICO_MCU_OK : MM_PICO_MCU_UNSUPPORTED;
-}
-#endif  // MM_BOARD_HAS_I2S
-
 // A one-wire pulse-width-coded output over PIO, the WS2812's transport. One
 // state machine an instance runs four instructions, each bit taking t3 ticks
 // low, t1 high, and then t2 more high for a one or low for a zero:
@@ -1800,14 +1706,18 @@ int mm_pico_mcu_pulse_release(unsigned int instance) {
 //
 // Read state machine, in another PIO block, fed a nibble count less one; it
 // waits for a block's start bit on D0 and pushes its nibbles, the CRC16s
-// included, sampling two cycles after each rising edge it sees:
+// included, sampling three cycles after each rising edge it sees. A rising
+// edge counts only if CLK is still high two cycles later: a glitch on CLK
+// as the card switches its data lines -- the start bit switches all four at
+// once -- otherwise counts as an edge and shifts the block by a nibble.
 //
-//   0: pull block                         6: wait 0 pin CLK
-//   1: mov y, osr                         7: wait 1 pin CLK [1]
-//   2: mov x, y                           8: in pins, 4
-//   3: wait 0 pin CLK                     9: jmp x-- 6
-//   4: wait 1 pin CLK [1]                10: jmp 2
-//   5: jmp pin 3
+//   0: pull block                         7: wait 0 pin CLK
+//   1: mov y, osr                         8: wait 1 pin CLK [1]
+//   2: mov x, y                           9: wait 1 pin CLK
+//   3: wait 0 pin CLK                    10: in pins, 4
+//   4: wait 1 pin CLK [1]                11: jmp x-- 7
+//   5: wait 1 pin CLK                    12: jmp 2
+//   6: jmp pin 3
 //
 // CLK is reached by WAIT PIN as an offset from the IN base, D0, modulo 32,
 // which names the same pad whatever the PIO block's GPIO base.
@@ -1851,13 +1761,39 @@ typedef struct {
     int dma;
     int crc_dma;
     uint16_t instructions[32];
-    uint16_t read_instructions[11];
+    uint16_t read_instructions[13];
     pio_program_t program;
     pio_program_t read_program;
 } mm_pico_sdio_t;
 
 static mm_pico_sdio_t mm_pico_sdio;
 static uint32_t mm_pico_sdio_read_crcs[MM_PICO_SDIO_MOST_READ_BLOCKS * 2u];
+
+// Why the last failed transfer failed, finer than its status: a diagnostic
+// for hardware bring-up, read through mm_pico_sdio_last_failure.
+static mm_pico_sdio_failure_t mm_pico_sdio_failure;
+static unsigned int mm_pico_sdio_data_us;
+
+static int mm_pico_sdio_fail(int status, unsigned int reason, unsigned int index,
+                             uint32_t response, unsigned int words) {
+    mm_pico_sdio_failure.reason = reason;
+    mm_pico_sdio_failure.index = index;
+    mm_pico_sdio_failure.response = response;
+    mm_pico_sdio_failure.words = words;
+    mm_pico_sdio_failure.data_us = mm_pico_sdio_data_us;
+    const mm_pico_sdio_t* s = &mm_pico_sdio;
+    mm_pico_sdio_failure.pc = (pio_sm_get_pc(s->pio, s->command_sm) - s->offset) & 31u;
+    const uint32_t all = gpio_get_all();
+    mm_pico_sdio_failure.pins = ((all >> s->clock_pin) & 1u) | (((all >> s->command_pin) & 1u) << 1) |
+                                (((all >> s->data0_pin) & 15u) << 2);
+    return status;
+}
+
+unsigned int mm_pico_sdio_last_data_us(void) { return mm_pico_sdio_data_us; }
+
+void mm_pico_sdio_last_failure(mm_pico_sdio_failure_t* failure) {
+    if (failure != NULL) *failure = mm_pico_sdio_failure;
+}
 
 static uint8_t mm_pico_sdio_crc7(const uint8_t* data, size_t size) {
     uint8_t crc = 0;
@@ -2083,7 +2019,8 @@ static int mm_pico_sdio_ready(unsigned int instance) {
 static int mm_pico_sdio_wait_busy(mm_pico_sdio_t* s) {
     const uint64_t start = time_us_64();
     while (!gpio_get(s->data0_pin)) {
-        if (mm_pico_sdio_expired(start, MM_PICO_SDIO_BUSY_US)) return MM_PICO_MCU_TIMEOUT;
+        if (mm_pico_sdio_expired(start, MM_PICO_SDIO_BUSY_US))
+            return mm_pico_sdio_fail(MM_PICO_MCU_TIMEOUT, MM_PICO_SDIO_FAIL_BUSY_TIMEOUT, 0, 0, 0);
         mm_pico_sdio_queue_clocks(s, 8);
         if (!mm_pico_sdio_command_idle(s, MM_PICO_SDIO_RESPONSE_US)) {
             mm_pico_sdio_reset(s, s->command_sm, 0);
@@ -2275,13 +2212,16 @@ int mm_pico_mcu_sdio_command(unsigned int instance, unsigned int index, uint32_t
     const uint64_t start = time_us_64();
     while (!mm_pico_sdio_take(s, raw, expected, &taken)) {
         if (mm_pico_sdio_expired(start, MM_PICO_SDIO_RESPONSE_US)) {
+            mm_pico_sdio_fail(MM_PICO_MCU_TIMEOUT, MM_PICO_SDIO_FAIL_RESPONSE_TIMEOUT, index, 0,
+                              0);
             mm_pico_sdio_reset(s, s->command_sm, 0);
             return MM_PICO_MCU_TIMEOUT;
         }
     }
     if (!mm_pico_sdio_command_idle(s, MM_PICO_SDIO_RESPONSE_US)) {
         mm_pico_sdio_reset(s, s->command_sm, 0);
-        return MM_PICO_MCU_TIMEOUT;
+        return mm_pico_sdio_fail(MM_PICO_MCU_TIMEOUT, MM_PICO_SDIO_FAIL_RESPONSE_TIMEOUT, index,
+                                 0, 0);
     }
     int status;
     if (is_long) {
@@ -2289,7 +2229,8 @@ int mm_pico_mcu_sdio_command(unsigned int instance, unsigned int index, uint32_t
     } else {
         status = mm_pico_sdio_short(raw, index, response != MM_PICO_MCU_SDIO_SHORT_NO_CRC, words);
     }
-    if (status != MM_PICO_MCU_OK) return status;
+    if (status != MM_PICO_MCU_OK)
+        return mm_pico_sdio_fail(status, MM_PICO_SDIO_FAIL_RESPONSE_FRAME, index, raw[0], 0);
     if (response == MM_PICO_MCU_SDIO_SHORT_BUSY) return mm_pico_sdio_wait_busy(s);
     return MM_PICO_MCU_OK;
 }
@@ -2349,20 +2290,28 @@ int mm_pico_mcu_sdio_read(unsigned int instance, unsigned int index, uint32_t ar
     int answered = 0;
     const uint64_t start = time_us_64();
     int status = MM_PICO_MCU_OK;
+    unsigned int reason = MM_PICO_SDIO_FAIL_NONE;
+    uint64_t answered_at = 0;
     while (*crc_written != crc_end) {
         if (!answered && mm_pico_sdio_take(s, raw, 2u, &taken)) {
             answered = 1;
+            answered_at = time_us_64();
             status = mm_pico_sdio_short(raw, index, 1, response);
-            if (status == MM_PICO_MCU_OK && (*response & MM_PICO_SDIO_STATUS_ERRORS) != 0)
+            reason = MM_PICO_SDIO_FAIL_RESPONSE_FRAME;
+            if (status == MM_PICO_MCU_OK && (*response & MM_PICO_SDIO_STATUS_ERRORS) != 0) {
                 status = MM_PICO_MCU_TRANSPORT_ERROR;
+                reason = MM_PICO_SDIO_FAIL_STATUS_BITS;
+            }
             if (status != MM_PICO_MCU_OK) break;
         }
         if (!answered && mm_pico_sdio_expired(start, MM_PICO_SDIO_RESPONSE_US)) {
             status = MM_PICO_MCU_TIMEOUT;
+            reason = MM_PICO_SDIO_FAIL_RESPONSE_TIMEOUT;
             break;
         }
         if (mm_pico_sdio_expired(start, MM_PICO_SDIO_DATA_US)) {
             status = MM_PICO_MCU_TIMEOUT;
+            reason = MM_PICO_SDIO_FAIL_DATA_TIMEOUT;
             break;
         }
         if (pio_sm_get_tx_fifo_level(s->pio, s->command_sm) <= 1u)
@@ -2374,7 +2323,19 @@ int mm_pico_mcu_sdio_read(unsigned int instance, unsigned int index, uint32_t ar
             if (mm_pico_sdio_expired(start, MM_PICO_SDIO_RESPONSE_US)) break;
         }
         status = taken == 2u ? mm_pico_sdio_short(raw, index, 1, response) : MM_PICO_MCU_TIMEOUT;
+        reason = taken == 2u ? MM_PICO_SDIO_FAIL_RESPONSE_FRAME
+                             : MM_PICO_SDIO_FAIL_RESPONSE_TIMEOUT;
     }
+    mm_pico_sdio_data_us = answered_at != 0 ? (unsigned int)(time_us_64() - answered_at) : 0u;
+    const unsigned int received =
+        (unsigned int)((dma_channel_hw_addr((uint)s->dma)->write_addr - (uint32_t)(uintptr_t)data) /
+                       4u);
+    if (status != MM_PICO_MCU_OK)
+        mm_pico_sdio_fail(status, reason, index,
+                          reason == MM_PICO_SDIO_FAIL_STATUS_BITS ? *response
+                          : taken == 2u                         ? raw[0]
+                                                                : 0u,
+                          received);
     mm_pico_sdio_reset(s, s->command_sm, 0);
     mm_pico_sdio_stop_read(s);
     // The loop ends on the last CRC nibble, before the card has sent its end
@@ -2390,7 +2351,8 @@ int mm_pico_mcu_sdio_read(unsigned int instance, unsigned int index, uint32_t ar
         const uint64_t sent = ((uint64_t)mm_pico_sdio_read_crcs[2u * b] << 32) |
                               mm_pico_sdio_read_crcs[2u * b + 1u];
         if (mm_pico_sdio_crc(bytes + (size_t)b * MM_PICO_SDIO_BLOCK, MM_PICO_SDIO_BLOCK) != sent)
-            return MM_PICO_MCU_TRANSPORT_ERROR;
+            return mm_pico_sdio_fail(MM_PICO_MCU_TRANSPORT_ERROR, MM_PICO_SDIO_FAIL_DATA_CRC,
+                                     index, *response, b);
     }
     return MM_PICO_MCU_OK;
 }

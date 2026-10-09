@@ -89,8 +89,14 @@ public:
     [[nodiscard]] mm::fs::Status sync() override;
 
     // The data clock the platform gave, once the card is identified; zero
-    // before.
+    // before. A read or write that times out or fails its transfer halves
+    // the data clock the next identification asks for, down to
+    // slowest_data_clock_hz, so a socket that cannot carry the wiring's
+    // clock settles at one it can.
     [[nodiscard]] unsigned long data_clock_hz() const { return clock_hz_; }
+    static constexpr unsigned long slowest_data_clock_hz = 100'000;
+    // The relative card address the card published; zero before.
+    [[nodiscard]] std::uint32_t relative_card_address() const { return rca_; }
 
 private:
     [[nodiscard]] mm::fs::Status ready();
@@ -104,6 +110,7 @@ private:
                                                      mm::mcu::SdioResponse response,
                                                      std::uint32_t& word);
     [[nodiscard]] mm::fs::Status forget(mm::fs::Status status);
+    [[nodiscard]] mm::fs::Status slow_down(mm::fs::Status status);
     [[nodiscard]] bool expired(unsigned long start, unsigned long timeout_ms) const;
 
     SdioWiring wiring_;
@@ -112,6 +119,7 @@ private:
     std::uint64_t block_count_ = 0;
     std::uint32_t rca_ = 0;
     unsigned long clock_hz_ = 0;
+    unsigned long clock_limit_hz_ = 0;    // zero: the wiring's
     // A block for reads into a buffer the facility cannot take, one not on
     // a four-byte boundary.
     alignas(4) std::byte bounce_[512]{};
