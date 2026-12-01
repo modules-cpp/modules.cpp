@@ -18,9 +18,10 @@ the single implementation; the basic modules are thin, bounded, spec-shaped
 layers over them. No CMake, no profile-macro layer: constants are pinned in the
 interfaces and re-asserted by conformance tests.
 
-Implemented so far: `basic.runtime` and `basic` are ported and exercised by
-tests under `tests/basic/runtime/` and `tests/basic/basic/`. The remaining
-modules are pending and land one phase per plan in `drafts/basic.cpp-plan.md`.
+Implemented so far: `basic.runtime`, `basic`, and `basic.time` are ported and
+exercised by tests under `tests/basic/runtime/`, `tests/basic/basic/`, and
+`tests/basic/time/`. The remaining modules are pending and land one phase per
+plan in `drafts/basic.cpp-plan.md`.
 
 # Layout
 
@@ -37,8 +38,11 @@ bundled under the root `folder: tests`.
 - `basic` (spec 17): fixed-capacity `String` (1024), 13-enumerator `StatusCode`,
   `Status`, result classes, conversions, `parse_int`, `to_float`-class helpers,
   `is_digit/is_letter/is_space`. Depends on `basic.runtime`.
-- `basic.time`, `basic.stdio`, `basic.files`, `basic.array`, `basic.list`,
-  `basic.math`, `basic.console`: pending, see the per-phase plan.
+- `basic.time` (self-contained): `now_ms`/`delay_ms`/`Timer` over the
+  `std::chrono::steady_clock` clock; `time_max_delay_ms` = 1000 and
+  `time_max_wait_ms` = 1000, pinned.
+- `basic.stdio`, `basic.files`, `basic.array`, `basic.list`, `basic.math`,
+  `basic.console`: pending, see the per-phase plan.
 
 # Rules
 

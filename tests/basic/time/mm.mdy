@@ -1,0 +1,15 @@
+---
+mm: 1.1
+kind: test
+name: time
+use: mm.test
+use: basic.time
+unit: tests/basic/time/time.cpp
+unit: tests/main.cpp
+---
+
+# basic.time tests
+
+Exercises the millisecond timing of basic.time: the pinned bounds, now_ms
+monotonicity, delay_ms actually sleeping and clamping to time_max_delay_ms,
+Timer elapsed/remaining, and Timer::wait_ms clamping to time_max_wait_ms.

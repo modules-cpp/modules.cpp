@@ -1,0 +1,22 @@
+---
+mm: 1.2
+kind: module
+name: time
+module: basic.time
+file: basic.time.cppm basic.time
+file: src/time.cpp
+---
+
+# basic.time
+
+Millisecond timing over `std::chrono::steady_clock`, self-contained: the leaf
+module imports nothing and does not delegate to `mm.sketch` by default (an MCU
+target opts in per-target manifest entry, never the default).
+
+Pinned constants: `time_max_delay_ms` = 1000 and `time_max_wait_ms` = 1000.
+
+`now_ms()` reports milliseconds since the steady_clock epoch. `delay_ms(ms)`
+sleeps for the clamped amount: negative requests become zero, requests past
+`time_max_delay_ms` become `time_max_delay_ms`. `Timer` is a single-shot timer
+(`start`, `elapsed_ms`, `remaining_ms`, `wait_ms`) over the same clock;
+`wait_ms` clamps to `time_max_wait_ms`.
