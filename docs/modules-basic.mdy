@@ -1,0 +1,50 @@
+---
+mm: 1.2
+kind: doc
+name: basic.cpp port
+status: official
+release: v1.3.4
+---
+
+# basic.cpp port
+
+# Status and authority
+
+This document describes the `modules/basic/` tree: the nine-module `basic.cpp`
+library (`basic.runtime`, `basic`, `basic.time`, `basic.stdio`, `basic.files`,
+`basic.array`, `basic.list`, `basic.math`, `basic.console`) ported to delegate
+to the `mm.*` modules in this repository wherever one matches. mm modules stay
+the single implementation; the basic modules are thin, bounded, spec-shaped
+layers over them. No CMake, no profile-macro layer: constants are pinned in the
+interfaces and re-asserted by conformance tests.
+
+Implemented so far: `basic.runtime` and `basic` are ported and exercised by
+tests under `tests/basic/runtime/` and `tests/basic/basic/`. The remaining
+modules are pending and land one phase per plan in `drafts/basic.cpp-plan.md`.
+
+# Layout
+
+`modules/basic/` is registered from the root `mm.mdy` (`folder: modules/basic`).
+`modules/basic/mm.mdy` enumerates the nine subdirectories; each participating
+directory carries its own `mm.mdy`. `tests/basic/` mirrors the tree and is
+bundled under the root `folder: tests`.
+
+# Ported and pending
+
+- `basic.runtime` (spec 15/16): checked arithmetic, `Check_Kind`, `fail()`,
+  `register_flush()`, `write_stderr()`, `runtime_error_status` = 70,
+  `output_error_status` = 74, `termination_mode` = 0 (reporting). Self-contained.
+- `basic` (spec 17): fixed-capacity `String` (1024), 13-enumerator `StatusCode`,
+  `Status`, result classes, conversions, `parse_int`, `to_float`-class helpers,
+  `is_digit/is_letter/is_space`. Depends on `basic.runtime`.
+- `basic.time`, `basic.stdio`, `basic.files`, `basic.array`, `basic.list`,
+  `basic.math`, `basic.console`: pending, see the per-phase plan.
+
+# Rules
+
+- Pinned constants live in the interfaces and are re-asserted by tests;
+  drift is a test failure, not a documentation concern.
+- `basic.time` is self-contained by default; no `use: mm.sketch` edge unless an
+  MCU target opts in per-target.
+- mm modules remain the single implementation; basic modules never fork an
+  allocator, a stream, or a pool that an mm module already owns.

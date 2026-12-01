@@ -1,0 +1,17 @@
+---
+mm: 1.1
+kind: test
+name: core
+use: mm.test
+use: basic
+unit: tests/basic/basic/basic.cpp
+unit: tests/main.cpp
+---
+
+# basic tests
+
+Exercises basic::String, the conversions, the parser, the classifiers, and the
+status descriptions: append and the capacity failure that leaves the string
+unchanged, char_at range, to_int/to_byte/char_code/to_char/to_string bounds,
+parse_int on valid and invalid input, status_code_count == 13, and the ASCII
+classifiers. Failed results are never read through value(), which would exit.

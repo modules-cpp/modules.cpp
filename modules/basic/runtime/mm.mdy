@@ -1,0 +1,27 @@
+---
+mm: 1.2
+kind: module
+name: runtime
+module: basic.runtime
+file: basic.runtime.cppm basic.runtime
+file: src/runtime.cpp
+---
+
+# basic.runtime
+
+The bottom of the basic.cpp program-facing stack: the checked runtime errors and
+the termination path of spec 15 and spec 16, with no imports of its own. It is
+self-contained: no mm module is used, and `basic` can reach a check through it.
+
+Pinned constants: `runtime_error_status` = 70 and `output_error_status` = 74
+(spec 17.1), `termination_mode` = 0 (reporting, spec 16), `termination_mode_reporting`
+= 0 and `termination_mode_trap` = 1, and the `int` bounds `int_min_value` =
+(-2147483647 - 1) and `int_max_value` = 2147483647.
+
+The four checked errors of spec 15 -- add, sub, mul, div, mod, neg -- plus the
+spec 19.4 float division check are ordinary inline code in the interface
+(`checked_add`, `checked_sub`, `checked_mul`, `checked_div`, `checked_mod`,
+`checked_neg`, `checked_fdiv`). Each checks before performing. Reporting mode
+flushes `out` and `err` through a registered flusher, writes the diagnostic with
+`write(2)` on the standard error device, and `std::_Exit`s with
+`runtime_error_status`. Trap mode raises `__builtin_trap` with no diagnostic.

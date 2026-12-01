@@ -1,0 +1,28 @@
+---
+mm: 1.2
+kind: module
+name: basic
+module: basic
+use: basic.runtime
+file: basic.cppm basic
+file: src/basic.cpp
+---
+
+# basic
+
+The `basic` module (spec 17): a bounded UTF-8 string, `Status`/`StatusCode`,
+value classes, conversions, parsers, and classifiers, ported in the source's
+shape. It imports `basic.runtime` for the checked runtime errors and the two
+statuses, and otherwise uses nothing.
+
+Pinned constants: `string_capacity` = 1024 (spec 17.2), `int_min` =
+(-2147483647 - 1) and `int_max` = 2147483647 (spec 17.1), `status_code_count` =
+13 (spec 17.3), and the statuses carried from `basic.runtime`
+(`runtime_error_status` = 70, `output_error_status` = 74).
+
+`basic::String` is a non-template value class of bounded length, UTF-8, no
+allocation; a capacity failure leaves the string unchanged. `Status` is the
+closed outcome type; `description()` renders the 13 codes. `IntResult`,
+`ByteResult`, `CharResult`, and `StringResult` carry `ok()`, `status()`, and a
+guarded `value()`. Conversions, `parse_int`, `exit_code`, and the ASCII
+classifiers follow the source.

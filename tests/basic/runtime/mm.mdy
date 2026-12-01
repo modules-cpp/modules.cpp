@@ -1,0 +1,16 @@
+---
+mm: 1.1
+kind: test
+name: runtime
+use: mm.test
+use: basic.runtime
+unit: tests/basic/runtime/runtime.cpp
+unit: tests/main.cpp
+---
+
+# basic.runtime tests
+
+Exercises the checked arithmetic of basic.runtime: the pinned constants and the
+success paths of checked_add/sub/mul/div/mod/neg and checked_fdiv. The
+failure paths call fail(), which exits the process, so they are not exercised
+here; a valid path is checked at the edges of the int bounds.

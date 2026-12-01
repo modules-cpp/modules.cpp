@@ -9,6 +9,10 @@ Development work not yet in a release.
 ### Added
 
 - Terminal module and tool (`mm.terminal`, `tools/terminal`).
+- `modules/basic/` and `tests/basic/`: the `basic.cpp` nine-module port —
+  `basic.runtime` and `basic` implemented with per-module test suites;
+  `basic.time`, `basic.stdio`, `basic.files`, `basic.array`, `basic.list`,
+  `basic.math`, and `basic.console` pending (see `drafts/basic.cpp-plan.md`).
 - Manifest schema version 1.4 support.
 
 ## [v1.3.4] — 2026-10-09

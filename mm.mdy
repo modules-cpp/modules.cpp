@@ -11,6 +11,7 @@ folder: modules
 folder: platforms
 folder: tests
 folder: tools
+folder: modules/basic
 ---
 
 # modules.cpp
