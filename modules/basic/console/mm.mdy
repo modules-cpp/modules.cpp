@@ -1,0 +1,24 @@
+---
+mm: 1.2
+kind: module
+name: console
+module: basic.console
+use: basic
+use: basic.stdio
+use: mm.stdio
+file: basic.console.cppm basic.console
+file: src/console.cpp
+---
+
+# basic.console
+
+A terminal-protocol layer over `mm.stdio`'s `Console` transport: `move_to`,
+`set_colour`/`reset_colour`, `show_cursor`/`hide_cursor`, `poll_key`, `clear` —
+eight methods over 18 colour/key constants (0-8 each). Escapes are emitted
+through `mm.stdio`'s selected console; `poll_key` reads exactly one input byte
+through the same console. The `Console` stays a single module-owned instance —
+not an `inline` object in the interface.
+
+Pinned constants: colours 0-8 (`colour_black` = 0 … `colour_reset` = 8) and
+keys 0-8 (`key_enter` = 0 … `key_delete` = 8), 18 total. Bounds: `max_rows` = 80,
+`max_columns` = 132.

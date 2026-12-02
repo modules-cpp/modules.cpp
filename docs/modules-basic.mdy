@@ -19,10 +19,11 @@ layers over them. No CMake, no profile-macro layer: constants are pinned in the
 interfaces and re-asserted by conformance tests.
 
 Implemented so far: `basic.runtime`, `basic`, `basic.time`, `basic.stdio`,
-and `basic.files` are ported and exercised by tests under
+`basic.files`, and `basic.console` are ported and exercised by tests under
 `tests/basic/runtime/`, `tests/basic/basic/`, `tests/basic/time/`,
-`tests/basic/stdio/`, and `tests/basic/files/`. The remaining modules are
-pending and land one phase per plan in `drafts/basic.cpp-plan.md`.
+`tests/basic/stdio/`, `tests/basic/files/`, and `tests/basic/console/`. The
+remaining modules are pending and land one phase per plan in
+`drafts/basic.cpp-plan.md`.
 
 # Layout
 
@@ -54,8 +55,14 @@ bundled under the root `folder: tests`.
   discipline (a `\n` boundary, max path/line length) is this module's own
   layer — the whole reason it exists. Bounds pinned: `files_max_path_length`
   = 255 (mm.fs's max_path), `files_max_line_length` = 1024.
-- `basic.array`, `basic.list`, `basic.math`, `basic.console`: pending, see
-  the per-phase plan.
+- `basic.console` (delegates to `mm.stdio`): `Console` resource (`move_to`,
+  `set_colour`/`reset_colour`, `show_cursor`/`hide_cursor`, `poll_key`,
+  `clear`) over mm.stdio's selected console; escapes emitted through its
+  `write()`, `poll_key` reads exactly one input byte. 18 constants pinned:
+  colours 0-8 (`colour_black` = 0 … `colour_reset` = 8) and keys 0-8
+  (`key_enter` = 0 … `key_delete` = 8). Bounds: `max_rows` = 80,
+  `max_columns` = 132.
+- `basic.array`, `basic.list`, `basic.math`: pending, see the per-phase plan.
 
 # Rules
 

@@ -1,0 +1,18 @@
+---
+mm: 1.1
+kind: test
+name: console
+use: mm.test
+use: mm.stdio
+use: basic
+use: basic.console
+unit: tests/basic/console/console.cpp
+unit: tests/main.cpp
+---
+
+# basic.console tests
+
+Exercises the terminal resource over a substituted stand-in console: the 18
+pinned colour/key constants, move_to bounds and escapes, set_colour/reset,
+show/hide cursor, clear, and a single-byte poll_key (order, one byte per call,
+end-of-input reporting).

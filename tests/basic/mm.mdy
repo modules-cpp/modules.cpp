@@ -7,6 +7,7 @@ folder: basic
 folder: time
 folder: stdio
 folder: files
+folder: console
 ---
 
 # basic tests
