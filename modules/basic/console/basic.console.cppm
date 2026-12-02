@@ -18,80 +18,84 @@ import mm.stdio;
 // implementation is the implementation. Cursor movement, colour, and cursor
 // show/hide emit escape bytes through mm.stdio's selected_console();
 // `poll_key` reads one input byte through the same console. The `Console`
-// stays a single module-owned instance (exactly as the source does — not an
-// inline object in the interface).
+// is one module-owned instance (spec 23.1).
+//
+// Spec 23.4: before every console write the module flushes `basic::stdio::out`,
+// so mixed basic.stdio and basic.console output has an observable order.
 
-export namespace basic::console {
+export namespace basic {
 
-// Pin 1: nine colour constants, 0-8. Numeric values pinned, not enum.
-constexpr int colour_black = 0;
-constexpr int colour_red = 1;
-constexpr int colour_green = 2;
-constexpr int colour_yellow = 3;
-constexpr int colour_blue = 4;
-constexpr int colour_magenta = 5;
-constexpr int colour_cyan = 6;
-constexpr int colour_white = 7;
-constexpr int colour_reset = 8;
-
-// Pin 2: nine key constants, 0-8. Numeric values pinned, not enum.
-constexpr int key_enter = 0;
-constexpr int key_backspace = 1;
-constexpr int key_tab = 2;
-constexpr int key_escape = 3;
-constexpr int key_up = 4;
-constexpr int key_down = 5;
-constexpr int key_left = 6;
-constexpr int key_right = 7;
-constexpr int key_delete = 8;
-
-// Pin 3: 18 constants in total (9 colours + 9 keys, each 0-8).
-constexpr int colour_count = 9;
-constexpr int key_count = 9;
-constexpr int constants_total = 18;
-
-static_assert(colour_black == 0 && colour_red == 1 && colour_green == 2 &&
-                  colour_yellow == 3 && colour_blue == 4 && colour_magenta == 5 &&
-                  colour_cyan == 6 && colour_white == 7 && colour_reset == 8,
-              "the eight colours and reset are pinned 0-8");
-static_assert(key_enter == 0 && key_backspace == 1 && key_tab == 2 &&
-                  key_escape == 3 && key_up == 4 && key_down == 5 &&
-                  key_left == 6 && key_right == 7 && key_delete == 8,
-              "the nine keys are pinned 0-8");
-
-// The Console resource: seven methods. The instance is module-owned.
+// Spec 23.1: the Console resource — one module-owned instance, never
+// declared, copied, returned, or stored by the program.
 class Console {
 public:
-    // Move the cursor to (row, column), 1-based. Escapes: CSI row;col H.
-    // Row and column are bounded: 1 <= row <= max_rows and 1 <= column
-    // <= max_columns; anything else reports invalid_argument.
+    // Move the cursor to (row, column), 1-based.
     [[nodiscard]] basic::Status move_to(int row, int column) const;
 
-    // Select a colour by its 0-8 constant. colour_reset is the escape for
-    // reset_colour(). Any other value reports invalid_argument.
+    // Select a colour by its 0-8 constant; anything else reports invalid_argument.
     [[nodiscard]] basic::Status set_colour(int colour) const;
 
-    // Reset to the default colour: CSI 0m.
+    // Reset to the default colour.
     [[nodiscard]] basic::Status reset_colour() const;
 
-    // Show the cursor: CSI ?25h.
+    // Show the cursor.
     [[nodiscard]] basic::Status show_cursor() const;
 
-    // Hide the cursor: CSI ?25l.
+    // Hide the cursor.
     [[nodiscard]] basic::Status hide_cursor() const;
 
-    // Read exactly one input byte through the console and write it into
-    // `byte`. No line discipline: one byte, no buffering.
-    [[nodiscard]] basic::Status poll_key(int& byte) const;
+    // Read one waiting input byte and return the key constant it maps to.
+    // Never waits; returns key_none when no key is waiting, and when the byte
+    // is not one of the mapped keys. The spec pins the key constants and says
+    // poll_key() never waits and never fails; the spec defines no byte-to-key
+    // mapping for arrow keys, so only printable/control keys it unambiguously
+    // owns are mapped: enter (\n/\r), tab (\t), backspace (\b/0x7f) and
+    // escape (0x1b). Anything else returns key_none.
+    int poll_key() const;
 
-    // Clear the screen: CSI 2J.
+    // Clear the screen.
     [[nodiscard]] basic::Status clear() const;
 };
 
-// One instance, defined in the implementation.
-extern Console console;
+}  // namespace basic
 
-// Pinned bounds used by the methods.
+export namespace basic::console {
+
+// Spec 23.2: the nine colour constants, pinned 0-8.
+constexpr int black = 0;
+constexpr int red = 1;
+constexpr int green = 2;
+constexpr int yellow = 3;
+constexpr int blue = 4;
+constexpr int magenta = 5;
+constexpr int cyan = 6;
+constexpr int white = 7;
+constexpr int default_colour = 8;
+
+// Spec 23.2: the nine key constants, pinned 0-8.
+constexpr int key_none = 0;
+constexpr int key_up = 1;
+constexpr int key_down = 2;
+constexpr int key_left = 3;
+constexpr int key_right = 4;
+constexpr int key_enter = 5;
+constexpr int key_escape = 6;
+constexpr int key_backspace = 7;
+constexpr int key_tab = 8;
+
+static_assert(black == 0 && red == 1 && green == 2 && yellow == 3 && blue == 4 &&
+                  magenta == 5 && cyan == 6 && white == 7 && default_colour == 8,
+              "the colours are pinned 0-8");
+static_assert(key_none == 0 && key_up == 1 && key_down == 2 && key_left == 3 &&
+                  key_right == 4 && key_enter == 5 && key_escape == 6 &&
+                  key_backspace == 7 && key_tab == 8,
+              "the keys are pinned 0-8");
+
+// One instance, defined in the implementation.
+extern basic::Console console;
+
+// The screen bounds.  The profile spec names neither limit; the pins keep
+// the methods bounded and honest.
 constexpr int max_rows = 80;
 constexpr int max_columns = 132;
 

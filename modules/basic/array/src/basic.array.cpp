@@ -15,15 +15,15 @@ namespace basic::array {
 namespace {
 
 void* allocate_array(int length, int element_bytes, int alignment_class,
-                     std::source_location at) {
-    if (length < 0 || length > array_max_length) {
+                     std::source_location at, detail::Block& out_block) {
+    if (length < 1 || length > max_length) {
         basic::runtime::fail("array length out of range", at.file_name(),
                              static_cast<int>(at.line()), static_cast<int>(at.column()));
     }
     const int bytes = length * element_bytes;
     return detail::pool_allocate(bytes, alignment_class, detail::pool_array_region,
                                  at.file_name(), static_cast<int>(at.line()),
-                                 static_cast<int>(at.column()));
+                                 static_cast<int>(at.column()), out_block);
 }
 
 void fail_index(std::source_location at) {
@@ -35,7 +35,7 @@ void fail_index(std::source_location at) {
 
 Int::Int(int length, int fill, std::source_location at)
     : length_(length),
-      data_(static_cast<int*>(allocate_array(length, array_elem_int, 4, at))) {
+      data_(static_cast<int*>(allocate_array(length, element_int, 4, at, block_))) {
     for (int i = 0; i < length_; ++i) {
         data_[i] = fill;
     }
@@ -67,7 +67,7 @@ void Int::fill(int value) {
 
 Byte::Byte(int length, basic::byte fill, std::source_location at)
     : length_(length),
-      data_(static_cast<basic::byte*>(allocate_array(length, array_elem_byte, 1, at))) {
+      data_(static_cast<basic::byte*>(allocate_array(length, element_byte, 1, at, block_))) {
     for (int i = 0; i < length_; ++i) {
         data_[i] = fill;
     }
@@ -99,7 +99,7 @@ void Byte::fill(basic::byte value) {
 
 Char::Char(int length, char fill, std::source_location at)
     : length_(length),
-      data_(static_cast<char*>(allocate_array(length, array_elem_char, 1, at))) {
+      data_(static_cast<char*>(allocate_array(length, element_char, 1, at, block_))) {
     for (int i = 0; i < length_; ++i) {
         data_[i] = fill;
     }
@@ -131,7 +131,7 @@ void Char::fill(char value) {
 
 Bool::Bool(int length, bool fill, std::source_location at)
     : length_(length),
-      data_(static_cast<bool*>(allocate_array(length, array_elem_bool, 1, at))) {
+      data_(static_cast<bool*>(allocate_array(length, element_bool, 1, at, block_))) {
     for (int i = 0; i < length_; ++i) {
         data_[i] = fill;
     }
@@ -163,7 +163,7 @@ void Bool::fill(bool value) {
 
 String::String(int length, const basic::String& fill, std::source_location at)
     : length_(length),
-      data_(static_cast<basic::String*>(allocate_array(length, array_elem_string, 4, at))) {
+      data_(static_cast<basic::String*>(allocate_array(length, element_string, 4, at, block_))) {
     for (int i = 0; i < length_; ++i) {
         data_[i] = fill;
     }
@@ -195,7 +195,7 @@ void String::fill(const basic::String& value) {
 
 Float::Float(int length, float fill, std::source_location at)
     : length_(length),
-      data_(static_cast<float*>(allocate_array(length, array_elem_float, 4, at))) {
+      data_(static_cast<float*>(allocate_array(length, element_float, 4, at, block_))) {
     for (int i = 0; i < length_; ++i) {
         data_[i] = fill;
     }

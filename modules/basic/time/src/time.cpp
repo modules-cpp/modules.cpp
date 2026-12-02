@@ -8,55 +8,83 @@ module;
 
 module basic.time;
 
-// The bodies live here. Delay is clamped, never failed: the leaf module has no
-// runtime error path of its own, and a bound is not an error.
+// The bodies live here.  Timing is std::chrono::steady_clock, never a
+// resettable clock and never an unbounded wait.
 
 namespace basic::time {
 
-long long now_ms() {
-  const auto now = std::chrono::steady_clock::now();
-  const auto since_epoch = std::chrono::duration_cast<std::chrono::milliseconds>(
-      now.time_since_epoch());
-  return since_epoch.count();
+int now_ms() {
+    const auto now = std::chrono::steady_clock::now();
+    const auto since_epoch = std::chrono::duration_cast<std::chrono::milliseconds>(
+        now.time_since_epoch());
+    return static_cast<int>(since_epoch.count());
 }
 
-void delay_ms(int ms) {
-  if (ms <= 0) {
-    return;
-  }
-  if (ms > time_max_delay_ms) {
-    ms = time_max_delay_ms;
-  }
-  std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+basic::Status delay_ms(int ms) {
+    if (ms < 0 || ms > max_delay_ms) {
+        return basic::Status(basic::StatusCode::invalid_argument);
+    }
+    if (ms == 0) {
+        return basic::success();
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+    return basic::success();
 }
 
-void Timer::start() {
-  origin_ = std::chrono::steady_clock::now();
+bool Timer::is_running() const {
+    if (!started_) return false;
+    const auto now = std::chrono::steady_clock::now();
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        now - origin_);
+    return elapsed.count() < duration_;
 }
 
-long long Timer::elapsed_ms() const {
-  const auto now = std::chrono::steady_clock::now();
-  const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-      now - origin_);
-  return elapsed.count();
+int Timer::elapsed_ms() const {
+    if (!started_) return 0;
+    const auto now = std::chrono::steady_clock::now();
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        now - origin_);
+    const int clamped = static_cast<int>(elapsed.count());
+    return clamped < duration_ ? clamped : duration_;
 }
 
-long long Timer::remaining_ms(int target_ms) const {
-  const long long elapsed = elapsed_ms();
-  if (elapsed >= target_ms) {
-    return 0;
-  }
-  return static_cast<long long>(target_ms) - elapsed;
+int Timer::remaining_ms() const {
+    if (!is_running()) return 0;
+    const int left = duration_ - elapsed_ms();
+    return left > 0 ? left : 0;
 }
 
-void Timer::wait_ms(int ms) {
-  if (ms <= 0) {
-    return;
-  }
-  if (ms > time_max_wait_ms) {
-    ms = time_max_wait_ms;
-  }
-  std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+basic::Status Timer::wait_ms(int ms) {
+    if (ms < 0 || ms > max_wait_ms) {
+        return basic::Status(basic::StatusCode::invalid_argument);
+    }
+    if (!started_) {
+        return basic::Status(basic::StatusCode::busy);
+    }
+    const int remaining = remaining_ms();
+    if (remaining == 0) {
+        return basic::success();
+    }
+    const int wait = ms < remaining ? ms : remaining;
+    if (wait > 0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(wait));
+    }
+    // After the wait, the timer is completed iff it no longer has time left.
+    return remaining_ms() == 0 ? basic::success()
+                               : basic::Status(basic::StatusCode::timeout);
+}
+
+basic::Status start(Timer& t, int duration) {
+    if (duration < 0 || duration > max_delay_ms) {
+        return basic::Status(basic::StatusCode::invalid_argument);
+    }
+    if (t.started_ && t.is_running()) {
+        return basic::Status(basic::StatusCode::busy);
+    }
+    t.origin_ = std::chrono::steady_clock::now();
+    t.duration_ = duration;
+    t.started_ = true;
+    return basic::success();
 }
 
 }  // namespace basic::time

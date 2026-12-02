@@ -170,21 +170,29 @@ IntResult parse_int(const String& text) {
       return IntResult::failed(StatusCode::format);
     }
   }
+  const unsigned int limit = negative ? static_cast<unsigned int>(int_max) + 1u
+                                       : static_cast<unsigned int>(int_max);
   unsigned int magnitude = 0;
   for (; at < length; ++at) {
     const char c = data[at];
     if (c < '0' || c > '9') {
       return IntResult::failed(StatusCode::format);
     }
-    magnitude = magnitude * 10u + static_cast<unsigned int>(c - '0');
-    const unsigned int limit =
-        negative ? static_cast<unsigned int>(int_max) + 1u
-                 : static_cast<unsigned int>(int_max);
-    if (magnitude > limit) {
+    const unsigned int digit = static_cast<unsigned int>(c - '0');
+    // Reject before the multiply so an over-long magnitude never wraps.
+    // limit is always >= 9 here (negative limit is int_max + 1), so the
+    // unsigned subtraction cannot underflow.
+    if (magnitude > (limit - digit) / 10u) {
       return IntResult::failed(StatusCode::range);
     }
+    magnitude = magnitude * 10u + digit;
   }
   if (negative) {
+    // The negative minimum is its own magnitude, never a negation of a
+    // wrapped unsigned value.
+    if (magnitude == static_cast<unsigned int>(int_max) + 1u) {
+      return IntResult::with(int_min);
+    }
     return IntResult::with(-static_cast<int>(magnitude));
   }
   return IntResult::with(static_cast<int>(magnitude));

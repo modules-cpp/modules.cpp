@@ -7,41 +7,67 @@ module;
 
 export module basic.time;
 
+import basic;
+
 // The `basic.time` module — millisecond timing over std::chrono::steady_clock.
 //
-// The bodies live in src/time.cpp: this file is the interface, the implementation
-// is the implementation. This module is a leaf: it imports nothing, and it does
-// not delegate to mm.sketch by default (an MCU target opts in per-target manifest
-// entry, never the default).
+// The bodies live in src/time.cpp: this file is the interface, the
+// implementation is the implementation. This module imports nothing.
+//
+// Spec 26: a delay waits up to a limit and is refused past it; a Timer is
+// filled only by the free `start` function; `wait_ms` reports timeout/ok/busy.
 
 export namespace basic::time {
 
-// Bounds pinned from the host profile. Delay is clamped to time_max_delay_ms;
-// a Timer wait is clamped to time_max_wait_ms. Bounds are not errors: a
-// request past the bound waits for the bound, not for the request.
-constexpr int time_max_delay_ms = 1000;
-constexpr int time_max_wait_ms = 1000;
+// Bounds pinned from the host target configuration.  A delay, start duration,
+// or wait longer than the matching limit returns invalid_argument — no
+// unbounded wait.
+constexpr int max_delay_ms = 1000;
+constexpr int max_wait_ms = 1000;
 
-// Milliseconds since the steady_clock epoch. Monotonic, non-resettable.
-long long now_ms();
+// Current time in milliseconds (spec 26.1).
+int now_ms();
 
-// Sleep for the clamped amount: negative requests become zero, requests past
-// time_max_delay_ms become time_max_delay_ms.
-void delay_ms(int ms);
+// Wait up to `ms` milliseconds (spec 26.1).  Over-limit or negative
+// arguments return invalid_argument.
+basic::Status delay_ms(int ms);
 
-// A single-shot timer: start() marks the origin, elapsed_ms() reports what has
-// passed, remaining_ms(target) reports how much is left until the target, and
-// wait_ms(ms) blocks for the clamped amount.
+// A single-shot timer: fill it with the free `start` function, then read its
+// state.  `start` is the only documented way to fill a Timer.
 class Timer {
 public:
-  Timer() = default;
-  void start();
-  long long elapsed_ms() const;
-  long long remaining_ms(int target_ms) const;
-  void wait_ms(int ms);
+    Timer() = default;
+    Timer(const Timer&) = delete;
+    Timer& operator=(const Timer&) = delete;
+    Timer(Timer&&) = delete;
+    Timer& operator=(Timer&&) = delete;
+
+    // Elapsed milliseconds, saturated at the started duration.
+    int elapsed_ms() const;
+
+    // Remaining milliseconds, or 0 when not running.
+    int remaining_ms() const;
+
+    // Running state.
+    bool is_running() const;
+
+    // Wait for the timer or until the limit.  Returns timeout when the limit
+    // is smaller than the remaining time, ok when the timer is completed by
+    // the wait, busy when the timer is not running, and the delay argument
+    // failure when the limit is invalid.
+    basic::Status wait_ms(int ms);
 
 private:
-  std::chrono::steady_clock::time_point origin_{};
+    friend basic::Status start(Timer& t, int duration);
+
+    std::chrono::steady_clock::time_point origin_{};
+    int duration_ = 0;
+    bool started_ = false;
 };
+
+// Starts the timer for a duration (spec 26.3).  busy when the timer is
+// already running; invalid_argument when the duration is negative or exceeds
+// max_delay_ms.  The only documented way to fill a Timer.
+basic::Status start(Timer& t, int duration);
 
 }  // namespace basic::time

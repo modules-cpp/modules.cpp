@@ -162,10 +162,10 @@ void reset() {
 // ---------------------------------------------------------------------------
 
 void constants_are_pinned() {
-    expect(basic::files::files_max_path_length == 255, "max path is 255");
-    expect(basic::files::files_max_line_length == 1024, "max line is 1024");
-    static_assert(basic::files::files_max_path_length == 255);
-    static_assert(basic::files::files_max_line_length == 1024);
+    expect(basic::files::max_path_length == 255, "max path is 255");
+    expect(basic::files::max_line_length == 1024, "max line is 1024");
+    static_assert(basic::files::max_path_length == 255);
+    static_assert(basic::files::max_line_length == 1024);
 }
 
 // ---------------------------------------------------------------------------
@@ -174,7 +174,7 @@ void constants_are_pinned() {
 
 void open_and_exists() {
     reset();
-    basic::files::File file;
+    basic::File file;
     expect(ok(basic::files::create("/hello.txt", file)), "a create succeeds");
     expect(file.is_open(), "the file is open");
     expect(basic::files::exists("/hello.txt"), "the path exists");
@@ -184,10 +184,10 @@ void open_and_exists() {
 
 void open_existing_is_not_created() {
     reset();
-    basic::files::File file;
+    basic::File file;
     expect(ok(basic::files::create("/world.txt", file)), "a create succeeds");
     static_cast<void>(file.close());
-    basic::files::File reopened;
+    basic::File reopened;
     expect(ok(basic::files::open("/world.txt", reopened)), "an open succeeds");
     expect(reopened.is_open(), "the file is open");
     static_cast<void>(reopened.close());
@@ -195,16 +195,16 @@ void open_existing_is_not_created() {
 
 void create_existing_is_refused() {
     reset();
-    basic::files::File file;
+    basic::File file;
     expect(ok(basic::files::create("/once.txt", file)), "a create succeeds");
     static_cast<void>(file.close());
-    basic::files::File again;
+    basic::File again;
     expect(!ok(basic::files::create("/once.txt", again)), "a second create is refused");
 }
 
 void remove_works_and_reports_missing() {
     reset();
-    basic::files::File file;
+    basic::File file;
     expect(ok(basic::files::create("/gone.txt", file)), "a create succeeds");
     static_cast<void>(file.close());
     expect(ok(basic::files::remove("/gone.txt")), "a remove succeeds");
@@ -214,7 +214,7 @@ void remove_works_and_reports_missing() {
 
 void invalid_paths_are_refused() {
     reset();
-    basic::files::File file;
+    basic::File file;
     expect(!ok(basic::files::open("", file)), "an empty path is refused");
     std::string long_path(300, 'a');
     expect(!ok(basic::files::open(long_path, file)), "an over-length path is refused");
@@ -226,17 +226,17 @@ void invalid_paths_are_refused() {
 
 void write_then_read_back() {
     reset();
-    basic::files::File file;
+    basic::File file;
     expect(ok(basic::files::create("/bytes.txt", file)), "a create succeeds");
     expect(ok(file.write_byte('x')), "a byte writes");
     expect(ok(file.write_byte('y')), "another byte writes");
     static_cast<void>(file.close());
 
-    basic::files::File reopened;
+    basic::File reopened;
     expect(ok(basic::files::open("/bytes.txt", reopened)), "the file reopens");
-    char a = '\0', b = '\0';
-    expect(ok(reopened.read_byte(a)) && a == 'x', "the first byte reads");
-    expect(ok(reopened.read_byte(b)) && b == 'y', "the second byte reads");
+    basic::byte a = 0, b = 0;
+    expect(ok(reopened.read_byte(a)) && a == static_cast<basic::byte>('x'), "the first byte reads");
+    expect(ok(reopened.read_byte(b)) && b == static_cast<basic::byte>('y'), "the second byte reads");
     static_cast<void>(reopened.close());
 }
 
@@ -246,13 +246,13 @@ void write_then_read_back() {
 
 void write_line_adds_newline() {
     reset();
-    basic::files::File file;
+    basic::File file;
     expect(ok(basic::files::create("/line.txt", file)), "a create succeeds");
     basic::String text("hello");
     expect(ok(file.write_line(text)), "a line writes");
     static_cast<void>(file.close());
 
-    basic::files::File reopened;
+    basic::File reopened;
     expect(ok(basic::files::open("/line.txt", reopened)), "the file reopens");
     basic::String read_back;
     expect(ok(reopened.read_line(read_back)), "the line reads");
@@ -263,14 +263,14 @@ void write_line_adds_newline() {
 
 void read_line_refuses_an_over_length_line() {
     reset();
-    basic::files::File file;
+    basic::File file;
     expect(ok(basic::files::create("/long.txt", file)), "a create succeeds");
     for (int i = 0; i < 1100; ++i) {
         expect(ok(file.write_byte('x')), "a byte writes");
     }
     static_cast<void>(file.close());
 
-    basic::files::File reopened;
+    basic::File reopened;
     expect(ok(basic::files::open("/long.txt", reopened)), "the file reopens");
     basic::String line;
     expect(!ok(reopened.read_line(line)), "an over-length line is refused");
@@ -279,7 +279,7 @@ void read_line_refuses_an_over_length_line() {
 
 void read_line_reads_until_newline() {
     reset();
-    basic::files::File file;
+    basic::File file;
     expect(ok(basic::files::create("/lines.txt", file)), "a create succeeds");
     basic::String first("one");
     basic::String second("two");
@@ -287,7 +287,7 @@ void read_line_reads_until_newline() {
     expect(ok(file.write_line(second)), "the second line writes");
     static_cast<void>(file.close());
 
-    basic::files::File reopened;
+    basic::File reopened;
     expect(ok(basic::files::open("/lines.txt", reopened)), "the file reopens");
     basic::String line;
     expect(ok(reopened.read_line(line)), "the first line reads");
@@ -303,14 +303,14 @@ void read_line_reads_until_newline() {
 
 void read_line_handles_a_partial_final_line() {
     reset();
-    basic::files::File file;
+    basic::File file;
     expect(ok(basic::files::create("/partial.txt", file)), "a create succeeds");
     // write the raw bytes without a trailing newline via write_byte
     expect(ok(file.write_byte('a')), "the first byte writes");
     expect(ok(file.write_byte('b')), "the second byte writes");
     static_cast<void>(file.close());
 
-    basic::files::File reopened;
+    basic::File reopened;
     expect(ok(basic::files::open("/partial.txt", reopened)), "the file reopens");
     basic::String line;
     expect(ok(reopened.read_line(line)), "the partial line reads");
@@ -326,16 +326,16 @@ void read_line_handles_a_partial_final_line() {
 void read_only_volume_refuses_write() {
     reset();
     volume.read_only = true;
-    basic::files::File file;
+    basic::File file;
     expect(!ok(basic::files::create("/ro.txt", file)), "a create on a read-only volume fails");
     volume.read_only = false;
 }
 
 void double_open_of_an_open_file_is_refused() {
     reset();
-    basic::files::File first;
+    basic::File first;
     expect(ok(basic::files::create("/busy.txt", first)), "a create succeeds");
-    basic::files::File second;
+    basic::File second;
     expect(!ok(basic::files::open("/busy.txt", second)), "a second open of an open file fails");
     static_cast<void>(first.close());
 }
@@ -352,8 +352,73 @@ const mm::test::case_ cases[] = {
     {"read_line refuses an over-length line", &read_line_refuses_an_over_length_line},
     {"read_line reads until newline", &read_line_reads_until_newline},
     {"read_line handles a partial final line", &read_line_handles_a_partial_final_line},
+// ---------------------------------------------------------------------------
+// spec 25.4 — an overlong line is restored to its start
+// ---------------------------------------------------------------------------
+
+void overlong_line_restores_the_file_position() {
+    reset();
+    basic::File file;
+    expect(ok(basic::files::create("/overlong.txt", file)), "a create succeeds");
+    for (int i = 0; i < 1030; ++i) {
+        expect(ok(file.write_byte(static_cast<basic::byte>('x'))), "a byte writes");
+    }
+    static_cast<void>(file.close());
+
+    basic::File reopened;
+    expect(ok(basic::files::open("/overlong.txt", reopened)), "the file reopens");
+    basic::String line;
+    expect(!ok(reopened.read_line(line)), "an over-length line is refused");
+    // the position is restored to the start of the line: a later read
+    // re-reads the same line's start, not the byte after it
+    basic::byte first = 0;
+    expect(ok(reopened.read_byte(first)), "a later read_byte succeeds");
+    expect(first == static_cast<basic::byte>('x'), "the byte after the refusal is the line's start");
+    static_cast<void>(reopened.close());
+}
+
+void read_line_on_an_empty_file_reports_end_of_input() {
+    reset();
+    basic::File file;
+    expect(ok(basic::files::create("/empty.txt", file)), "a create succeeds");
+    static_cast<void>(file.close());
+
+    basic::File reopened;
+    expect(ok(basic::files::open("/empty.txt", reopened)), "the file reopens");
+    basic::String line;
+    expect(!ok(reopened.read_line(line)), "an empty file reports end of input");
+    expect(reopened.read_line(line).code() == basic::StatusCode::end_of_input,
+           "the failure is end_of_input");
+    static_cast<void>(reopened.close());
+}
+
+void write_line_at_the_exact_limit_succeeds() {
+    // The pinned limit is 1024 and basic::String is a 1024-byte string: a
+    // line at the exact limit writes and reads back exactly.
+    reset();
+    basic::File file;
+    expect(ok(basic::files::create("/wide.txt", file)), "a create succeeds");
+    basic::String text;
+    for (int i = 0; i < basic::files::max_line_length; ++i) {
+        expect(text.append('y').ok(), "the string fills to its limit");
+    }
+    expect(ok(file.write_line(text)), "a line at the limit writes");
+    static_cast<void>(file.close());
+
+    basic::File reopened;
+    expect(ok(basic::files::open("/wide.txt", reopened)), "the file reopens");
+    basic::String line;
+    expect(ok(reopened.read_line(line)), "the line reads back");
+    expect(line.length() == basic::files::max_line_length,
+           "the line is exact at the limit");
+    static_cast<void>(reopened.close());
+}
+
     {"read-only volume refuses a write", &read_only_volume_refuses_write},
     {"a double open is refused", &double_open_of_an_open_file_is_refused},
+    {"an overlong line restores the position", &overlong_line_restores_the_file_position},
+    {"an empty file reports end of input", &read_line_on_an_empty_file_reports_end_of_input},
+    {"a line at the exact limit writes", &write_line_at_the_exact_limit_succeeds},
 };
 
 const mm::test::registrar reg{"basic.files", cases};

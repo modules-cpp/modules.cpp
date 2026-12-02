@@ -11,24 +11,25 @@ module;
 module basic.console;
 
 // The bodies live here. Every escape is emitted through mm.stdio's
-// selected_console(); poll_key reads exactly one byte through the same console.
+// selected_console(), after flushing basic::stdio::out (spec 23.4), so
+// mixed basic.stdio and basic.console output has an observable order.
 
-namespace basic::console {
+namespace basic {
 
 namespace {
 
-// ANSI SGR codes for the eight colours (0-7); colour_reset is 0.
+// SGR codes for the eight colours (0-7); default_colour is 0.
 int colour_sgr(int colour) {
     switch (colour) {
-        case colour_black: return 30;
-        case colour_red: return 31;
-        case colour_green: return 32;
-        case colour_yellow: return 33;
-        case colour_blue: return 34;
-        case colour_magenta: return 35;
-        case colour_cyan: return 36;
-        case colour_white: return 37;
-        case colour_reset: return 0;
+        case basic::console::black: return 30;
+        case basic::console::red: return 31;
+        case basic::console::green: return 32;
+        case basic::console::yellow: return 33;
+        case basic::console::blue: return 34;
+        case basic::console::magenta: return 35;
+        case basic::console::cyan: return 36;
+        case basic::console::white: return 37;
+        case basic::console::default_colour: return 0;
     }
     return -1;
 }
@@ -37,8 +38,10 @@ bool in_range(int value, int lo, int hi) {
     return value >= lo && value <= hi;
 }
 
-// Emits text through mm.stdio's selected_console(); reports basic::Status.
+// Spec 23.4: flush basic::stdio::out before every console write, and emit
+// through mm.stdio's selected_console(); reports basic::Status.
 basic::Status emit(std::string_view text) {
+    static_cast<void>(basic::stdio::out.flush());
     auto& console = mm::stdio::selected_console();
     const std::span<const std::byte> bytes{
         reinterpret_cast<const std::byte*>(text.data()), text.size()};
@@ -52,24 +55,6 @@ basic::Status emit(std::string_view text) {
     return basic::success();
 }
 
-// Reads one byte through the selected console; on Ok `out` holds it.
-basic::Status read_one(int& byte) {
-    auto& console = mm::stdio::selected_console();
-    std::byte buf[1];
-    std::size_t count = 0;
-    const auto status = console.read(buf, count);
-    if (status != mm::stdio::Status::Ok) {
-        return status == mm::stdio::Status::NotInitialized
-                   ? basic::Status(basic::StatusCode::unsupported)
-                   : basic::Status(basic::StatusCode::io_error);
-    }
-    if (count == 0) {
-        return basic::Status(basic::StatusCode::end_of_input);
-    }
-    byte = static_cast<int>(buf[0]);
-    return basic::success();
-}
-
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -77,7 +62,8 @@ basic::Status read_one(int& byte) {
 // ---------------------------------------------------------------------------
 
 basic::Status Console::move_to(int row, int column) const {
-    if (!in_range(row, 1, max_rows) || !in_range(column, 1, max_columns)) {
+    if (!in_range(row, 1, basic::console::max_rows) ||
+        !in_range(column, 1, basic::console::max_columns)) {
         return basic::Status(basic::StatusCode::invalid_argument);
     }
     char text[32];
@@ -113,15 +99,40 @@ basic::Status Console::hide_cursor() const {
     return emit("\x1b[?25l");
 }
 
-basic::Status Console::poll_key(int& byte) const {
-    return read_one(byte);
+int Console::poll_key() const {
+    auto& console = mm::stdio::selected_console();
+    std::byte buf[1];
+    std::size_t count = 0;
+    const auto status = console.read(buf, count);
+    if (status != mm::stdio::Status::Ok || count == 0) {
+        // Not waiting, or the device could not answer: the poll is never
+        // fallible (spec 23.3) — the answer is key_none.
+        return basic::console::key_none;
+    }
+    switch (static_cast<unsigned char>(buf[0])) {
+        case '\n':
+        case '\r':
+            return basic::console::key_enter;
+        case '\t':
+            return basic::console::key_tab;
+        case '\b':
+        case 0x7f:
+            return basic::console::key_backspace;
+        case 0x1b:
+            return basic::console::key_escape;
+        default:
+            return basic::console::key_none;
+    }
 }
 
 basic::Status Console::clear() const {
     return emit("\x1b[2J");
 }
 
-// One instance, defined in the implementation.
-Console console;
+}  // namespace basic
+
+namespace basic::console {
+
+basic::Console console;
 
 }  // namespace basic::console

@@ -19,17 +19,9 @@ namespace {
 using mm::test::expect;
 using namespace basic::list;
 
-// A scope guard so every test returns its blocks to the pool even when an
-// assertion fails part-way: the pool is a single process-wide resource and a
-// leaked block would take down every later test.
-struct Release {
-    int blocks = 0;
-    ~Release() {
-        if (blocks > 0) {
-            detail::leave_scope(blocks);
-        }
-    }
-};
+// The pool is a single process-wide resource: every list returns its block
+// to the pool by destructor (RAII), so no scope guard is needed and the
+// process-wide peak is exactly what the test constructs at any instant.
 
 bool capacity_status(const basic::Status& s) {
     return !s.ok() && s.code() == basic::StatusCode::capacity;
@@ -44,15 +36,15 @@ bool range_status(const basic::Status& s) {
 // ---------------------------------------------------------------------------
 
 void constants_are_pinned() {
-    expect(list_max_length == 65536, "list_max_length is pinned");
-    expect(list_storage_bytes == 262144, "list_storage_bytes is pinned");
-    expect(list_max_length * list_elem_int == list_storage_bytes,
+    expect(max_length == 65536, "max_length is pinned");
+    expect(storage_bytes == 262144, "storage_bytes is pinned");
+    expect(max_length * element_int == storage_bytes,
            "65536 ints is exactly the list share");
-    expect(list_elem_int == 4 && list_elem_byte == 1 && list_elem_char == 1 &&
-               list_elem_bool == 1 && list_elem_float == 4 && list_elem_string == 1028,
+    expect(element_int == 4 && element_byte == 1 && element_char == 1 &&
+               element_bool == 1 && element_float == 4 && element_string == 1028,
            "the element sizes are pinned");
-    static_assert(list_max_length == 65536, "pinned");
-    static_assert(list_storage_bytes == 262144, "pinned");
+    static_assert(max_length == 65536, "pinned");
+    static_assert(storage_bytes == 262144, "pinned");
 }
 
 // ---------------------------------------------------------------------------
@@ -60,9 +52,7 @@ void constants_are_pinned() {
 // ---------------------------------------------------------------------------
 
 void int_list_round_trips() {
-    Release release;
     basic::list::Int values{3};
-    release.blocks = 1;
     expect(values.capacity() == 3, "the capacity is pinned");
     expect(values.size() == 0, "an empty list has size zero");
     expect(!values.is_index(0), "an empty list has no indices");
@@ -82,9 +72,7 @@ void int_list_round_trips() {
 void int_list_exact_capacity() {
     // 65536 ints is exactly the list share, the peak the proof says is
     // admitted.
-    Release release;
     basic::list::Int peak{65536};
-    release.blocks = 1;
     expect(peak.capacity() == 65536, "the exact peak is admitted");
     for (int i = 0; i < 65536; ++i) {
         expect(peak.append(i % 100).ok(), "every append succeeds at the exact peak");
@@ -94,9 +82,7 @@ void int_list_exact_capacity() {
 }
 
 void int_list_reports_capacity_when_full() {
-    Release release;
     basic::list::Int values{3};
-    release.blocks = 1;
     expect(values.append(1).ok(), "first append succeeds");
     expect(values.append(2).ok(), "second append succeeds");
     expect(values.append(3).ok(), "third append succeeds");
@@ -109,9 +95,7 @@ void int_list_reports_capacity_when_full() {
 }
 
 void int_list_reports_range_outside_empty_and_full() {
-    Release release;
     basic::list::Int values{2};
-    release.blocks = 1;
     expect(range_status(values.remove(0)), "removing from an empty list reports range");
     expect(range_status(values.insert(-1, 1)), "inserting at a negative index reports range");
     expect(range_status(values.insert(1, 1)), "inserting past the end of an empty list reports range");
@@ -125,9 +109,7 @@ void int_list_reports_range_outside_empty_and_full() {
 // ---------------------------------------------------------------------------
 
 void byte_list_round_trips() {
-    Release release;
     basic::list::Byte values{3, basic::byte{0}};
-    release.blocks = 1;
     expect(values.append(basic::byte{7}).ok(), "an append succeeds");
     expect(values.append(basic::byte{9}).ok(), "a second append succeeds");
     expect(values.at(0) == basic::byte{7} && values.at(1) == basic::byte{9},
@@ -144,9 +126,7 @@ void byte_list_round_trips() {
 // ---------------------------------------------------------------------------
 
 void char_list_round_trips() {
-    Release release;
     basic::list::Char values{3, 'a'};
-    release.blocks = 1;
     expect(values.append('x').ok(), "an append succeeds");
     expect(values.append('y').ok(), "a second append succeeds");
     expect(values.size() == 2, "the size tracks appends");
@@ -161,9 +141,7 @@ void char_list_round_trips() {
 // ---------------------------------------------------------------------------
 
 void bool_list_round_trips() {
-    Release release;
     basic::list::Bool values{3, false};
-    release.blocks = 1;
     expect(values.append(true).ok(), "an append succeeds");
     expect(values.append(false).ok(), "a second append succeeds");
     expect(values.size() == 2, "the size tracks appends");
@@ -177,9 +155,7 @@ void bool_list_round_trips() {
 // ---------------------------------------------------------------------------
 
 void string_list_round_trips() {
-    Release release;
     basic::list::String values{3, basic::String{"fill"}};
-    release.blocks = 1;
     expect(values.append(basic::String{"alpha"}).ok(), "an append succeeds");
     expect(values.append(basic::String{"beta"}).ok(), "a second append succeeds");
     expect(values.size() == 2, "the size tracks appends");
@@ -195,9 +171,7 @@ void string_list_round_trips() {
 // ---------------------------------------------------------------------------
 
 void float_list_round_trips() {
-    Release release;
     basic::list::Float values{3, 0.5f};
-    release.blocks = 1;
     expect(values.append(1.5f).ok(), "an append succeeds");
     expect(values.append(2.5f).ok(), "a second append succeeds");
     expect(values.size() == 2, "the size tracks appends");
@@ -213,10 +187,8 @@ void float_list_round_trips() {
 
 void array_and_list_share_the_pool_without_colliding() {
     // An array and a list at the same peak: one in each share, no collision.
-    Release release;
     basic::array::Int array{32768, 0};
     basic::list::Int list{32768};
-    release.blocks = 2;
     expect(array.length() == 32768 && list.capacity() == 32768,
            "both extremes are admitted");
     array.set(0, 1);

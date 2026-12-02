@@ -15,14 +15,15 @@ file: src/basic.list.cpp
 
 Dynamic-length list classes over the shared bump-pool: six classes (`Int`,
 `Byte`, `Char`, `Bool`, `String`, `Float`), each allocated from the list share
-of the pool at construction and released by `detail::leave_scope`. The list
-share is the array module's to own; this module names its share through
-`basic::array::detail::pool_list_region` and never carries an allocator of
-its own.
+of the pool at construction and released in the destructor — no forked
+allocator, no live-block table. The list share is the array module's to own;
+this module names its share through `basic::array::detail::pool_list_region`
+and never carries an allocator of its own.
 
-Pinned constants: `list_max_length` = 65536, `list_storage_bytes` = 262144
-(exactly 65536 ints — the list share is the same shape as the array share),
-`list_elem_*` (int 4, byte 1, char 1, bool 1, float 4, String 1028).
+Pinned constants: `max_length` = 65536, `storage_bytes` = 262144 (exactly
+65536 ints — the list share is the same shape as the array share),
+`element_int` = 4, `element_byte` = 1, `element_char` = 1, `element_bool` = 1,
+`element_float` = 4, `element_string` = 1028.
 
 The classes carry the same element-access discipline as the arrays: `at`/`set`
 refuse out-of-range indices through `basic::runtime::fail`; `size`/`capacity`

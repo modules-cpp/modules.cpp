@@ -64,15 +64,8 @@ public:
         return mm::stdio::Status::Ok;
     }
 
-    [[nodiscard]] mm::stdio::Status connected(bool& value) override {
-        if (!initialized) return mm::stdio::Status::NotInitialized;
-        value = link_connected;
-        return mm::stdio::Status::Ok;
-    }
-
     void reset() {
         initialized = false;
-        link_connected = true;
         capacity = 1024;
         reader_stopped = false;
         accepted.clear();
@@ -83,7 +76,6 @@ public:
     }
 
     bool initialized = false;
-    bool link_connected = true;
     bool reader_stopped = false;
     std::size_t capacity = 1024;
     std::vector<std::byte> accepted;
@@ -102,7 +94,6 @@ struct Register {
 const Register registered;
 
 void reset() {
-    mm::stdio::set_console(stand);
     stand.reset();
     out = Stream(StreamKind::out);
     err = Stream(StreamKind::err);
@@ -191,7 +182,10 @@ void insertion_formats_values_here() {
             << " byte=" << static_cast<basic::byte>(7)
             << " string=" << basic::String{"hi"}
             << " status=" << basic::success()
-            << " intresult=" << basic::IntResult::with(99);
+            << " intresult=" << basic::IntResult::with(99)
+            << " byte=" << basic::ByteResult::with(static_cast<basic::byte>(3))
+            << " charresult=" << basic::CharResult::with('z')
+            << " stringresult=" << basic::StringResult::with(basic::String{"w"});
     static_cast<void>(out_ref.flush());
     const std::string text = accepted();
     expect(text.find("int=42") != std::string::npos, "int formats as decimal");
@@ -201,7 +195,10 @@ void insertion_formats_values_here() {
     expect(text.find("string=hi") != std::string::npos, "string writes itself");
     expect(text.find("status=the operation succeeded") != std::string::npos,
            "status writes its description");
-    expect(text.find("intresult=99") != std::string::npos, "an ok result writes its value");
+    expect(text.find("intresult=99") != std::string::npos, "an ok int result writes its value");
+    expect(text.find("byte=3") != std::string::npos, "an ok byte result writes its value");
+    expect(text.find("charresult=z") != std::string::npos, "an ok char result writes its value");
+    expect(text.find("stringresult=w") != std::string::npos, "an ok string result writes its value");
 }
 
 void insertion_of_failed_result_writes_description() {
@@ -214,67 +211,136 @@ void insertion_of_failed_result_writes_description() {
 }
 
 // ---------------------------------------------------------------------------
-// in reads
+// the five input functions
 // ---------------------------------------------------------------------------
 
 void read_line_reads_up_to_newline() {
     reset();
     offer_bytes("first\nsecond\n");
-    basic::String line;
-    expect(ok(read_line(line)), "a line reads");
-    expect(line.length() == 5 && std::string_view(line.data(), line.length()) == "first",
+    auto first = read_line(in);
+    expect(first.ok(), "a line reads");
+    expect(first.value().length() == 5 &&
+               std::string_view(first.value().data(), first.value().length()) == "first",
            "the first line is exact");
-    expect(ok(read_line(line)), "the second line reads");
-    expect(line.length() == 6 && std::string_view(line.data(), line.length()) == "second",
+    auto second = read_line(in);
+    expect(second.ok(), "the second line reads");
+    expect(second.value().length() == 6 &&
+               std::string_view(second.value().data(), second.value().length()) == "second",
            "the second line is exact");
-    expect(!ok(read_line(line)), "end of input is a failure");
+    auto third = read_line(in);
+    expect(!third.ok(), "end of input is a failure");
+    expect(third.status().code() == basic::StatusCode::end_of_input,
+           "the failure is end of input");
+}
+
+void read_line_partial_last_line_succeeds() {
+    reset();
+    offer_bytes("partial");
+    auto line = read_line(in);
+    expect(line.ok(), "a partial last line reads as a complete line");
+    expect(line.value().length() == 7 &&
+               std::string_view(line.value().data(), line.value().length()) == "partial",
+           "the partial line is exact");
+}
+
+void read_line_reports_capacity_on_overlong_line() {
+    reset();
+    // 1100 chars + newline: past the 1024 limit.
+    std::string text(1100, 'a');
+    text.push_back('\n');
+    reset();
+    offer_bytes(text.c_str());
+    auto line = read_line(in);
+    expect(!line.ok(), "an overlong line is a failure");
+    expect(line.status().code() == basic::StatusCode::capacity,
+           "the failure is capacity");
 }
 
 void read_int_reads_a_token() {
     reset();
     offer_bytes("42 99\n");
-    int value = 0;
-    expect(ok(read_int(value)), "an int reads");
-    expect(value == 42, "the value is exact");
-    expect(ok(read_int(value)), "the second int reads");
-    expect(value == 99, "the second value is exact");
+    auto first = read_int(in);
+    expect(first.ok(), "an int reads");
+    expect(first.value() == 42, "the value is exact");
+    auto second = read_int(in);
+    expect(second.ok(), "the second int reads");
+    expect(second.value() == 99, "the second value is exact");
 }
 
 void read_int_fails_on_malformed_token() {
     reset();
     offer_bytes("abc\n");
-    int value = 0;
-    expect(!ok(read_int(value)), "a malformed token is a failure");
-    // format failures are recoverable via clear_input
-    clear_input();
-    expect(!ok(read_int(value)), "the stream is still at end of input");
+    auto result = read_int(in);
+    expect(!result.ok(), "a malformed token is a failure");
+    expect(result.status().code() == basic::StatusCode::format, "the failure is format");
 }
 
 void read_byte_checks_range() {
     reset();
     offer_bytes("300\n");
-    basic::byte value = 0;
-    expect(!ok(read_byte(value)), "an out-of-range byte is a failure");
+    auto result = read_byte(in);
+    expect(!result.ok(), "an out-of-range byte is a failure");
+    expect(result.status().code() == basic::StatusCode::range, "the failure is range");
     reset();
     offer_bytes("42\n");
-    expect(ok(read_byte(value)), "a valid byte reads");
-    expect(value == 42, "the value is exact");
+    result = read_byte(in);
+    expect(result.ok(), "a valid byte reads");
+    expect(result.value() == static_cast<basic::byte>(42), "the value is exact");
 }
 
-void read_char_reads_one_byte() {
+void read_byte_accepts_signed_token_in_range() {
     reset();
-    offer_bytes("x");
-    char c = '\0';
-    expect(ok(read_char(c)), "a char reads");
-    expect(c == 'x', "the char is exact");
+    offer_bytes("-1\n");
+    auto result = read_byte(in);
+    expect(!result.ok(), "a negative byte is a failure");
+    expect(result.status().code() == basic::StatusCode::range, "the failure is range");
+    reset();
+    offer_bytes("255\n");
+    result = read_byte(in);
+    expect(result.ok(), "the maximum byte reads");
+    expect(result.value() == static_cast<basic::byte>(255), "the value is exact");
 }
 
-void read_bool_reads_bools() {
+void read_char_reads_one_byte_without_whitespace_skip() {
     reset();
-    offer_bytes("true false\n");
-    bool v = false;
-    expect(ok(read_bool(v)) && v, "true reads");
-    expect(ok(read_bool(v)) && !v, "false reads");
+    offer_bytes(" x\n");
+    auto result = read_char(in);
+    expect(result.ok(), "a char reads");
+    expect(result.value() == ' ', "read_char reads the literal byte, not a token");
+}
+
+void read_word_reads_a_token() {
+    reset();
+    offer_bytes("hello world\n");
+    auto result = read_word(in);
+    expect(result.ok(), "a word reads");
+    expect(result.value().length() == 5 &&
+               std::string_view(result.value().data(), result.value().length()) == "hello",
+           "the word is exact");
+}
+
+// ---------------------------------------------------------------------------
+// extraction — >> leaves the stream in a failed state until clear_input
+// ---------------------------------------------------------------------------
+
+void extraction_leaves_stream_failed_until_cleared() {
+    reset();
+    offer_bytes("abc\n");
+    int value = 0;
+    auto& state = in >> value;
+    expect(!ok(status(in)), "a malformed extraction leaves the stream failed");
+    expect(status(in).code() == basic::StatusCode::format, "the state is format");
+    expect(clear_input(in).ok(), "clear_input recovers a format error");
+    expect(ok(status(in)), "the stream is clean after clear_input");
+}
+
+void extraction_of_string_consumes_token() {
+    reset();
+    offer_bytes("alpha beta\n");
+    basic::String word;
+    auto& state = in >> word;
+    expect(ok(status(in)), "the extraction succeeds");
+    expect(std::string_view(word.data(), word.length()) == "alpha", "the word is exact");
 }
 
 // ---------------------------------------------------------------------------
@@ -284,16 +350,22 @@ void read_bool_reads_bools() {
 void format_failure_is_recoverable_via_clear_input() {
     reset();
     offer_bytes("abc\n");
+    auto result = read_int(in);
+    expect(!result.ok(), "a malformed token fails");
+    // read_int is a result-returning read: it consumes the bad token but
+    // leaves no stream state behind — the stream reports ok and is
+    // reusable. (Only extraction sets the recoverable format state.)
+    expect(status(in).ok(), "a read function leaves no format state");
+}
+
+void extraction_format_state_recovers_via_clear_input() {
+    reset();
+    offer_bytes("abc\n");
     int value = 0;
-    expect(!ok(read_int(value)), "a malformed token fails");
-    // sticky-ish until cleared: subsequent reads report format
-    const auto second = read_int(value);
-    expect(!ok(second), "a format-failed stream stays format-failed");
-    clear_input();
-    // after clear_input the stream is empty: end of input
-    const auto third = read_int(value);
-    expect(!ok(third), "an empty stream reports end of input");
-    expect(third.code() == basic::StatusCode::end_of_input, "the failure is end of input");
+    auto& state = in >> value;
+    expect(!ok(status(in)), "the extraction leaves the stream failed");
+    expect(clear_input(in).ok(), "clear_input recovers it");
+    expect(ok(status(in)), "the stream is clean after clear_input");
 }
 
 void transport_failure_is_sticky() {
@@ -301,12 +373,39 @@ void transport_failure_is_sticky() {
     // force the console to fail its read
     stand.forced = mm::stdio::Status::TransportError;
     offer_bytes("x");
-    int value = 0;
-    expect(!ok(read_int(value)), "a transport failure is a failure");
+    auto result = read_int(in);
+    expect(!result.ok(), "a transport failure is a failure");
+    expect(result.status().code() == basic::StatusCode::io_error, "the code is io_error");
     // sticky: a second read reports the same failure, not a different one
-    const auto second = read_int(value);
-    expect(!ok(second), "the failure is sticky");
-    expect(second.code() == basic::StatusCode::io_error, "the sticky code is io_error");
+    auto second = read_int(in);
+    expect(!second.ok(), "the failure is sticky");
+    expect(second.status().code() == basic::StatusCode::io_error, "the sticky code is io_error");
+    // past the failure the stream stays failed until reset
+    expect(status(in).ok() == false, "status reports the sticky failure");
+}
+
+void sticky_end_of_input_is_not_cleared() {
+    reset();
+    offer_bytes("x\n");
+    auto first = read_line(in);  // consumes "x\n"
+    expect(first.ok(), "the line reads");
+    auto empty = read_line(in);  // sticky EOF
+    expect(!empty.ok(), "the failure is end of input");
+    expect(clear_input(in).ok() == false,
+           "clear_input does not clear a sticky end-of-input");
+    expect(clear_input(in).code() == basic::StatusCode::end_of_input,
+           "it reports the sticky status unchanged");
+}
+
+void end_of_input_is_sticky_after_eof_read() {
+    reset();
+    offer_bytes("");
+    auto result = read_line(in);
+    expect(!result.ok(), "empty input is a failure");
+    expect(result.status().code() == basic::StatusCode::end_of_input, "the code is end_of_input");
+    auto again = read_line(in);
+    expect(!again.ok(), "a second read is also a failure");
+    expect(again.status().code() == basic::StatusCode::end_of_input, "it is the same sticky code");
 }
 
 // in writes are invalid
@@ -318,6 +417,18 @@ void in_has_no_output() {
            "writing to in is invalid_argument");
 }
 
+void output_insertion_failure_is_sticky() {
+    reset();
+    stand.forced = mm::stdio::Status::TransportError;  // the transport fails
+    auto& state = out << "first";
+    // the stream buffers the write, then the flush surfaces the failure
+    static_cast<void>(out.flush());
+    expect(status(out).ok() == false, "status reports the sticky output failure");
+    expect(out.flush().ok() == false, "later flushes report the same failure");
+    expect(status(out).code() == basic::StatusCode::io_error,
+           "the sticky code is io_error");
+}
+
 const mm::test::case_ cases[] = {
     {"the constants are pinned", &constants_are_pinned},
     {"out buffers until flush", &out_buffers_until_flush},
@@ -327,14 +438,23 @@ const mm::test::case_ cases[] = {
     {"insertion formats values", &insertion_formats_values_here},
     {"insertion of a failed result writes its description", &insertion_of_failed_result_writes_description},
     {"read_line reads up to newline", &read_line_reads_up_to_newline},
+    {"a partial last line succeeds", &read_line_partial_last_line_succeeds},
+    {"an overlong line reports capacity", &read_line_reports_capacity_on_overlong_line},
     {"read_int reads a token", &read_int_reads_a_token},
     {"read_int fails on malformed token", &read_int_fails_on_malformed_token},
     {"read_byte checks range", &read_byte_checks_range},
-    {"read_char reads one byte", &read_char_reads_one_byte},
-    {"read_bool reads bools", &read_bool_reads_bools},
-    {"format failure is recoverable via clear_input", &format_failure_is_recoverable_via_clear_input},
+    {"read_byte accepts 255 and rejects -1", &read_byte_accepts_signed_token_in_range},
+    {"read_char reads one byte without whitespace skip", &read_char_reads_one_byte_without_whitespace_skip},
+    {"read_word reads a token", &read_word_reads_a_token},
+    {"extraction leaves the stream failed until cleared", &extraction_leaves_stream_failed_until_cleared},
+    {"extraction of a string consumes the token", &extraction_of_string_consumes_token},
+    {"a read function leaves no format state", &format_failure_is_recoverable_via_clear_input},
+    {"extraction recovers via clear_input", &extraction_format_state_recovers_via_clear_input},
     {"transport failure is sticky", &transport_failure_is_sticky},
+    {"end-of-input is not cleared", &sticky_end_of_input_is_not_cleared},
+    {"end-of-input is sticky", &end_of_input_is_sticky_after_eof_read},
     {"in has no output", &in_has_no_output},
+    {"insertion failure is sticky", &output_insertion_failure_is_sticky},
 };
 
 const mm::test::registrar reg{"basic.stdio", cases};

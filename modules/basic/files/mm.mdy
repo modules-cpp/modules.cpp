@@ -12,11 +12,13 @@ file: src/files.cpp
 # basic.files
 
 A line-discipline file resource over `mm.fs`: `open`/`create`/`remove`/`exists`
-and a `File` resource (`is_open`, `read_line`, `write_line`, `read_byte`,
-`write_byte`, `close`). The line discipline (a `\n` boundary, the max path and
-line lengths) is basic.files' own layer — the whole reason this module exists.
-mm.fs keeps the mount slot and accounting: a File open twice, or a remove of an
-open file, is Busy there too.
+and a `basic::File` resource (`is_open`, `read_line`, `write_line`,
+`read_byte`, `write_byte`, `close`) over mm.fs's `File`/`open`/`remove`/`stat`.
+The line discipline (a `\n` boundary, max path/line length) is basic.files'
+own layer — the whole reason this module exists. mm.fs keeps the mount slot
+and accounting: a File open twice, or a remove of an open file, is Busy there
+too.
 
-Pinned bounds: `files_max_path_length` = 255 (mm.fs's max_path),
-`files_max_line_length` = 1024.
+Pinned bounds: `max_path_length` = 255 (mm.fs's max_path), `max_line_length` = 1024.
+An overlong line fails with `capacity` and restores the file position to the
+start of the line so a later read can re-read it.

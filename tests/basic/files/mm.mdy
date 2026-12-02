@@ -14,7 +14,7 @@ unit: tests/main.cpp
 
 Exercises the line-discipline file resource over an in-memory volume:
 constants, open/create/exists/remove, the write/read byte round-trip, the
-line discipline (newline boundary, over-length refusal, partial final line),
-and the access honesties (a read-only volume refuses writes, a double open of
-an open file is refused). Uses a test-local in-memory volume implementing
-mm.fs's Volume rules.
+line discipline (newline boundary, over-length refusal, partial final line,
+and the 25.4 position restore after an overlong line), and the access honesties
+(a read-only volume refuses writes, a double open of an open file is refused).
+Uses a test-local in-memory volume implementing mm.fs's Volume rules.

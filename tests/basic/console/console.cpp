@@ -11,6 +11,7 @@
 import mm.stdio;
 import mm.test;
 import basic;
+import basic.stdio;
 import basic.console;
 
 namespace {
@@ -58,11 +59,7 @@ public:
     [[nodiscard]] mm::stdio::Status flush() override {
         if (!initialized) return mm::stdio::Status::NotInitialized;
         if (forced != mm::stdio::Status::Ok) return forced;
-        return mm::stdio::Status::Ok;
-    }
-
-    [[nodiscard]] mm::stdio::Status connected(bool& value) override {
-        value = true;
+        ++flushes;
         return mm::stdio::Status::Ok;
     }
 
@@ -72,6 +69,7 @@ public:
         accepted.clear();
         pending.clear();
         consumed = 0;
+        flushes = 0;
         forced = mm::stdio::Status::Ok;
     }
 
@@ -80,6 +78,7 @@ public:
     std::vector<std::byte> accepted;
     std::vector<std::byte> pending;
     std::size_t consumed = 0;
+    std::size_t flushes = 0;
     mm::stdio::Status forced = mm::stdio::Status::Ok;
 };
 
@@ -90,19 +89,20 @@ struct Register {
 };
 const Register registered;
 
-// Reset the console and re-register the stand so every case exercises the
-// portable interface through this stand.
+// Reset the console, its transport, and the stdio stream so every case
+// exercises the portable interface through this stand.
 void reset() {
     mm::stdio::set_console(stand);
     stand.reset();
     stand.initialized = true;  // as a real caller would
+    basic::stdio::out = basic::stdio::Stream(basic::stdio::StreamKind::out);
 }
 
-void offer_bytes(const char* text) {
+void offer_bytes(const std::string& text) {
     stand.pending.clear();
     stand.consumed = 0;
-    for (const char* p = text; *p != '\0'; ++p)
-        stand.pending.push_back(static_cast<std::byte>(*p));
+    for (const char c : text)
+        stand.pending.push_back(static_cast<std::byte>(c));
 }
 
 std::string accepted() {
@@ -117,11 +117,15 @@ std::string accepted() {
 // ---------------------------------------------------------------------------
 
 void constants_are_pinned() {
-    expect(colour_black == 0 && colour_reset == 8, "colours pinned 0-8");
-    expect(key_enter == 0 && key_delete == 8, "keys pinned 0-8");
-    expect(colour_count == 9 && key_count == 9, "nine colours and keys");
-    expect(constants_total == 18, "18 constants total");
-    static_assert(constants_total == 18);
+    expect(black == 0 && red == 1 && green == 2 && yellow == 3 && blue == 4 &&
+               magenta == 5 && cyan == 6 && white == 7 && default_colour == 8,
+           "colours are pinned 0-8");
+    expect(key_none == 0 && key_up == 1 && key_down == 2 && key_left == 3 &&
+               key_right == 4 && key_enter == 5 && key_escape == 6 &&
+               key_backspace == 7 && key_tab == 8,
+           "keys are pinned 0-8");
+    static_assert(black == 0 && default_colour == 8);
+    static_assert(key_none == 0 && key_tab == 8);
 }
 
 // ---------------------------------------------------------------------------
@@ -156,7 +160,7 @@ void move_to_at_the_bounds_emits() {
 
 void set_colour_emits_sgr() {
     reset();
-    expect(ok(console.set_colour(colour_red)), "a colour selection emits");
+    expect(ok(console.set_colour(red)), "a colour selection emits");
     expect(accepted() == "\x1b[31m", "red is SGR 31");
 }
 
@@ -209,34 +213,54 @@ void clear_emits_csi_2j() {
 }
 
 // ---------------------------------------------------------------------------
+// flush-before-write (spec 23.4)
+// ---------------------------------------------------------------------------
+
+void console_flushes_stdio_out_before_each_write() {
+    reset();
+    static_cast<void>(basic::stdio::out << "pending output");
+    expect(accepted() == "", "the stdio buffer is not yet visible");
+    static_cast<void>(console.clear());
+    expect(accepted() == "pending output\x1b[2J",
+           "the stdio buffer is flushed before the console escape");
+}
+
+// ---------------------------------------------------------------------------
 // poll_key
 // ---------------------------------------------------------------------------
 
-void poll_key_reads_exactly_one_byte() {
+void poll_key_returns_enter_for_newline() {
     reset();
-    offer_bytes("x");
-    int byte = -1;
-    expect(ok(console.poll_key(byte)), "poll_key succeeds");
-    expect(byte == 'x', "the byte is exact");
+    offer_bytes("\n");
+    expect(console.poll_key() == key_enter, "a newline maps to key_enter");
     expect(stand.consumed == 1, "exactly one byte is consumed");
 }
 
-void poll_key_reports_end_of_input() {
+void poll_key_returns_tab_and_backspace() {
     reset();
-    offer_bytes("");
-    int byte = -1;
-    expect(!ok(console.poll_key(byte)), "an empty console is a failure");
+    offer_bytes("\t");
+    expect(console.poll_key() == key_tab, "a tab maps to key_tab");
+    reset();
+    offer_bytes("\x7f");
+    expect(console.poll_key() == key_backspace, "a DEL maps to key_backspace");
 }
 
-void poll_key_reads_bytes_in_order() {
+void poll_key_returns_escape() {
     reset();
-    offer_bytes("abc");
-    int first = -1, second = -1, third = -1;
-    expect(ok(console.poll_key(first)), "the first poll succeeds");
-    expect(ok(console.poll_key(second)), "the second poll succeeds");
-    expect(ok(console.poll_key(third)), "the third poll succeeds");
-    expect(first == 'a' && second == 'b' && third == 'c', "the bytes arrive in order");
-    expect(stand.consumed == 3, "three bytes are consumed");
+    offer_bytes("\x1b");
+    expect(console.poll_key() == key_escape, "an escape byte maps to key_escape");
+}
+
+void poll_key_returns_none_for_unmapped_bytes() {
+    reset();
+    offer_bytes("x");
+    expect(console.poll_key() == key_none, "a plain byte is key_none");
+}
+
+void poll_key_returns_none_when_nothing_waits() {
+    reset();
+    offer_bytes("");
+    expect(console.poll_key() == key_none, "an empty console is key_none, not an error");
 }
 
 // ---------------------------------------------------------------------------
@@ -247,7 +271,6 @@ void transport_failure_is_reported() {
     reset();
     stand.forced = mm::stdio::Status::TransportError;
     expect(!ok(console.clear()), "a transport failure fails the escape");
-    stand.forced = mm::stdio::Status::Ok;
 }
 
 const mm::test::case_ cases[] = {
@@ -262,9 +285,12 @@ const mm::test::case_ cases[] = {
     {"show_cursor emits h", &show_cursor_emits_h},
     {"hide_cursor emits l", &hide_cursor_emits_l},
     {"clear emits CSI 2J", &clear_emits_csi_2j},
-    {"poll_key reads exactly one byte", &poll_key_reads_exactly_one_byte},
-    {"poll_key reports end of input", &poll_key_reports_end_of_input},
-    {"poll_key reads bytes in order", &poll_key_reads_bytes_in_order},
+    {"console flushes stdio out before each write", &console_flushes_stdio_out_before_each_write},
+    {"poll_key maps enter", &poll_key_returns_enter_for_newline},
+    {"poll_key maps tab and backspace", &poll_key_returns_tab_and_backspace},
+    {"poll_key maps escape", &poll_key_returns_escape},
+    {"poll_key maps unmapped bytes to none", &poll_key_returns_none_for_unmapped_bytes},
+    {"poll_key returns none when nothing waits", &poll_key_returns_none_when_nothing_waits},
     {"transport failure is reported", &transport_failure_is_reported},
 };
 

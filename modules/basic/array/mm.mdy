@@ -14,13 +14,14 @@ file: src/basic.array.cpp
 
 A fixed-capacity array layer over a single bump-pool: six classes (`Int`,
 `Byte`, `Char`, `Bool`, `String`, `Float`), each allocated from the array
-share of the shared pool at construction and released by `detail::leave_scope`
-(which is also `pool_release` — the release the splices call). The pool is one
-pool with two shares (array share and list share) over one bump allocator and
-one LIFO release, so `basic.list` names its share through `pool_list_region`
-without forking an allocator.
+share of the shared pool at construction and released in the destructor
+(RAII). The pool is one pool with two shares (array share and list share) over
+one bump allocator and per-share low/high bump frontiers, so `basic.list`
+names its share through `pool_list_region` without forking an allocator.
+`detail::leave_scope` is a deliberate no-op the driver's scope-exit splices
+call — it never double-releases.
 
-Pinned constants: `array_max_length` = 65536, `array_storage_bytes` = 262144
-(exactly 65536 ints), `array_elem_*` (int 4, byte 1, char 1, bool 1, float 4,
-String 1028). The list share (`list_share_bytes` = 262144) is reserved by the
-pool but is never allocated into by the array classes.
+Pinned constants: `max_length` = 65536, `storage_bytes` = 262144 (exactly 65536
+ints), `list_storage_bytes` = 262144 (the list share), `element_int` = 4,
+`element_byte` = 1, `element_char` = 1, `element_bool` = 1, `element_float` = 4,
+`element_string` = 1028.

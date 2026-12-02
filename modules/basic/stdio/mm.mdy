@@ -4,6 +4,7 @@ kind: module
 name: stdio
 module: basic.stdio
 use: basic
+use: basic.runtime
 use: mm.stdio
 file: basic.stdio.cppm basic.stdio
 file: src/stdio.cpp
@@ -20,6 +21,9 @@ other failure is sticky.
 
 Pinned bounds: `output_buffer_capacity` = 1024, `input_capacity` = 1024.
 
-The insertion set (bool, char, int, byte, string, status, result), extraction
-(`>>` for int/byte/char/bool), the five read functions (`read_line`,
-`read_int`, `read_byte`, `read_char`, `read_bool`), `clear_input()`, and `Endl`.
+The insertion set (bool, char, int, byte, string literal, `String`, `Status`,
+all four core result classes, `Endl`), extraction (`>>` for int/byte/char/
+`String`), the five read functions (`read_int`, `read_byte`, `read_char`,
+`read_word`, `read_line`), `clear_input(in)`, `status(stream)`, and `Endl`.
+The translation unit registers the §16.1 flush with `basic::runtime::register_flush`
+at static-init time and the §18.5 normal-exit check via `std::atexit`.

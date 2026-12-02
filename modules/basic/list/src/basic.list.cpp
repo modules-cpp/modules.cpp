@@ -16,12 +16,13 @@ namespace basic::list {
 
 // The shared-pool helpers, defined in list_pool.cpp (spec 24.6, plan P3-3).
 void* allocate_list(int capacity, int element_bytes, int alignment_class,
-                    std::source_location at);
+                    std::source_location at,
+                    basic::array::detail::Block& out_block);
 void fail_index(std::source_location at);
 
 Int::Int(int capacity, std::source_location at)
     : capacity_(capacity), size_(0),
-      data_(static_cast<int*>(allocate_list(capacity, list_elem_int, 4, at))) {
+      data_(static_cast<int*>(allocate_list(capacity, element_int, 4, at, block_))) {
     for (int i = 0; i < capacity_; ++i) {
         data_[i] = 0;
     }
@@ -29,7 +30,7 @@ Int::Int(int capacity, std::source_location at)
 
 Int::Int(int capacity, int fill, std::source_location at)
     : capacity_(capacity), size_(0),
-      data_(static_cast<int*>(allocate_list(capacity, list_elem_int, 4, at))) {
+      data_(static_cast<int*>(allocate_list(capacity, element_int, 4, at, block_))) {
     for (int i = 0; i < capacity_; ++i) {
         data_[i] = fill;
     }
@@ -90,7 +91,7 @@ basic::Status Int::remove(int index) {
 
 Byte::Byte(int capacity, std::source_location at)
     : capacity_(capacity), size_(0),
-      data_(static_cast<basic::byte*>(allocate_list(capacity, list_elem_byte, 1, at))) {
+      data_(static_cast<basic::byte*>(allocate_list(capacity, element_byte, 1, at, block_))) {
     for (int i = 0; i < capacity_; ++i) {
         data_[i] = basic::byte{0};
     }
@@ -98,7 +99,7 @@ Byte::Byte(int capacity, std::source_location at)
 
 Byte::Byte(int capacity, basic::byte fill, std::source_location at)
     : capacity_(capacity), size_(0),
-      data_(static_cast<basic::byte*>(allocate_list(capacity, list_elem_byte, 1, at))) {
+      data_(static_cast<basic::byte*>(allocate_list(capacity, element_byte, 1, at, block_))) {
     for (int i = 0; i < capacity_; ++i) {
         data_[i] = fill;
     }
@@ -159,7 +160,7 @@ basic::Status Byte::remove(int index) {
 
 Char::Char(int capacity, std::source_location at)
     : capacity_(capacity), size_(0),
-      data_(static_cast<char*>(allocate_list(capacity, list_elem_char, 1, at))) {
+      data_(static_cast<char*>(allocate_list(capacity, element_char, 1, at, block_))) {
     for (int i = 0; i < capacity_; ++i) {
         data_[i] = '\0';
     }
@@ -167,7 +168,7 @@ Char::Char(int capacity, std::source_location at)
 
 Char::Char(int capacity, char fill, std::source_location at)
     : capacity_(capacity), size_(0),
-      data_(static_cast<char*>(allocate_list(capacity, list_elem_char, 1, at))) {
+      data_(static_cast<char*>(allocate_list(capacity, element_char, 1, at, block_))) {
     for (int i = 0; i < capacity_; ++i) {
         data_[i] = fill;
     }
@@ -228,7 +229,7 @@ basic::Status Char::remove(int index) {
 
 Bool::Bool(int capacity, std::source_location at)
     : capacity_(capacity), size_(0),
-      data_(static_cast<bool*>(allocate_list(capacity, list_elem_bool, 1, at))) {
+      data_(static_cast<bool*>(allocate_list(capacity, element_bool, 1, at, block_))) {
     for (int i = 0; i < capacity_; ++i) {
         data_[i] = false;
     }
@@ -236,7 +237,7 @@ Bool::Bool(int capacity, std::source_location at)
 
 Bool::Bool(int capacity, bool fill, std::source_location at)
     : capacity_(capacity), size_(0),
-      data_(static_cast<bool*>(allocate_list(capacity, list_elem_bool, 1, at))) {
+      data_(static_cast<bool*>(allocate_list(capacity, element_bool, 1, at, block_))) {
     for (int i = 0; i < capacity_; ++i) {
         data_[i] = fill;
     }
@@ -297,7 +298,7 @@ basic::Status Bool::remove(int index) {
 
 String::String(int capacity, std::source_location at)
     : capacity_(capacity), size_(0),
-      data_(static_cast<basic::String*>(allocate_list(capacity, list_elem_string, 4, at))) {
+      data_(static_cast<basic::String*>(allocate_list(capacity, element_string, 4, at, block_))) {
     for (int i = 0; i < capacity_; ++i) {
         data_[i] = basic::String{};
     }
@@ -305,7 +306,7 @@ String::String(int capacity, std::source_location at)
 
 String::String(int capacity, const basic::String& fill, std::source_location at)
     : capacity_(capacity), size_(0),
-      data_(static_cast<basic::String*>(allocate_list(capacity, list_elem_string, 4, at))) {
+      data_(static_cast<basic::String*>(allocate_list(capacity, element_string, 4, at, block_))) {
     for (int i = 0; i < capacity_; ++i) {
         data_[i] = fill;
     }
@@ -366,7 +367,7 @@ basic::Status String::remove(int index) {
 
 Float::Float(int capacity, std::source_location at)
     : capacity_(capacity), size_(0),
-      data_(static_cast<float*>(allocate_list(capacity, list_elem_float, 4, at))) {
+      data_(static_cast<float*>(allocate_list(capacity, element_float, 4, at, block_))) {
     for (int i = 0; i < capacity_; ++i) {
         data_[i] = 0.0f;
     }
@@ -374,7 +375,7 @@ Float::Float(int capacity, std::source_location at)
 
 Float::Float(int capacity, float fill, std::source_location at)
     : capacity_(capacity), size_(0),
-      data_(static_cast<float*>(allocate_list(capacity, list_elem_float, 4, at))) {
+      data_(static_cast<float*>(allocate_list(capacity, element_float, 4, at, block_))) {
     for (int i = 0; i < capacity_; ++i) {
         data_[i] = fill;
     }

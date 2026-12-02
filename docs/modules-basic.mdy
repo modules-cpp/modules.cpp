@@ -29,7 +29,7 @@ remaining module is pending and lands one phase per plan in
 # Layout
 
 `modules/basic/` is registered from the root `mm.mdy` (`folder: modules/basic`).
-`modules/basic/mm.mdy` enumerates the nine subdirectories; each participating
+`modules/basic/mm.mdy` enumerates the subdirectories; each participating
 directory carries its own `mm.mdy`. `tests/basic/` mirrors the tree and is
 bundled under the root `folder: tests`.
 
@@ -39,49 +39,73 @@ bundled under the root `folder: tests`.
   `register_flush()`, `write_stderr()`, `runtime_error_status` = 70,
   `output_error_status` = 74, `termination_mode` = 0 (reporting). Self-contained.
 - `basic` (spec 17): fixed-capacity `String` (1024), 13-enumerator `StatusCode`,
-  `Status`, result classes, conversions, `parse_int`, `to_float`-class helpers,
-  `is_digit/is_letter/is_space`. Depends on `basic.runtime`.
-- `basic.time` (self-contained): `now_ms`/`delay_ms`/`Timer` over the
-  `std::chrono::steady_clock` clock; `time_max_delay_ms` = 1000 and
-  `time_max_wait_ms` = 1000, pinned.
-- `basic.stdio` (delegates to `mm.stdio`): three streams (`out` buffered,
-  `err` unbuffered, `in` input-buffered) over `mm.stdio`'s `Console`
-  transport; formatting stays in this module; `in`'s sticky-vs-recoverable
-  fail-state machine (format recoverable via `clear_input`, transport sticky)
-  is a basic.stdio rule. Bounds pinned: `output_buffer_capacity` = 1024,
-  `input_capacity` = 1024.
-- `basic.files` (delegates to `mm.fs`): `open`/`create`/`remove`/`exists`
-  and the `File` resource (`is_open`, `read_line`, `write_line`, `read_byte`,
-  `write_byte`, `close`) over mm.fs's `File`/`open`/`remove`/`stat`. The line
-  discipline (a `\n` boundary, max path/line length) is this module's own
-  layer — the whole reason it exists. Bounds pinned: `files_max_path_length`
-  = 255 (mm.fs's max_path), `files_max_line_length` = 1024.
-- `basic.console` (delegates to `mm.stdio`): `Console` resource (`move_to`,
-  `set_colour`/`reset_colour`, `show_cursor`/`hide_cursor`, `poll_key`,
-  `clear`) over mm.stdio's selected console; escapes emitted through its
-  `write()`, `poll_key` reads exactly one input byte. 18 constants pinned:
-  colours 0-8 (`colour_black` = 0 … `colour_reset` = 8) and keys 0-8
-  (`key_enter` = 0 … `key_delete` = 8). Bounds: `max_rows` = 80,
-  `max_columns` = 132.
-- `basic.array` (self-contained, highest-care): six array classes (`Int`,
-  `Byte`, `Char`, `Bool`, `String`, `Float`) over a shared bump-pool — one
-  pool with two shares (array share and list share), one-byte-class blocks
-  from the low end, four-byte-class blocks from the high end, LIFO release
-  via `detail::leave_scope`. The pool is `basic.array`'s to own; `basic.list`
-  names its share through `pool_list_region` without forking an allocator.
-  Bounds pinned: `array_max_length` = 65536, `array_storage_bytes` = 262144
-  (exactly 65536 ints), `array_elem_*` (int 4, byte 1, char 1, bool 1, float
-  4, String 1028).
-- `basic.list` (depends on `basic.array`): six dynamic-length list classes
-  (`Int`, `Byte`, `Char`, `Bool`, `String`, `Float`) over the same bump-pool,
-  allocated in the list share via `basic::array::detail::pool_allocate` at
-  `pool_list_region` and released by `detail::leave_scope` — no forked
-  allocator. The classes carry the same element-access discipline as the
-  arrays; `append`/`insert`/`remove` return an honest `basic::Status` with a
-  `capacity` or `range` code. Bounds pinned: `list_max_length` = 65536,
-  `list_storage_bytes` = 262144 (the list share is the same shape as the
-  array share), `list_elem_*` (int 4, byte 1, char 1, bool 1, float 4, String
-  1028).
+  `Status`, result classes, conversions, `parse_int` (rejects out-of-range
+  magnitudes before multiplying and handles the negative minimum without
+  overflow), `to_float`-class helpers, `is_digit/is_letter/is_space`. Depends on
+  `basic.runtime`.
+- `basic.time` (spec 26): `now_ms() -> int`, `delay_ms(int) -> Status` (refuses
+  negative or over-limit limits with `invalid_argument`, never silently clamps),
+  and the `Timer` resource filled only by `start(Timer&, int) -> Status`
+  (`busy` when already running, `invalid_argument` for a negative or
+  over-limit duration). `elapsed_ms()` saturates at the started duration,
+  `remaining_ms()` is 0 when not running, `is_running()`, and `wait_ms(int)`
+  returns `timeout` when the wait ends first, `ok` when the timer completes,
+  `busy` when the timer is not running, or `invalid_argument` for a bad limit.
+  Bounds pinned: `max_delay_ms` = 1000, `max_wait_ms` = 1000.
+- `basic.stdio` (spec 18): three streams over mm.stdio's Console transport;
+  formatting stays in this module. `out` is buffered, `err` unbuffered, `in`
+  input-buffered. Insertion covers the spec set (bool, char, int, byte, string
+  literal, `String`, `Status`, all four result classes, `Endl`); extraction
+  (only `int`, `byte`, `char`, `String`) consumes a token and leaves the stream
+  in a recoverable format state until `clear_input`. The five input functions
+  (`read_int`, `read_byte`, `read_char`, `read_word`, `read_line`) take the
+  stream and return result classes. Bounds pinned: `output_buffer_capacity` =
+  1024, `input_capacity` = 1024. Sticky end-of-input and device errors are never
+  cleared; `clear_input(in)` clears only a recoverable format error and discards
+  the rest of the current line; `status(stream)` reports the sticky failure
+  unchanged. The translation unit registers the §16.1 flush with
+  `basic::runtime::register_flush` at static-init time (so `fail()` never runs
+  unflushed) and registers the §18.5 normal-exit output check via `std::atexit` —
+  a flush failure at normal exit flushes `err`, writes an unbuffered diagnostic,
+  and exits with `output_error_status`.
+- `basic.files` (spec 25): `open`/`create`/`remove`/`exists` and the `File`
+  resource (`is_open`, `read_line`, `write_line`, `read_byte`, `write_byte`,
+  `close`) over mm.fs. The line discipline (a `\n` boundary, max path/line
+  length) is this module's own layer — the whole reason it exists. An overlong
+  line fails with `capacity` and restores the file position to the start of the
+  line so a later read can re-read it. Bounds pinned: `max_path_length` = 255
+  (mm.fs's max_path), `max_line_length` = 1024.
+- `basic.console` (spec 23): `Console` resource (`move_to`, `set_colour` /
+  `reset_colour`, `show_cursor` / `hide_cursor`, `poll_key()`, `clear`) over
+  mm.stdio's selected console; escapes emitted through its `write()`; `poll_key`
+  reads exactly one waiting input byte and maps only the keys the spec
+  unambiguously owns (enter, tab, backspace, escape) — anything else, and every
+  key for which the spec defines no byte mapping, returns `key_none`; never
+  waits, never fails. Before every console write the module flushes
+  `basic::stdio::out` (spec 23.4). Colours pinned 0-8 (`black` = 0 … `white` = 7,
+  `default_colour` = 8); keys pinned 0-8 (`key_none` = 0 … `key_tab` = 8).
+  Bounds: `max_rows` = 80, `max_columns` = 132.
+- `basic.array` (spec 24, highest-care): six array classes (`Int`, `Byte`,
+  `Char`, `Bool`, `String`, `Float`) over a shared bump-pool — one pool with two
+  shares (array share and list share), one-byte-class blocks from the low end,
+  four-byte-class blocks from the high end, no live-block table. Blocks are
+  released in the class destructor (RAII); `detail::leave_scope` is a deliberate
+  no-op that the driver's scope-exit splices call (it never double-releases).
+  The pool is `basic.array`'s to own; `basic.list` names its share through
+  `pool_list_region` without forking an allocator. Bounds pinned: `max_length`
+  = 65536, `storage_bytes` = 262144 (exactly 65536 ints), `list_storage_bytes`
+  = 262144, `element_int` = 4, `element_byte` = 1, `element_char` = 1,
+  `element_bool` = 1, `element_float` = 4, `element_string` = 1028.
+- `basic.list` (spec 24): six dynamic-length list classes (`Int`, `Byte`,
+  `Char`, `Bool`, `String`, `Float`) over the same bump-pool, allocated in the
+  list share via `basic::array::detail::pool_allocate` at `pool_list_region`
+  and released by the destructor — no forked allocator, no live-block table.
+  The classes carry the same element-access discipline as the arrays;
+  `append`/`insert`/`remove` return an honest `basic::Status` with a
+  `capacity` or `range` code. Bounds pinned: `max_length` = 65536,
+  `storage_bytes` = 262144 (the list share is the same shape as the array
+  share), `element_int` = 4, `element_byte` = 1, `element_char` = 1,
+  `element_bool` = 1, `element_float` = 4, `element_string` = 1028.
 - `basic.math`: pending, see the per-phase plan.
 
 # Rules

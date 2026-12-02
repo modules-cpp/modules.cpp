@@ -14,6 +14,7 @@ unit: tests/main.cpp
 Exercises the bump-pool layer and the six array classes: the pinned constants,
 the exact 65536-int peak (the whole array share), two 32768-int arrays peaking
 the pool together, per-class round-trips (Int, Byte, Char, Bool, String,
-Float), and `leave_scope` releasing blocks for reuse. The success path only —
-the out-of-range and over-capacity paths terminate through
+Float), and the RAII release (a block released at scope exit is reusable, and a
+leave_scope call is a harmless no-op). The success path only — the
+out-of-range and over-capacity paths terminate through
 `basic::runtime::fail` and are not testable in-process.

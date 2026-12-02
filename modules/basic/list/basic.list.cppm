@@ -15,14 +15,13 @@ import basic.array;
 // The `basic.list` module — dynamic-length list classes over the shared pool.
 //
 // The list classes take their capacity's worth of storage when they are
-// created and return it at the end of their scope, exactly as the array
-// classes do. The bump, the live stack, and the LIFO release are
-// `basic.array`'s — the list classes name the list share through
+// created and return it in their destructor — the LIFO discipline of C++
+// destruction order is the discipline of the pool.  The bump is `basic.array`'s
+// and lives there; the list classes name the list share through
 // `basic::array::detail::pool_list_region` and never carry an allocator of
-// their own. `detail::leave_scope` is the release a program can reach from a
-// `basic.list` import alone (a program with lists and no arrays imports
-// `basic.list`, and `basic::array::detail::leave_scope` is not visible in
-// it).
+// their own.  `detail::leave_scope` remains as the no-op the driver's splices
+// call (spec 24.6); the release a resource actually performs is its
+// destructor.
 //
 // The bodies live in src/list_pool.cpp (the shared-pool call) and
 // src/basic.list.cpp (the classes): this file is the interface, the
@@ -30,36 +29,35 @@ import basic.array;
 
 export namespace basic::list {
 
-// Pin 1: the list share. `list_max_length` ints is exactly
-// `list_storage_bytes` — the list share is the same size the array share is,
-// and it is the same shape of constant.
-constexpr int list_max_length = 65536;
-constexpr int list_storage_bytes = 262144;
+// Spec 24.1 / 24.6: the list share is one reservation the pool makes for
+// lists, pinned exactly the same size as the array share.
+constexpr int max_length = 65536;
+constexpr int storage_bytes = basic::array::list_storage_bytes;
 
-// Pin 2: the element byte sizes (pinned, same shape as the array classes).
-constexpr int list_elem_int = 4;
-constexpr int list_elem_byte = 1;
-constexpr int list_elem_char = 1;
-constexpr int list_elem_bool = 1;
-constexpr int list_elem_float = 4;
-constexpr int list_elem_string = 1028;
+// The element byte sizes (pinned, same shape as the array classes).
+constexpr int element_int = 4;
+constexpr int element_byte = 1;
+constexpr int element_char = 1;
+constexpr int element_bool = 1;
+constexpr int element_float = 4;
+constexpr int element_string = 1028;
 
-static_assert(list_max_length >= 0, "list_max_length is not a non-negative int");
-static_assert(list_storage_bytes > 0, "list_storage_bytes is not positive");
-static_assert(list_max_length * list_elem_int == list_storage_bytes,
+static_assert(max_length >= 1, "max_length is not a non-negative int");
+static_assert(storage_bytes > 0, "storage_bytes is not positive");
+static_assert(max_length * element_int == storage_bytes,
               "65536 ints is exactly the list share");
-static_assert(sizeof(int) == list_elem_int,
-              "list_elem_int disagrees with sizeof(int)");
-static_assert(sizeof(basic::byte) == list_elem_byte,
-              "list_elem_byte disagrees with sizeof(basic::byte)");
-static_assert(sizeof(char) == list_elem_char,
-              "list_elem_char disagrees with sizeof(char)");
-static_assert(sizeof(bool) == list_elem_bool,
-              "list_elem_bool disagrees with sizeof(bool)");
-static_assert(sizeof(float) == list_elem_float,
-              "list_elem_float disagrees with sizeof(float)");
-static_assert(sizeof(basic::String) == list_elem_string,
-              "list_elem_string disagrees with sizeof(basic::String)");
+static_assert(sizeof(int) == element_int,
+              "element_int disagrees with sizeof(int)");
+static_assert(sizeof(basic::byte) == element_byte,
+              "element_byte disagrees with sizeof(basic::byte)");
+static_assert(sizeof(char) == element_char,
+              "element_char disagrees with sizeof(char)");
+static_assert(sizeof(bool) == element_bool,
+              "element_bool disagrees with sizeof(bool)");
+static_assert(sizeof(float) == element_float,
+              "element_float disagrees with sizeof(float)");
+static_assert(sizeof(basic::String) == element_string,
+              "element_string disagrees with sizeof(basic::String)");
 static_assert(alignof(int) <= 4, "int is not a four-byte-class element");
 static_assert(alignof(basic::byte) <= 1, "basic::byte is not a one-byte-class element");
 static_assert(alignof(char) <= 1, "char is not a one-byte-class element");
@@ -69,11 +67,12 @@ static_assert(alignof(basic::String) <= 4, "basic::String is not a four-byte-cla
 
 namespace detail {
 
-// The release the program's splices call (spec 24.6): the count is the blocks
-// of both shares, because the live stack the splices fill does not separate
-// them. The name is `basic.list`'s because it is the one a program that
-// imported `basic.list` and not `basic.array` can reach; the implementation
-// delegates to `basic::array::detail::leave_scope`.
+// The release the program's splices call (spec 24.6).  Resources release
+// their own storage in their destructors — destruction order is the LIFO
+// discipline of the pool — so this remains as the no-op the splices call.  The
+// name is `basic.list`'s because it is the one a program that imported
+// `basic.list` and not `basic.array` can reach; the implementation delegates
+// to `basic::array::detail::leave_scope`.
 void leave_scope(int count);
 
 }  // namespace detail
@@ -90,6 +89,7 @@ public:
     Int& operator=(const Int&) = delete;
     Int(Int&&) = delete;
     Int& operator=(Int&&) = delete;
+    ~Int() { if (data_ != nullptr) basic::array::detail::pool_release(block_); }
 
     int size() const;
     int capacity() const;
@@ -105,6 +105,7 @@ private:
     int capacity_;
     int size_;
     int* data_;
+    basic::array::detail::Block block_;
 };
 
 class Byte {
@@ -117,6 +118,7 @@ public:
     Byte& operator=(const Byte&) = delete;
     Byte(Byte&&) = delete;
     Byte& operator=(Byte&&) = delete;
+    ~Byte() { if (data_ != nullptr) basic::array::detail::pool_release(block_); }
 
     int size() const;
     int capacity() const;
@@ -132,6 +134,7 @@ private:
     int capacity_;
     int size_;
     basic::byte* data_;
+    basic::array::detail::Block block_;
 };
 
 class Char {
@@ -144,6 +147,7 @@ public:
     Char& operator=(const Char&) = delete;
     Char(Char&&) = delete;
     Char& operator=(Char&&) = delete;
+    ~Char() { if (data_ != nullptr) basic::array::detail::pool_release(block_); }
 
     int size() const;
     int capacity() const;
@@ -159,6 +163,7 @@ private:
     int capacity_;
     int size_;
     char* data_;
+    basic::array::detail::Block block_;
 };
 
 class Bool {
@@ -171,6 +176,7 @@ public:
     Bool& operator=(const Bool&) = delete;
     Bool(Bool&&) = delete;
     Bool& operator=(Bool&&) = delete;
+    ~Bool() { if (data_ != nullptr) basic::array::detail::pool_release(block_); }
 
     int size() const;
     int capacity() const;
@@ -186,6 +192,7 @@ private:
     int capacity_;
     int size_;
     bool* data_;
+    basic::array::detail::Block block_;
 };
 
 class String {
@@ -198,6 +205,7 @@ public:
     String& operator=(const String&) = delete;
     String(String&&) = delete;
     String& operator=(String&&) = delete;
+    ~String() { if (data_ != nullptr) basic::array::detail::pool_release(block_); }
 
     int size() const;
     int capacity() const;
@@ -213,6 +221,7 @@ private:
     int capacity_;
     int size_;
     basic::String* data_;
+    basic::array::detail::Block block_;
 };
 
 class Float {
@@ -225,6 +234,7 @@ public:
     Float& operator=(const Float&) = delete;
     Float(Float&&) = delete;
     Float& operator=(Float&&) = delete;
+    ~Float() { if (data_ != nullptr) basic::array::detail::pool_release(block_); }
 
     int size() const;
     int capacity() const;
@@ -240,6 +250,7 @@ private:
     int capacity_;
     int size_;
     float* data_;
+    basic::array::detail::Block block_;
 };
 
 }  // namespace basic::list

@@ -3,6 +3,8 @@
 module;
 
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <span>
 #include <string>
@@ -10,9 +12,9 @@ module;
 
 module basic.stdio;
 
-// The bodies live here. The transport is mm.stdio's Console (write/read/flush);
-// buffering, formatting, and the sticky/recoverable state machine are
-// basic.stdio's own.
+// The bodies live here. The transport is mm.stdio's Console (write/read/
+// flush); buffering, formatting, and the sticky/recoverable state machine
+// are basic.stdio's own.
 
 namespace basic::stdio {
 
@@ -61,12 +63,23 @@ basic::Status Stream::write(std::string_view text) {
     if (kind_ == StreamKind::in) {
         return basic::Status(basic::StatusCode::invalid_argument);
     }
+    // Insertion failure is sticky: later insertions are discarded.
+    if (fail_state_ == FailState::sticky) {
+        return sticky_status_;
+    }
     if (!ensure_initialized()) {
-        return basic::Status(basic::StatusCode::unsupported);
+        fail_state_ = FailState::sticky;
+        sticky_status_ = basic::Status(basic::StatusCode::unsupported);
+        return sticky_status_;
     }
     if (kind_ == StreamKind::err) {
         // unbuffered: straight to the transport
-        return flush_text(text);
+        auto status = flush_text(text);
+        if (!status.ok()) {
+            fail_state_ = FailState::sticky;
+            sticky_status_ = status;
+        }
+        return status;
     }
     for (std::size_t i = 0; i < text.size(); ++i) {
         if (buffer_len_ >= output_buffer_capacity) {
@@ -91,29 +104,51 @@ basic::Status Stream::flush() {
     if (kind_ == StreamKind::in) {
         return basic::Status(basic::StatusCode::invalid_argument);
     }
+    if (fail_state_ == FailState::sticky) {
+        return sticky_status_;
+    }
     if (!ensure_initialized()) {
-        return basic::Status(basic::StatusCode::unsupported);
+        fail_state_ = FailState::sticky;
+        sticky_status_ = basic::Status(basic::StatusCode::unsupported);
+        return sticky_status_;
     }
     if (kind_ == StreamKind::err) {
         auto& console = mm::stdio::selected_console();
-        return console_status(console.flush());
+        const auto status = console_status(console.flush());
+        if (!status.ok()) {
+            fail_state_ = FailState::sticky;
+            sticky_status_ = status;
+        }
+        return status;
     }
     if (buffer_len_ > 0) {
         const auto status = flush_text(std::string_view(buffer_, buffer_len_));
-        if (!status.ok()) return status;
+        if (!status.ok()) {
+            fail_state_ = FailState::sticky;
+            sticky_status_ = status;
+            return status;
+        }
         buffer_len_ = 0;
     }
     auto& console = mm::stdio::selected_console();
-    return console_status(console.flush());
+    const auto status = console_status(console.flush());
+    if (!status.ok()) {
+        fail_state_ = FailState::sticky;
+        sticky_status_ = status;
+    }
+    return status;
 }
 
 basic::Status Stream::fill_pending() {
+    if (fail_state_ == FailState::sticky) {
+        return sticky_status_;
+    }
     if (!ensure_initialized()) {
         return basic::Status(basic::StatusCode::unsupported);
     }
     auto& console = mm::stdio::selected_console();
     const std::span<std::byte> into{reinterpret_cast<std::byte*>(pending_),
-                                    static_cast<std::size_t>(input_capacity)};
+                                     static_cast<std::size_t>(input_capacity)};
     std::size_t count = 0;
     const auto status = console.read(into, count);
     if (status != mm::stdio::Status::Ok) {
@@ -137,39 +172,70 @@ basic::Status Stream::read_byte(char& c) {
     if (pending_pos_ >= pending_len_) {
         const auto status = fill_pending();
         if (!status.ok()) {
+            // A device-level failure and the end-of-input both record
+            // sticky state: later reads report the same status.
             fail_state_ = FailState::sticky;
             sticky_status_ = status;
             return status;
         }
         if (pending_len_ == 0) {
-            return basic::Status(basic::StatusCode::end_of_input);
+            // end of input is sticky.
+            fail_state_ = FailState::sticky;
+            sticky_status_ = basic::Status(basic::StatusCode::end_of_input);
+            return sticky_status_;
         }
     }
     c = pending_[pending_pos_++];
     return basic::success();
 }
 
-bool Stream::read_token(basic::String& out_text) {
+// Consumes the rest of the current token, swallowing later failures.  Used
+// when a token is too long for basic::String: the spec requires the
+// offending token to be consumed.
+void Stream::consume_rest_of_token() {
+    char c;
+    while (true) {
+        const auto st = read_byte(c);
+        if (!st.ok()) return;
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') return;
+    }
+}
+
+// Reads a whitespace-delimited token into out_text.
+// - ok: token read (well-formed, fits)
+// - failure: the token is consumed and a plain status is returned; a sticky
+//   (end of input, device) failure is sticky and is returned unchanged.
+// Returns success or a failure status; the caller treats any failure as the
+// read result's status.
+basic::Status Stream::read_token(basic::String& out_text) {
     out_text = "";
     char c;
     // skip leading whitespace and take the first token char
     while (true) {
         const auto status = read_byte(c);
-        if (!status.ok()) return false;
+        if (!status.ok()) return status;
         if (c == ' ' || c == '\t' || c == '\n' || c == '\r') continue;
         if (!out_text.append(c).ok()) {
-            fail_state_ = FailState::format;
-            return false;
+            consume_rest_of_token();
+            return basic::Status(basic::StatusCode::capacity);
         }
         break;
     }
     while (true) {
         const auto status = read_byte(c);
-        if (!status.ok()) return false;
-        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') return true;
+        if (!status.ok()) {
+            // A token that ends at end-of-input is complete — the line
+            // discipline accepts a partial last line, and a trailing token
+            // is no different.  A device error stays sticky.
+            if (out_text.is_empty() || status.code() != basic::StatusCode::end_of_input) {
+                return status;
+            }
+            return basic::success();
+        }
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') return basic::success();
         if (!out_text.append(c).ok()) {
-            fail_state_ = FailState::format;
-            return false;
+            consume_rest_of_token();
+            return basic::Status(basic::StatusCode::capacity);
         }
     }
 }
@@ -188,11 +254,55 @@ const Endl endl{};
 // clear_input
 // ---------------------------------------------------------------------------
 
-void clear_input() {
-    in.pending_pos_ = 0;
-    in.pending_len_ = 0;
-    in.fail_state_ = Stream::FailState::ok;
-    in.sticky_status_ = basic::Status{};
+basic::Status clear_input(Stream& s) {
+    if (s.kind_ != StreamKind::in) {
+        return basic::Status(basic::StatusCode::invalid_argument);
+    }
+    // A sticky end-of-input or device error is reported unchanged and is
+    // not cleared.
+    if (s.fail_state_ == Stream::FailState::sticky) {
+        return s.sticky_status_;
+    }
+    if (s.fail_state_ == Stream::FailState::format) {
+        // Discard the rest of the current line: everything from the current
+        // position up to and including the next newline stays out.
+        int boundary = s.pending_len_;
+        for (int i = s.pending_pos_; i < s.pending_len_; ++i) {
+            if (s.pending_[i] == '\n') {
+                boundary = i + 1;
+                break;
+            }
+        }
+        const int keep = s.pending_len_ - boundary;
+        for (int i = 0; i < keep; ++i) {
+            s.pending_[i] = s.pending_[boundary + i];
+        }
+        s.pending_len_ = keep;
+        s.pending_pos_ = 0;
+        s.fail_state_ = Stream::FailState::ok;
+        s.sticky_status_ = basic::Status{};
+    }
+    return basic::success();
+}
+
+// ---------------------------------------------------------------------------
+// status
+// ---------------------------------------------------------------------------
+
+basic::Status status(Stream& s) {
+    if (s.kind_ == StreamKind::in) {
+        if (s.fail_state_ == Stream::FailState::sticky) {
+            return s.sticky_status_;
+        }
+        if (s.fail_state_ == Stream::FailState::format) {
+            return basic::Status(basic::StatusCode::format);
+        }
+        return basic::success();
+    }
+    if (s.fail_state_ == Stream::FailState::sticky) {
+        return s.sticky_status_;
+    }
+    return basic::success();
 }
 
 // ---------------------------------------------------------------------------
@@ -252,6 +362,37 @@ Stream& operator<<(Stream& s, const basic::IntResult& result) {
     return s;
 }
 
+Stream& operator<<(Stream& s, const basic::ByteResult& result) {
+    if (!result.ok()) {
+        static_cast<void>(s.write(basic::description(result.status().code())));
+        return s;
+    }
+    char text[16];
+    if (render_int(static_cast<int>(result.value()), text, sizeof(text))) {
+        static_cast<void>(s.write(text));
+    }
+    return s;
+}
+
+Stream& operator<<(Stream& s, const basic::CharResult& result) {
+    if (!result.ok()) {
+        static_cast<void>(s.write(basic::description(result.status().code())));
+        return s;
+    }
+    const char c = result.value();
+    static_cast<void>(s.write(std::string_view(&c, 1)));
+    return s;
+}
+
+Stream& operator<<(Stream& s, const basic::StringResult& result) {
+    if (!result.ok()) {
+        static_cast<void>(s.write(basic::description(result.status().code())));
+        return s;
+    }
+    static_cast<void>(s.write(std::string_view(result.value().data(), result.value().length())));
+    return s;
+}
+
 Stream& operator<<(Stream& s, Endl) {
     static_cast<void>(s.write("\n"));
     static_cast<void>(s.flush());
@@ -259,113 +400,211 @@ Stream& operator<<(Stream& s, Endl) {
 }
 
 // ---------------------------------------------------------------------------
-// the five read functions
-// ---------------------------------------------------------------------------
-
-basic::Status read_line(basic::String& out_text) {
-    out_text = "";
-    char c;
-    while (true) {
-        const auto status = in.read_byte(c);
-        if (!status.ok()) {
-            if (out_text.is_empty()) {
-                return basic::Status(basic::StatusCode::end_of_input);
-            }
-            return status;
-        }
-        if (c == '\n') {
-            return basic::success();
-        }
-        if (!out_text.append(c).ok()) {
-            in.fail_state_ = Stream::FailState::format;
-            in.pending_pos_--;  // re-offer the byte that didn't fit
-            return basic::Status(basic::StatusCode::capacity);
-        }
-    }
-}
-
-basic::Status read_int(int& value) {
-    basic::String token;
-    if (!in.read_token(token)) {
-        if (in.fail_state_ == Stream::FailState::format)
-            return basic::Status(basic::StatusCode::format);
-        return in.sticky_status_.ok()
-                   ? basic::Status(basic::StatusCode::end_of_input)
-                   : in.sticky_status_;
-    }
-    const auto result = basic::parse_int(token);
-    if (!result.ok()) {
-        in.fail_state_ = Stream::FailState::format;
-        return basic::Status(basic::StatusCode::format);
-    }
-    value = result.value();
-    return basic::success();
-}
-
-basic::Status read_byte(basic::byte& value) {
-    int raw = 0;
-    const auto status = read_int(raw);
-    if (!status.ok()) return status;
-    if (raw < 0 || raw > 255) {
-        in.fail_state_ = Stream::FailState::format;
-        return basic::Status(basic::StatusCode::range);
-    }
-    value = static_cast<basic::byte>(raw);
-    return basic::success();
-}
-
-basic::Status read_char(char& value) {
-    return in.read_byte(value);
-}
-
-basic::Status read_bool(bool& value) {
-    basic::String token;
-    if (!in.read_token(token)) {
-        if (in.fail_state_ == Stream::FailState::format)
-            return basic::Status(basic::StatusCode::format);
-        return in.sticky_status_.ok()
-                   ? basic::Status(basic::StatusCode::end_of_input)
-                   : in.sticky_status_;
-    }
-    const auto text = std::string_view(token.data(), token.length());
-    if (text == "true" || text == "1") {
-        value = true;
-        return basic::success();
-    }
-    if (text == "false" || text == "0") {
-        value = false;
-        return basic::success();
-    }
-    in.fail_state_ = Stream::FailState::format;
-    return basic::Status(basic::StatusCode::format);
-}
-
-// ---------------------------------------------------------------------------
 // extraction
 // ---------------------------------------------------------------------------
 
+void Stream::set_format_state() {
+    fail_state_ = FailState::format;
+    sticky_status_ = basic::Status(basic::StatusCode::format);
+}
+
 Stream& operator>>(Stream& s, int& value) {
     if (s.kind_ != StreamKind::in) return s;
-    static_cast<void>(read_int(value));
+    basic::String token;
+    const auto st = s.read_token(token);
+    if (!st.ok()) {
+        if (s.fail_state_ != Stream::FailState::sticky) s.set_format_state();
+        return s;
+    }
+    const auto result = basic::parse_int(token);
+    if (!result.ok()) {
+        s.set_format_state();
+        return s;
+    }
+    value = result.value();
     return s;
 }
 
 Stream& operator>>(Stream& s, basic::byte& value) {
     if (s.kind_ != StreamKind::in) return s;
-    static_cast<void>(read_byte(value));
+    basic::String token;
+    const auto st = s.read_token(token);
+    if (!st.ok()) {
+        if (s.fail_state_ != Stream::FailState::sticky) s.set_format_state();
+        return s;
+    }
+    const auto result = basic::parse_int(token);
+    if (!result.ok()) {
+        s.set_format_state();
+        return s;
+    }
+    const int raw = result.value();
+    if (raw < 0 || raw > 255) {
+        s.set_format_state();
+        return s;
+    }
+    value = static_cast<basic::byte>(raw);
     return s;
 }
 
 Stream& operator>>(Stream& s, char& value) {
     if (s.kind_ != StreamKind::in) return s;
-    static_cast<void>(read_char(value));
+    char c = 0;
+    const auto st = s.read_byte(c);
+    if (!st.ok()) return s;
+    if (s.fail_state_ == Stream::FailState::format) return s;
+    value = c;
     return s;
 }
 
-Stream& operator>>(Stream& s, bool& value) {
+Stream& operator>>(Stream& s, basic::String& value) {
     if (s.kind_ != StreamKind::in) return s;
-    static_cast<void>(read_bool(value));
+    basic::String token;
+    const auto st = s.read_token(token);
+    if (!st.ok()) {
+        if (s.fail_state_ != Stream::FailState::sticky) s.set_format_state();
+        return s;
+    }
+    value = token;
     return s;
 }
+
+// ---------------------------------------------------------------------------
+// the input functions (spec 18.4)
+// ---------------------------------------------------------------------------
+
+basic::IntResult read_int(Stream& s) {
+    if (s.kind_ != StreamKind::in) {
+        return basic::IntResult::failed(basic::StatusCode::invalid_argument);
+    }
+    basic::String token;
+    const auto st = s.read_token(token);
+    if (!st.ok()) {
+        return basic::IntResult::failed(st.code());
+    }
+    const auto result = basic::parse_int(token);
+    if (!result.ok()) {
+        return basic::IntResult::failed(result.status().code());
+    }
+    return basic::IntResult::with(result.value());
+}
+
+basic::ByteResult read_byte(Stream& s) {
+    if (s.kind_ != StreamKind::in) {
+        return basic::ByteResult::failed(basic::StatusCode::invalid_argument);
+    }
+    basic::String token;
+    const auto st = s.read_token(token);
+    if (!st.ok()) {
+        return basic::ByteResult::failed(st.code());
+    }
+    const auto result = basic::parse_int(token);
+    if (!result.ok()) {
+        return basic::ByteResult::failed(result.status().code());
+    }
+    const int raw = result.value();
+    if (raw < 0 || raw > 255) {
+        return basic::ByteResult::failed(basic::StatusCode::range);
+    }
+    return basic::ByteResult::with(static_cast<basic::byte>(raw));
+}
+
+basic::CharResult read_char(Stream& s) {
+    if (s.kind_ != StreamKind::in) {
+        return basic::CharResult::failed(basic::StatusCode::invalid_argument);
+    }
+    char c = 0;
+    const auto st = s.read_byte(c);
+    if (!st.ok()) {
+        return basic::CharResult::failed(st.code());
+    }
+    return basic::CharResult::with(c);
+}
+
+basic::StringResult read_word(Stream& s) {
+    if (s.kind_ != StreamKind::in) {
+        return basic::StringResult::failed(basic::StatusCode::invalid_argument);
+    }
+    basic::String token;
+    const auto st = s.read_token(token);
+    if (!st.ok()) {
+        return basic::StringResult::failed(st.code());
+    }
+    return basic::StringResult::with(token);
+}
+
+basic::StringResult read_line(Stream& s) {
+    if (s.kind_ != StreamKind::in) {
+        return basic::StringResult::failed(basic::StatusCode::invalid_argument);
+    }
+    basic::String out;
+    char c;
+    bool any = false;
+    while (true) {
+        const auto status = s.read_byte(c);
+        if (!status.ok()) {
+            if (!any) {
+                return basic::StringResult::failed(status.code());
+            }
+            // a partial line reached EOF: it is a complete line, just not
+            // newline-terminated.
+            return basic::StringResult::with(out);
+        }
+        if (c == '\n') {
+            return basic::StringResult::with(out);
+        }
+        any = true;
+        if (!out.append(c).ok()) {
+            // a line past the capacity is consumed and reported.
+            char swallow;
+            while (true) {
+                const auto st = s.read_byte(swallow);
+                if (!st.ok()) return basic::StringResult::failed(basic::StatusCode::capacity);
+                if (swallow == '\n') break;
+            }
+            return basic::StringResult::failed(basic::StatusCode::capacity);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// the termination and registration glue
+// ---------------------------------------------------------------------------
+
+namespace {
+
+void normal_exit_check() {
+    auto st = status(out);
+    if (st.ok()) st = out.flush();
+    if (!st.ok()) {
+        // Spec 18.5: flush err ignoring failure, then an unbuffered
+        // diagnostic, then exit with output_error_status.
+        static_cast<void>(err.flush());
+        char buffer[256];
+        const int length = std::snprintf(buffer, sizeof(buffer),
+                                         "basic: output error: %s\n",
+                                         basic::description(st.code()));
+        if (length > 0 && length < static_cast<int>(sizeof(buffer))) {
+            basic::runtime::write_stderr(buffer, length);
+        }
+        std::_Exit(basic::output_error_status);
+    }
+}
+
+struct Registration {
+    Registration() {
+        // Spec 16.1: register the flush that fail() calls on a runtime error.
+        basic::runtime::register_flush([]() {
+            static_cast<void>(out.flush());
+            static_cast<void>(err.flush());
+        });
+        // Spec 18.5: the normal-exit output check.
+        std::atexit(&normal_exit_check);
+    }
+};
+
+static const Registration registration{};
+
+}  // namespace
 
 }  // namespace basic::stdio

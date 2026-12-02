@@ -7,6 +7,10 @@
 // refusal. The success path only: the out-of-range and over-capacity paths
 // terminate the process through basic::runtime::fail and are not testable
 // in-process.
+//
+// The pool is a single process-wide resource: every array returns its block
+// to the pool by destructor (RAII), so no scope guard is needed and the
+// process-wide peak is exactly what the test constructs at any instant.
 #include <cstddef>
 #include <string>
 
@@ -19,33 +23,21 @@ namespace {
 using mm::test::expect;
 using namespace basic::array;
 
-// A scope guard so every test returns its arrays to the pool even when an
-// assertion fails part-way: the pool is a single process-wide resource and a
-// leaked block would take down every later test.
-struct Release {
-    int blocks = 0;
-    ~Release() {
-        if (blocks > 0) {
-            detail::leave_scope(blocks);
-        }
-    }
-};
-
 // ---------------------------------------------------------------------------
 // constants
 // ---------------------------------------------------------------------------
 
 void constants_are_pinned() {
-    expect(array_max_length == 65536, "array_max_length is pinned");
-    expect(array_storage_bytes == 262144, "array_storage_bytes is pinned");
-    expect(array_max_length * array_elem_int == array_storage_bytes,
+    expect(max_length == 65536, "max_length is pinned");
+    expect(storage_bytes == 262144, "storage_bytes is pinned");
+    expect(list_storage_bytes == 262144, "list_storage_bytes is pinned");
+    expect(max_length * element_int == storage_bytes,
            "65536 ints is exactly the array share");
-    expect(array_elem_int == 4 && array_elem_byte == 1 && array_elem_char == 1 &&
-               array_elem_bool == 1 && array_elem_float == 4 && array_elem_string == 1028,
+    expect(element_int == 4 && element_byte == 1 && element_char == 1 &&
+               element_bool == 1 && element_float == 4 && element_string == 1028,
            "the element sizes are pinned");
-    expect(list_share_bytes == 262144, "the list share is pinned");
-    static_assert(array_max_length == 65536, "pinned");
-    static_assert(array_storage_bytes == 262144, "pinned");
+    static_assert(max_length == 65536, "pinned");
+    static_assert(storage_bytes == 262144, "pinned");
 }
 
 // ---------------------------------------------------------------------------
@@ -53,9 +45,7 @@ void constants_are_pinned() {
 // ---------------------------------------------------------------------------
 
 void int_array_round_trips() {
-    Release release;
     basic::array::Int values{4, 0};
-    release.blocks = 1;
     expect(values.length() == 4, "the length is pinned");
     expect(values.is_index(0) && values.is_index(3), "valid indices are accepted");
     expect(!values.is_index(-1) && !values.is_index(4), "out-of-range indices are rejected");
@@ -70,9 +60,7 @@ void int_array_round_trips() {
 void int_array_exact_peak() {
     // 65536 ints is exactly 262144 bytes, the whole array share: the peak the
     // proof says is accepted.
-    Release release;
     basic::array::Int peak{65536, 0};
-    release.blocks = 1;
     expect(peak.length() == 65536, "the exact peak is admitted");
     peak.set(0, 1);
     peak.set(65535, 2);
@@ -82,10 +70,8 @@ void int_array_exact_peak() {
 void int_array_two_peaks_share_the_pool() {
     // Two 32768-int arrays peak the pool together: exactly 65536 ints, the
     // share again.
-    Release release;
     basic::array::Int first{32768, 0};
     basic::array::Int second{32768, 0};
-    release.blocks = 2;
     expect(first.length() == 32768 && second.length() == 32768, "both arrays are admitted");
     first.set(0, 1);
     second.set(0, 2);
@@ -97,9 +83,7 @@ void int_array_two_peaks_share_the_pool() {
 // ---------------------------------------------------------------------------
 
 void byte_array_round_trips() {
-    Release release;
     basic::array::Byte values{3, basic::byte{0}};
-    release.blocks = 1;
     values.set(0, basic::byte{7});
     expect(values.at(0) == basic::byte{7}, "the byte round-trips");
     values.fill(basic::byte{9});
@@ -112,9 +96,7 @@ void byte_array_round_trips() {
 // ---------------------------------------------------------------------------
 
 void char_array_round_trips() {
-    Release release;
     basic::array::Char values{3, 'a'};
-    release.blocks = 1;
     expect(values.at(2) == 'a', "the fill is applied");
     values.set(1, 'x');
     expect(values.at(1) == 'x', "the char round-trips");
@@ -128,9 +110,7 @@ void char_array_round_trips() {
 // ---------------------------------------------------------------------------
 
 void bool_array_round_trips() {
-    Release release;
     basic::array::Bool values{3, false};
-    release.blocks = 1;
     values.set(2, true);
     expect(values.at(2) == true, "the bool round-trips");
     values.fill(true);
@@ -142,9 +122,7 @@ void bool_array_round_trips() {
 // ---------------------------------------------------------------------------
 
 void string_array_round_trips() {
-    Release release;
     basic::array::String values{2, basic::String{}};
-    release.blocks = 1;
     values.set(0, basic::String{"alpha"});
     values.set(1, basic::String{"beta"});
     expect(values.at(0).equals(basic::String{"alpha"}), "the first string round-trips");
@@ -160,9 +138,7 @@ void string_array_round_trips() {
 // ---------------------------------------------------------------------------
 
 void float_array_round_trips() {
-    Release release;
     basic::array::Float values{3, 0.5f};
-    release.blocks = 1;
     values.set(1, 1.5f);
     expect(values.at(1) == 1.5f, "the float round-trips");
     values.fill(2.5f);
@@ -171,21 +147,22 @@ void float_array_round_trips() {
 }
 
 // ---------------------------------------------------------------------------
-// leave_scope
+// RAII release — an array returns its block at scope exit and the block is
+// reusable; calling leave_scope (the driver's splice) is a harmless no-op.
 // ---------------------------------------------------------------------------
 
-void leave_scope_releases_blocks_so_the_pool_is_reusable() {
-    Release release;
+void array_releases_its_block_at_scope_exit() {
     {
         basic::array::Int ephemeral{100, 0};
         ephemeral.set(99, 1);
-        release.blocks = 1;
+        // The driver splices leave_scope(N) at every scope exit; the current
+        // scope exit releases through the destructor.  After this no-op, the
+        // destructor must still release exactly once.
+        detail::leave_scope(1);
     }
-    // Released through the guard at the end of the block.
     {
         basic::array::Int reused{100, 0};
-        release.blocks = 1;
-        expect(reused.at(99) == 0, "a released block is reused for a new array");
+        expect(reused.at(99) == 0, "a block is reused after the destructor released it");
     }
 }
 
@@ -199,7 +176,7 @@ const mm::test::case_ cases[] = {
     {"Bool round-trips", &bool_array_round_trips},
     {"String round-trips", &string_array_round_trips},
     {"Float round-trips", &float_array_round_trips},
-    {"leave_scope releases blocks for reuse", &leave_scope_releases_blocks_so_the_pool_is_reusable},
+    {"the destructor releases the block for reuse", &array_releases_its_block_at_scope_exit},
 };
 
 const mm::test::registrar reg{"basic.array", cases};

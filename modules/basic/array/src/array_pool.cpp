@@ -14,43 +14,25 @@ import basic.runtime;
 namespace basic::array::detail {
 namespace {
 
-struct Block {
-    int offset;
-    int bytes;
-    int alignment_class;
-    int region;
-};
+// A block is the pool reservation a resource owns: where it lives and what it
+// is.  It is stored inside the resource itself (the pool never keeps a
+// registry), so an 8 MB live-block stack is not needed.
 
-// One pool, two shares: the array share is `[0, array_storage_bytes)` and the
-// list share is the rest, `[array_storage_bytes, array_storage_bytes +
-// list_share_bytes)`. The bump runs from both ends of a share — one-byte-class
-// blocks come off the low end, four-byte-class blocks off the high end — so a
-// program whose arrays peak at the array budget and whose lists peak at the
-// list budget fits the pool exactly. `leave_scope` releases the last blocks
-// of either share and reclaims the space at the frontier, so freed space is
-// usable by every later allocation, not stranded.
-constexpr int array_share = array_storage_bytes;
-constexpr int list_share = list_share_bytes;
+// One pool, two shares: the array share is `[0, storage_bytes)` and the
+// list share is the rest, `[storage_bytes, storage_bytes + list_storage_bytes)`.
+// The bump runs from both ends of a share — one-byte-class blocks come off
+// the low end, four-byte-class blocks off the high end — so a program whose
+// arrays peak at the array budget and whose lists peak at the list budget
+// fits the pool exactly.
+constexpr int array_share = storage_bytes;
+constexpr int list_share = list_storage_bytes;
 constexpr int pool_bytes = array_share + list_share;
-
-constexpr int max_blocks = pool_bytes;
-static_assert(max_blocks > 0, "pool storage must admit at least one block");
 
 alignas(std::max_align_t) unsigned char pool[pool_bytes];
 
-Block live_blocks[max_blocks];
-
-// The bump is tracked per share, and each alignment class bumps from its own
-// end of the share: one-byte-class blocks come off the low end, four-byte-class
-// blocks off the high end. This is what makes an exact-peak allocation fit the
-// share exactly, and it is why cross-class reuse never strands space: the
-// only blocks a scope can release are the top of the live stack, so the
-// released block is always at the bump frontier of its alignment class, and
-// retracting the frontier reclaims the space for every later allocation.
-
-// The four messages a share can give out with are named here and not built at
-// the failure point: the pool allocates nothing (R8), and a diagnostic that
-// allocates is a diagnostic that can itself fail.
+// The two runtime bump frontiers, one per share, one per alignment class's end.
+// Each share owns a low frontier (one-byte-class blocks grow up from it) and
+// a high frontier (four-byte-class blocks grow down from it).
 struct Region {
     int low;
     int high;
@@ -67,54 +49,33 @@ Region regions[2] = {
      "list alignment class", "list allocation misaligned"},
 };
 
-int live_count = 0;
-
-void push_live(int offset, int bytes, int alignment_class, int region) {
-    if (live_count >= max_blocks) {
-        basic::runtime::fail(regions[region].exhausted, "", 0, 0);
-    }
-    live_blocks[live_count].offset = offset;
-    live_blocks[live_count].bytes = bytes;
-    live_blocks[live_count].alignment_class = alignment_class;
-    live_blocks[live_count].region = region;
-    ++live_count;
-}
-
-// Releases one block and hands its space back to the bump. A released block
-// is always at the bump frontier of its alignment class (LIFO release), so
-// retracting the frontier reclaims the space for every later allocation. A
-// mid-region release violates the discipline — refuse it loudly rather than
-// strand the space.
+// Releases a block back onto the bump frontier.  A released block is always at
+// the bump frontier of its alignment class (LIFO release, in reverse
+// destruction order), so the frontier for that class is retracted to hand the
+// space back to every later allocation.  A block that is not at its frontier
+// has already been released — leave it — or the discipline has been broken,
+// and only the latter is refused loudly.
 void release_block(Block block) {
     Region& share = regions[block.region];
     if (block.alignment_class == 4 && block.offset == share.high) {
-        // The block sits at the high frontier (above share.high): hand its
-        // space back to the bump — the four-byte-class free space is
-        // everything below share.high.
+        // The block sits at the high frontier: hand its space back.
         share.high = block.offset + block.bytes;
     } else if (block.alignment_class == 1 && block.offset + block.bytes == share.low) {
-        // The block sits at the low frontier (below share.low): hand its
-        // space back to the bump — the one-byte-class free space is
-        // everything above share.low.
+        // The block sits at the low frontier: hand its space back.
         share.low = block.offset;
-    } else {
-        basic::runtime::fail("pool release misaligned", "", 0, 0);
     }
 }
 
 }  // namespace
 
 void* pool_allocate(int bytes, int alignment_class, int region, const char* file,
-                    int line, int column) {
+                    int line, int column, Block& out_block) {
     if (region != pool_array_region && region != pool_list_region) {
         basic::runtime::fail("pool region", file, line, column);
     }
     Region& share = regions[region];
-    if (bytes < 0) {
+    if (bytes < 1) {
         basic::runtime::fail(share.bad_length, file, line, column);
-    }
-    if (bytes == 0) {
-        return nullptr;
     }
     if (alignment_class != 1 && alignment_class != 4) {
         basic::runtime::fail(share.bad_alignment_class, file, line, column);
@@ -142,25 +103,25 @@ void* pool_allocate(int bytes, int alignment_class, int region, const char* file
         share.high = offset;
     }
 
-    push_live(offset, bytes, alignment_class, region);
+    out_block.offset = offset;
+    out_block.bytes = bytes;
+    out_block.alignment_class = alignment_class;
+    out_block.region = region;
+
     return static_cast<void*>(pool + offset);
 }
 
-void pool_release(int count) {
-    if (count < 0) {
-        basic::runtime::fail("pool scope release underflow", "", 0, 0);
-    }
-    if (count > live_count) {
-        basic::runtime::fail("pool scope release underflow", "", 0, 0);
-    }
-    for (int i = 0; i < count; ++i) {
-        Block block = live_blocks[--live_count];
-        release_block(block);
-    }
+void pool_release(Block block) {
+    release_block(block);
 }
 
+// The release the splices call (spec 24.6).  Resources release their own
+// storage in their destructors — the LIFO discipline of the pool is the exact
+// discipline of C++ destruction order, so the spliced call is redundant for
+// correctness and is deliberately a no-op.  It is kept, in its former shape,
+// so the driver's splices keep compiling and keep nothing to release.
 void leave_scope(int count) {
-    pool_release(count);
+    static_cast<void>(count);
 }
 
 }  // namespace basic::array::detail

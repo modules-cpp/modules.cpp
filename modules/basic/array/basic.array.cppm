@@ -14,11 +14,13 @@ import basic.runtime;
 // The `basic.array` module — a fixed-capacity array layer over a single
 // bump-pool.
 //
-// The pool is one pool with two shares (the source's spec 20.5/24.6 and the
-// plan P3-3): arrays allocate in the array share and `basic.list` allocates in
-// the list share, over the same bump allocator and the same LIFO `leave_scope`
-// release. `basic.array` stays the pool's owner — `basic.list` names its
-// share through this region id rather than carrying a pool of its own.
+// The pool is one pool with two shares: arrays allocate in the array share and
+// `basic.list` allocates in the list share, over the same bump allocator.
+// Both shares run the same frontier discipline, which is the discipline of
+// C++ destruction order: each resource releases its own reservation in its
+// destructor, so there is no live stack and no scope-exit release to miss.
+// `detail::leave_scope` remains as the name the driver's splices call, as a
+// deliberate no-op.
 //
 // The bodies live in src/array_pool.cpp (the pool) and src/basic.array.cpp
 // (the classes): this file is the interface, the implementation is the
@@ -26,43 +28,35 @@ import basic.runtime;
 
 export namespace basic::array {
 
-// Pin 1: the array share. 65536 ints = 262144 bytes; the array share is
-// exactly `array_storage_bytes` — an approximation would refuse the exact
-// peak, and the beginner who sized the pool by hand would not believe the
-// refusal.
-constexpr int array_max_length = 65536;
-constexpr int array_storage_bytes = 262144;
+// Spec 20.1: the pins, asserted by the tests and the pins of the list module.
+constexpr int max_length = 65536;
+constexpr int storage_bytes = 262144;   // 65536 ints, the array share
+constexpr int list_storage_bytes = 262144;
 
-// Pin 2: the list share the pool reserves for `basic.list`. The list module
-// never allocates in the array share; it names its share through
-// `pool_list_region` below. The pool is the array module's, so the reservation
-// is too.
-constexpr int list_share_bytes = 262144;
+// Pin: the element byte sizes (pinned, not derived from sizeof alone).
+constexpr int element_int = 4;
+constexpr int element_byte = 1;
+constexpr int element_char = 1;
+constexpr int element_bool = 1;
+constexpr int element_float = 4;
+constexpr int element_string = 1028;
 
-// Pin 3: the element byte sizes (pinned, not derived from sizeof alone).
-constexpr int array_elem_int = 4;
-constexpr int array_elem_byte = 1;
-constexpr int array_elem_char = 1;
-constexpr int array_elem_bool = 1;
-constexpr int array_elem_float = 4;
-constexpr int array_elem_string = 1028;
-
-static_assert(array_max_length >= 0, "array_max_length is not a non-negative int");
-static_assert(array_storage_bytes > 0, "array_storage_bytes is not positive");
-static_assert(array_max_length * array_elem_int == array_storage_bytes,
+static_assert(max_length >= 1, "max_length must be at least 1");
+static_assert(storage_bytes > 0, "storage_bytes is not positive");
+static_assert(max_length * element_int == storage_bytes,
               "65536 ints is exactly the array share");
-static_assert(sizeof(int) == array_elem_int,
-              "array_elem_int disagrees with sizeof(int)");
-static_assert(sizeof(basic::byte) == array_elem_byte,
-              "array_elem_byte disagrees with sizeof(basic::byte)");
-static_assert(sizeof(char) == array_elem_char,
-              "array_elem_char disagrees with sizeof(char)");
-static_assert(sizeof(bool) == array_elem_bool,
-              "array_elem_bool disagrees with sizeof(bool)");
-static_assert(sizeof(float) == array_elem_float,
-              "array_elem_float disagrees with sizeof(float)");
-static_assert(sizeof(basic::String) == array_elem_string,
-              "array_elem_string disagrees with sizeof(basic::String)");
+static_assert(sizeof(int) == element_int,
+              "element_int disagrees with sizeof(int)");
+static_assert(sizeof(basic::byte) == element_byte,
+              "element_byte disagrees with sizeof(basic::byte)");
+static_assert(sizeof(char) == element_char,
+              "element_char disagrees with sizeof(char)");
+static_assert(sizeof(bool) == element_bool,
+              "element_bool disagrees with sizeof(bool)");
+static_assert(sizeof(float) == element_float,
+              "element_float disagrees with sizeof(float)");
+static_assert(sizeof(basic::String) == element_string,
+              "element_string disagrees with sizeof(basic::String)");
 static_assert(alignof(int) <= 4, "int is not a four-byte-class element");
 static_assert(alignof(basic::byte) <= 1, "basic::byte is not a one-byte-class element");
 static_assert(alignof(char) <= 1, "char is not a one-byte-class element");
@@ -72,37 +66,48 @@ static_assert(alignof(basic::String) <= 4, "basic::String is not a four-byte-cla
 
 namespace detail {
 
-// One pool, two shares: the array share is `[0, array_storage_bytes)` and the
-// list share is the rest, `[array_storage_bytes, array_storage_bytes +
-// list_share_bytes)`. The bump runs from both ends of a share — one-byte-class
-// blocks come off the low end, four-byte-class blocks off the high end — so a
-// program whose arrays peak at the array budget and whose lists peak at the
-// list budget fits the pool exactly. `leave_scope` releases the last blocks
-// of either share and reclaims the space at the frontier.
+// The reservation a resource owns: the pool offset, the block's size, the
+// alignment class it came from, and the share it came from.  It is stored
+// inside the resource — the pool keeps no registry — and is handed back to the
+// pool by the resource's destructor.
+struct Block {
+    int offset = 0;
+    int bytes = 0;
+    int alignment_class = 0;
+    int region = 0;
+};
+
 constexpr int pool_array_region = 0;
 constexpr int pool_list_region = 1;
 
-// Allocates `bytes` of `alignment_class` (1 or 4) from `region` (0 or 1).
-// Failure reports through basic::runtime::fail rather than returning an
+// Allocates `bytes` (>= 1) of `alignment_class` (1 or 4) from `region` (0 or
+// 1).  Failure reports through basic::runtime::fail rather than returning an
 // error — the pool allocates nothing else, so a diagnostic that could itself
 // fail would be a trap.
 void* pool_allocate(int bytes, int alignment_class, int region, const char* file,
-                    int line, int column);
+                    int line, int column, Block& out_block);
 
-// Releases the last `count` blocks off the live stack, back onto the free
-// list. `leave_scope` is the same name the splices call (spec 24.6): the
-// program's scopes fill the stack and call this at the end.
-void pool_release(int count);
+// Releases a block back onto the bump frontier.  A block that is not at its
+// frontier has already been released or is already free — in both cases the
+// call is a no-op, so the same release twice can never double-free.
+void pool_release(Block block);
+
+// The release the driver's splices call (spec 24.6).  Resources release their
+// own storage in their destructors — destruction order is exactly the LIFO
+// discipline of the pool — so this is deliberately a no-op.  It is kept so the
+// driver's splices keep compiling and keep nothing to release.
 void leave_scope(int count);
 
 }  // namespace detail
 
 // The six array classes. Non-copyable, non-movable: the pool is owned by the
-// module, so a copy would silently alias the same storage.
+// module, so a copy would silently alias the same storage.  Each class
+// releases its reservation in its destructor.
 class Int {
 public:
     explicit Int(int length, int fill,
                  std::source_location at = std::source_location::current());
+    ~Int() { if (data_ != nullptr) detail::pool_release(block_); }
     Int(const Int&) = delete;
     Int& operator=(const Int&) = delete;
     Int(Int&&) = delete;
@@ -118,12 +123,14 @@ public:
 private:
     int length_;
     int* data_;
+    detail::Block block_;
 };
 
 class Byte {
 public:
     explicit Byte(int length, basic::byte fill,
                   std::source_location at = std::source_location::current());
+    ~Byte() { if (data_ != nullptr) detail::pool_release(block_); }
     Byte(const Byte&) = delete;
     Byte& operator=(const Byte&) = delete;
     Byte(Byte&&) = delete;
@@ -139,12 +146,14 @@ public:
 private:
     int length_;
     basic::byte* data_;
+    detail::Block block_;
 };
 
 class Char {
 public:
     explicit Char(int length, char fill,
                   std::source_location at = std::source_location::current());
+    ~Char() { if (data_ != nullptr) detail::pool_release(block_); }
     Char(const Char&) = delete;
     Char& operator=(const Char&) = delete;
     Char(Char&&) = delete;
@@ -160,12 +169,14 @@ public:
 private:
     int length_;
     char* data_;
+    detail::Block block_;
 };
 
 class Bool {
 public:
     explicit Bool(int length, bool fill,
                   std::source_location at = std::source_location::current());
+    ~Bool() { if (data_ != nullptr) detail::pool_release(block_); }
     Bool(const Bool&) = delete;
     Bool& operator=(const Bool&) = delete;
     Bool(Bool&&) = delete;
@@ -181,12 +192,14 @@ public:
 private:
     int length_;
     bool* data_;
+    detail::Block block_;
 };
 
 class String {
 public:
     explicit String(int length, const basic::String& fill,
                     std::source_location at = std::source_location::current());
+    ~String() { if (data_ != nullptr) detail::pool_release(block_); }
     String(const String&) = delete;
     String& operator=(const String&) = delete;
     String(String&&) = delete;
@@ -202,12 +215,14 @@ public:
 private:
     int length_;
     basic::String* data_;
+    detail::Block block_;
 };
 
 class Float {
 public:
     explicit Float(int length, float fill,
                    std::source_location at = std::source_location::current());
+    ~Float() { if (data_ != nullptr) detail::pool_release(block_); }
     Float(const Float&) = delete;
     Float& operator=(const Float&) = delete;
     Float(Float&&) = delete;
@@ -223,6 +238,7 @@ public:
 private:
     int length_;
     float* data_;
+    detail::Block block_;
 };
 
 }  // namespace basic::array
