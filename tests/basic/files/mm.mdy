@@ -1,0 +1,20 @@
+---
+mm: 1.1
+kind: test
+name: files
+use: mm.test
+use: mm.fs
+use: basic
+use: basic.files
+unit: tests/basic/files/files.cpp
+unit: tests/main.cpp
+---
+
+# basic.files tests
+
+Exercises the line-discipline file resource over an in-memory volume:
+constants, open/create/exists/remove, the write/read byte round-trip, the
+line discipline (newline boundary, over-length refusal, partial final line),
+and the access honesties (a read-only volume refuses writes, a double open of
+an open file is refused). Uses a test-local in-memory volume implementing
+mm.fs's Volume rules.

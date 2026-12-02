@@ -6,6 +6,7 @@ folder: runtime
 folder: basic
 folder: time
 folder: stdio
+folder: files
 ---
 
 # basic tests

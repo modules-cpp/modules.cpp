@@ -139,8 +139,8 @@ also accepted by `build`, `configure`, `test`, `run`, `check`, `model`, `json`, 
 - `modules/basic/` — the nine-module `basic.cpp` port (`basic.runtime`, `basic`,
   `basic.time`, `basic.stdio`, `basic.files`, `basic.array`, `basic.list`,
   `basic.math`, `basic.console`), delegating to the matching `mm.*` modules
-  where one exists. `basic.runtime`, `basic`, `basic.time`, and `basic.stdio`
-  are implemented and tested; the rest are pending. See
+  where one exists. `basic.runtime`, `basic`, `basic.time`, `basic.stdio`,
+  and `basic.files` are implemented and tested; the rest are pending. See
   [docs/modules-basic.mdy](docs/modules-basic.mdy).
 - `tools/` — command-line front ends (`build`, `configure`, `test`, `run`,
   `check`, `model`, `json`, `debug`, `flash`, `shell`) that use those modules.

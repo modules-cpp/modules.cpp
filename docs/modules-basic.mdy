@@ -18,11 +18,11 @@ the single implementation; the basic modules are thin, bounded, spec-shaped
 layers over them. No CMake, no profile-macro layer: constants are pinned in the
 interfaces and re-asserted by conformance tests.
 
-Implemented so far: `basic.runtime`, `basic`, `basic.time`, and `basic.stdio`
-are ported and exercised by tests under `tests/basic/runtime/`,
-`tests/basic/basic/`, `tests/basic/time/`, and `tests/basic/stdio/`. The
-remaining modules are pending and land one phase per plan in
-`drafts/basic.cpp-plan.md`.
+Implemented so far: `basic.runtime`, `basic`, `basic.time`, `basic.stdio`,
+and `basic.files` are ported and exercised by tests under
+`tests/basic/runtime/`, `tests/basic/basic/`, `tests/basic/time/`,
+`tests/basic/stdio/`, and `tests/basic/files/`. The remaining modules are
+pending and land one phase per plan in `drafts/basic.cpp-plan.md`.
 
 # Layout
 
@@ -48,8 +48,14 @@ bundled under the root `folder: tests`.
   fail-state machine (format recoverable via `clear_input`, transport sticky)
   is a basic.stdio rule. Bounds pinned: `output_buffer_capacity` = 1024,
   `input_capacity` = 1024.
-- `basic.files`, `basic.array`, `basic.list`, `basic.math`,
-  `basic.console`: pending, see the per-phase plan.
+- `basic.files` (delegates to `mm.fs`): `open`/`create`/`remove`/`exists`
+  and the `File` resource (`is_open`, `read_line`, `write_line`, `read_byte`,
+  `write_byte`, `close`) over mm.fs's `File`/`open`/`remove`/`stat`. The line
+  discipline (a `\n` boundary, max path/line length) is this module's own
+  layer — the whole reason it exists. Bounds pinned: `files_max_path_length`
+  = 255 (mm.fs's max_path), `files_max_line_length` = 1024.
+- `basic.array`, `basic.list`, `basic.math`, `basic.console`: pending, see
+  the per-phase plan.
 
 # Rules
 
