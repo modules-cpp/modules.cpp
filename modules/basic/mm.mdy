@@ -8,6 +8,7 @@ folder: time
 folder: stdio
 folder: files
 folder: console
+folder: array
 ---
 
 # basic

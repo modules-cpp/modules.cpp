@@ -140,8 +140,8 @@ also accepted by `build`, `configure`, `test`, `run`, `check`, `model`, `json`, 
   `basic.time`, `basic.stdio`, `basic.files`, `basic.array`, `basic.list`,
   `basic.math`, `basic.console`), delegating to the matching `mm.*` modules
   where one exists. `basic.runtime`, `basic`, `basic.time`, `basic.stdio`,
-  `basic.files`, and `basic.console` are implemented and tested; the rest
-  are pending. See [docs/modules-basic.mdy](docs/modules-basic.mdy).
+  `basic.files`, `basic.console`, and `basic.array` are implemented and
+  tested; the rest are pending. See [docs/modules-basic.mdy](docs/modules-basic.mdy).
 - `tools/` — command-line front ends (`build`, `configure`, `test`, `run`,
   `check`, `model`, `json`, `debug`, `flash`, `shell`) that use those modules.
 - `tests/mm/` — public integration and regression tests.

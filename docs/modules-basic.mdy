@@ -19,11 +19,11 @@ layers over them. No CMake, no profile-macro layer: constants are pinned in the
 interfaces and re-asserted by conformance tests.
 
 Implemented so far: `basic.runtime`, `basic`, `basic.time`, `basic.stdio`,
-`basic.files`, and `basic.console` are ported and exercised by tests under
-`tests/basic/runtime/`, `tests/basic/basic/`, `tests/basic/time/`,
-`tests/basic/stdio/`, `tests/basic/files/`, and `tests/basic/console/`. The
-remaining modules are pending and land one phase per plan in
-`drafts/basic.cpp-plan.md`.
+`basic.files`, `basic.console`, and `basic.array` are ported and exercised by
+tests under `tests/basic/runtime/`, `tests/basic/basic/`, `tests/basic/time/`,
+`tests/basic/stdio/`, `tests/basic/files/`, `tests/basic/console/`, and
+`tests/basic/array/`. The remaining modules are pending and land one phase per
+plan in `drafts/basic.cpp-plan.md`.
 
 # Layout
 
@@ -62,7 +62,16 @@ bundled under the root `folder: tests`.
   colours 0-8 (`colour_black` = 0 … `colour_reset` = 8) and keys 0-8
   (`key_enter` = 0 … `key_delete` = 8). Bounds: `max_rows` = 80,
   `max_columns` = 132.
-- `basic.array`, `basic.list`, `basic.math`: pending, see the per-phase plan.
+- `basic.array` (self-contained, highest-care): six array classes (`Int`,
+  `Byte`, `Char`, `Bool`, `String`, `Float`) over a shared bump-pool — one
+  pool with two shares (array share and list share), one-byte-class blocks
+  from the low end, four-byte-class blocks from the high end, LIFO release
+  via `detail::leave_scope`. The pool is `basic.array`'s to own; `basic.list`
+  names its share through `pool_list_region` without forking an allocator.
+  Bounds pinned: `array_max_length` = 65536, `array_storage_bytes` = 262144
+  (exactly 65536 ints), `array_elem_*` (int 4, byte 1, char 1, bool 1, float
+  4, String 1028).
+- `basic.list`, `basic.math`: pending, see the per-phase plan.
 
 # Rules
 
