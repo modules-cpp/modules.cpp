@@ -122,8 +122,8 @@ public:
 
 private:
     int length_;
-    int* data_;
     detail::Block block_;
+    int* data_;
 };
 
 class Byte {
@@ -145,8 +145,8 @@ public:
 
 private:
     int length_;
-    basic::byte* data_;
     detail::Block block_;
+    basic::byte* data_;
 };
 
 class Char {
@@ -168,8 +168,8 @@ public:
 
 private:
     int length_;
-    char* data_;
     detail::Block block_;
+    char* data_;
 };
 
 class Bool {
@@ -191,8 +191,8 @@ public:
 
 private:
     int length_;
-    bool* data_;
     detail::Block block_;
+    bool* data_;
 };
 
 class String {
@@ -214,8 +214,8 @@ public:
 
 private:
     int length_;
-    basic::String* data_;
     detail::Block block_;
+    basic::String* data_;
 };
 
 class Float {
@@ -237,8 +237,8 @@ public:
 
 private:
     int length_;
-    float* data_;
     detail::Block block_;
+    float* data_;
 };
 
 }  // namespace basic::array

@@ -91,6 +91,19 @@ void wait_ms_reports_ok_when_the_timer_completes() {
     expect(result.ok(), "a wait that outlives the timer is ok");
 }
 
+void wait_ms_on_a_zero_duration_timer_reports_busy() {
+    Timer timer;
+    expect(start(timer, 0).ok(), "a zero-duration start succeeds");
+    // A zero-duration timer is never running: the wait must report busy,
+    // not ok (spec 26.3).
+    expect(timer.is_running() == false, "a zero-duration timer is not running");
+    auto result = timer.wait_ms(0);
+    expect(!result.ok(), "wait_ms on an empty timer is a failure");
+    expect(result.code() == basic::StatusCode::busy, "the failure is busy");
+    expect(timer.wait_ms(10).code() == basic::StatusCode::busy,
+           "a non-zero limit is still busy");
+}
+
 void wait_ms_reports_busy_when_not_running() {
     Timer timer;
     auto result = timer.wait_ms(10);
@@ -120,6 +133,7 @@ const mm::test::case_ cases[] = {
     {"elapsed saturates at the duration", &elapsed_saturates_at_the_duration},
     {"wait_ms reports timeout when the wait ends first", &wait_ms_reports_timeout_when_the_wait_ends_first},
     {"wait_ms reports ok when the timer completes", &wait_ms_reports_ok_when_the_timer_completes},
+    {"wait_ms on a zero-duration timer is busy", &wait_ms_on_a_zero_duration_timer_reports_busy},
     {"wait_ms reports busy when not running", &wait_ms_reports_busy_when_not_running},
     {"wait_ms refuses a bad limit", &wait_ms_reports_invalid_argument_on_bad_limit},
 };

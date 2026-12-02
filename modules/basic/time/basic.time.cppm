@@ -53,7 +53,8 @@ public:
 
     // Wait for the timer or until the limit.  Returns timeout when the limit
     // is smaller than the remaining time, ok when the timer is completed by
-    // the wait, busy when the timer is not running, and the delay argument
+    // the wait, busy when the timer is not running (never started by start(),
+    // a zero-duration start, or a completed timer), and the delay argument
     // failure when the limit is invalid.
     basic::Status wait_ms(int ms);
 

@@ -41,7 +41,10 @@ bool in_range(int value, int lo, int hi) {
 // Spec 23.4: flush basic::stdio::out before every console write, and emit
 // through mm.stdio's selected_console(); reports basic::Status.
 basic::Status emit(std::string_view text) {
-    static_cast<void>(basic::stdio::out.flush());
+    const auto flush_status = basic::stdio::out.flush();
+    if (!flush_status.ok()) {
+        return flush_status;
+    }
     auto& console = mm::stdio::selected_console();
     const std::span<const std::byte> bytes{
         reinterpret_cast<const std::byte*>(text.data()), text.size()};
@@ -51,6 +54,11 @@ basic::Status emit(std::string_view text) {
         return status == mm::stdio::Status::NotInitialized
                    ? basic::Status(basic::StatusCode::unsupported)
                    : basic::Status(basic::StatusCode::io_error);
+    }
+    // A short write delivered fewer bytes than asked for: an output
+    // failure, not a success.
+    if (written != text.size()) {
+        return basic::Status(basic::StatusCode::io_error);
     }
     return basic::success();
 }
@@ -62,12 +70,15 @@ basic::Status emit(std::string_view text) {
 // ---------------------------------------------------------------------------
 
 basic::Status Console::move_to(int row, int column) const {
-    if (!in_range(row, 1, basic::console::max_rows) ||
-        !in_range(column, 1, basic::console::max_columns)) {
-        return basic::Status(basic::StatusCode::invalid_argument);
+    // Zero-based coordinates: the top-left cell is (0, 0).  The terminal
+    // protocol itself is one-based, so the escape is emitted at +1.
+    if (!in_range(row, 0, basic::console::max_rows - 1) ||
+        !in_range(column, 0, basic::console::max_columns - 1)) {
+        return basic::Status(basic::StatusCode::range);
     }
     char text[32];
-    const int length = std::snprintf(text, sizeof(text), "\x1b[%d;%dH", row, column);
+    const int length = std::snprintf(text, sizeof(text), "\x1b[%d;%dH",
+                                     row + 1, column + 1);
     if (length <= 0 || length >= static_cast<int>(sizeof(text))) {
         return basic::Status(basic::StatusCode::invalid_argument);
     }
@@ -101,13 +112,30 @@ basic::Status Console::hide_cursor() const {
 
 int Console::poll_key() const {
     auto& console = mm::stdio::selected_console();
-    std::byte buf[1];
+    // Arrow keys arrive as three-byte CSI sequences (ESC [ A/B/C/D), so the
+    // buffer holds the sequence when it is waiting.  A plain ESC alone is
+    // key_escape.
+    std::byte buf[3];
     std::size_t count = 0;
     const auto status = console.read(buf, count);
     if (status != mm::stdio::Status::Ok || count == 0) {
         // Not waiting, or the device could not answer: the poll is never
         // fallible (spec 23.3) — the answer is key_none.
         return basic::console::key_none;
+    }
+    if (count >= 3 && buf[0] == std::byte{0x1b} && buf[1] == std::byte{'['}) {
+        switch (static_cast<unsigned char>(buf[2])) {
+            case 'A':
+                return basic::console::key_up;
+            case 'B':
+                return basic::console::key_down;
+            case 'C':
+                return basic::console::key_right;
+            case 'D':
+                return basic::console::key_left;
+            default:
+                return basic::console::key_none;
+        }
     }
     switch (static_cast<unsigned char>(buf[0])) {
         case '\n':

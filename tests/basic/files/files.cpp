@@ -121,6 +121,20 @@ public:
         return Status::Ok;
     }
 
+    Status tell(Handle handle, std::uint64_t& offset) override {
+        const auto index = handle;
+        if (index >= slots_.size() || !slots_[index].used) return Status::BadArgument;
+        offset = slots_[index].offset;
+        return Status::Ok;
+    }
+
+    Status seek(Handle handle, std::uint64_t offset) override {
+        const auto index = handle;
+        if (index >= slots_.size() || !slots_[index].used) return Status::BadArgument;
+        slots_[index].offset = offset;
+        return Status::Ok;
+    }
+
     Status flush() override { return Status::Ok; }
 
 private:
@@ -217,7 +231,7 @@ void invalid_paths_are_refused() {
     basic::File file;
     expect(!ok(basic::files::open("", file)), "an empty path is refused");
     std::string long_path(300, 'a');
-    expect(!ok(basic::files::open(long_path, file)), "an over-length path is refused");
+    expect(!ok(basic::files::open(basic::String{long_path.c_str()}, file)), "an over-length path is refused");
 }
 
 // ---------------------------------------------------------------------------
@@ -340,18 +354,6 @@ void double_open_of_an_open_file_is_refused() {
     static_cast<void>(first.close());
 }
 
-const mm::test::case_ cases[] = {
-    {"the constants are pinned", &constants_are_pinned},
-    {"open and exists", &open_and_exists},
-    {"open existing is not recreated", &open_existing_is_not_created},
-    {"create on an existing path is refused", &create_existing_is_refused},
-    {"remove works and reports missing", &remove_works_and_reports_missing},
-    {"invalid paths are refused", &invalid_paths_are_refused},
-    {"write then read back", &write_then_read_back},
-    {"write_line adds a newline", &write_line_adds_newline},
-    {"read_line refuses an over-length line", &read_line_refuses_an_over_length_line},
-    {"read_line reads until newline", &read_line_reads_until_newline},
-    {"read_line handles a partial final line", &read_line_handles_a_partial_final_line},
 // ---------------------------------------------------------------------------
 // spec 25.4 — an overlong line is restored to its start
 // ---------------------------------------------------------------------------
@@ -360,8 +362,11 @@ void overlong_line_restores_the_file_position() {
     reset();
     basic::File file;
     expect(ok(basic::files::create("/overlong.txt", file)), "a create succeeds");
+    // Bytes must be distinct and never '\n': an '\n' inside the line would
+    // terminate it early, which proves nothing about the rollback.
+    // byte i = (i % 223) + 32 gives distinct printable bytes.
     for (int i = 0; i < 1030; ++i) {
-        expect(ok(file.write_byte(static_cast<basic::byte>('x'))), "a byte writes");
+        expect(ok(file.write_byte(static_cast<basic::byte>((i % 223) + 32))), "a byte writes");
     }
     static_cast<void>(file.close());
 
@@ -370,10 +375,12 @@ void overlong_line_restores_the_file_position() {
     basic::String line;
     expect(!ok(reopened.read_line(line)), "an over-length line is refused");
     // the position is restored to the start of the line: a later read
-    // re-reads the same line's start, not the byte after it
+    // re-reads the same line's start, not the byte after it.  The first
+    // byte of the line is 32; a rolled position would read a different one.
     basic::byte first = 0;
     expect(ok(reopened.read_byte(first)), "a later read_byte succeeds");
-    expect(first == static_cast<basic::byte>('x'), "the byte after the refusal is the line's start");
+    expect(first == static_cast<basic::byte>(32),
+           "the byte after the refusal is the line's start");
     static_cast<void>(reopened.close());
 }
 
@@ -414,6 +421,18 @@ void write_line_at_the_exact_limit_succeeds() {
     static_cast<void>(reopened.close());
 }
 
+const mm::test::case_ cases[] = {
+    {"the constants are pinned", &constants_are_pinned},
+    {"open and exists", &open_and_exists},
+    {"open existing is not recreated", &open_existing_is_not_created},
+    {"create on an existing path is refused", &create_existing_is_refused},
+    {"remove works and reports missing", &remove_works_and_reports_missing},
+    {"invalid paths are refused", &invalid_paths_are_refused},
+    {"write then read back", &write_then_read_back},
+    {"write_line adds a newline", &write_line_adds_newline},
+    {"read_line refuses an over-length line", &read_line_refuses_an_over_length_line},
+    {"read_line reads until newline", &read_line_reads_until_newline},
+    {"read_line handles a partial final line", &read_line_handles_a_partial_final_line},
     {"read-only volume refuses a write", &read_only_volume_refuses_write},
     {"a double open is refused", &double_open_of_an_open_file_is_refused},
     {"an overlong line restores the position", &overlong_line_restores_the_file_position},

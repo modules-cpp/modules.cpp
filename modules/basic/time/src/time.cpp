@@ -58,13 +58,12 @@ basic::Status Timer::wait_ms(int ms) {
     if (ms < 0 || ms > max_wait_ms) {
         return basic::Status(basic::StatusCode::invalid_argument);
     }
-    if (!started_) {
+    // Not running — never started by start(), a zero-duration start, or a
+    // completed timer — is busy, never ok.  Spec 26.3.
+    if (!started_ || !is_running()) {
         return basic::Status(basic::StatusCode::busy);
     }
     const int remaining = remaining_ms();
-    if (remaining == 0) {
-        return basic::success();
-    }
     const int wait = ms < remaining ? ms : remaining;
     if (wait > 0) {
         std::this_thread::sleep_for(std::chrono::milliseconds(wait));

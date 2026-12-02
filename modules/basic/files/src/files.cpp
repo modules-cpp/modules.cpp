@@ -68,11 +68,12 @@ basic::Status File::read_line(basic::String& out) {
         return basic::Status(basic::StatusCode::invalid_argument);
     }
     out = "";
-    // Remember the position at the start of the line so an overlong line can
-    // be put back (spec 25.4).
+    // Remember the position at the start of the line, so an overlong line can
+    // be put back (spec 25.4).  A volume that cannot report the position
+    // cannot honor that contract: it is recorded and the rollback fails
+    // honestly on the overlong path, while a well-behaved line still reads.
     std::uint64_t line_start = 0;
-    const auto start_status = impl_.tell(line_start);
-    const bool have_start = map_status(start_status).ok();
+    const bool have_start = map_status(impl_.tell(line_start)).ok();
 
     while (true) {
         std::byte buf[1];
@@ -95,15 +96,27 @@ basic::Status File::read_line(basic::String& out) {
         }
         if (!out.append(c).ok()) {
             // the line is too long: restore the file position so a later
-            // read can re-read the line, then report capacity.
+            // read can re-read it, then report capacity.
             if (have_start) {
-                static_cast<void>(impl_.seek(line_start));
+                const auto seek_status = impl_.seek(line_start);
+                if (!map_status(seek_status).ok()) {
+                    return map_status(seek_status);
+                }
+            } else {
+                // no position to restore: the overlong contract cannot be
+                // honored, so the read reports the unsupported rollback.
+                return basic::Status(basic::StatusCode::unsupported);
             }
             return basic::Status(basic::StatusCode::capacity);
         }
         if (out.length() > basic::files::max_line_length) {
             if (have_start) {
-                static_cast<void>(impl_.seek(line_start));
+                const auto seek_status = impl_.seek(line_start);
+                if (!map_status(seek_status).ok()) {
+                    return map_status(seek_status);
+                }
+            } else {
+                return basic::Status(basic::StatusCode::unsupported);
             }
             return basic::Status(basic::StatusCode::capacity);
         }

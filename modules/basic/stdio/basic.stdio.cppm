@@ -24,11 +24,15 @@ import mm.stdio;
 // - insertion failure is sticky (the stream keeps a status and discarded
 //   insertions are not retried);
 // - `status(stream)` reports the sticky failure, whatever the stream is;
-// - `clear_input(in)` clears only a recoverable format error and discards
-//   the rest of the current line; a sticky end-of-input or device error is
-//   reported unchanged and is not cleared;
+// - `clear_input(in)` clears only a recoverable failure state (format,
+//   capacity, end-of-input as an extraction records it) and discards the
+//   rest of the current line; a sticky device error is reported unchanged
+//   and is not cleared;
 // - input functions return results and consume a bad token, while `>>`
 //   leaves `in` in a failed state until `clear_input`.
+// - a zero-byte Ok read from the transport is "nothing is ready yet", not
+//   an end-of-input: the read reports end_of_input but the stream stays
+//   usable, so a caller can retry once bytes arrive.
 
 export namespace basic::stdio {
 
@@ -88,11 +92,16 @@ private:
     basic::Status flush_text(std::string_view text);
     basic::Status fill_pending();
     // Reads a whitespace-delimited token into out_text.  On failure the
-    // token is fully consumed and a plain status is returned; a sticky
-    // end-of-input or device failure is returned unchanged.
+    // token is fully consumed and a plain status is returned; a device failure
+    // is returned unchanged.  On success the trailing whitespace is left in
+    // the stream so a later clear_input discards only the rest of the current
+    // line.  A zero-byte Ok read from the transport is "nothing ready yet",
+    // not an end-of-input: it reports end_of_input but leaves the stream
+    // usable.
     basic::Status read_token(basic::String& out_text);
-    // Sets a recoverable format state (as extraction failure requires).
-    void set_format_state();
+    // Sets a recoverable failure state (as extraction failure requires);
+    // cleared by clear_input.
+    void set_recoverable_state(basic::StatusCode code);
     // Consumes the rest of the current token.
     void consume_rest_of_token();
     bool ensure_initialized();
@@ -136,14 +145,17 @@ Stream& operator>>(Stream& s, basic::String& value);
 // report the guards trust.  Never silently clears.
 basic::Status status(Stream& s);
 
-// Clears a recoverable format error and discards the rest of the current
-// line (spec 18.7).  A sticky end-of-input or device error is reported
-// unchanged and is not cleared.
+// Clears a recoverable failure state (format, capacity, or an end-of-input
+// recorded by an extraction) and discards the rest of the current line
+// (spec 18.7).  A sticky device error is reported unchanged and is not
+// cleared.
 basic::Status clear_input(Stream& s);
 
 // The five input functions (spec 18.4).  Each takes the input stream and
-// returns a result; a bad token is consumed and a sticky end-of-input or
-// device error is sticky.
+// returns a result; a bad token is consumed and a bad-token failure leaves
+// a recoverable format state.  A zero-byte Ok read is "nothing ready yet",
+// not an end-of-input: the read reports end_of_input but leaves the stream
+// usable.  A device error is sticky.
 basic::IntResult read_int(Stream& s);
 basic::ByteResult read_byte(Stream& s);
 basic::CharResult read_char(Stream& s);

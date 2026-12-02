@@ -104,8 +104,8 @@ public:
 private:
     int capacity_;
     int size_;
-    int* data_;
     basic::array::detail::Block block_;
+    int* data_;
 };
 
 class Byte {
@@ -133,8 +133,8 @@ public:
 private:
     int capacity_;
     int size_;
-    basic::byte* data_;
     basic::array::detail::Block block_;
+    basic::byte* data_;
 };
 
 class Char {
@@ -162,8 +162,8 @@ public:
 private:
     int capacity_;
     int size_;
-    char* data_;
     basic::array::detail::Block block_;
+    char* data_;
 };
 
 class Bool {
@@ -191,8 +191,8 @@ public:
 private:
     int capacity_;
     int size_;
-    bool* data_;
     basic::array::detail::Block block_;
+    bool* data_;
 };
 
 class String {
@@ -220,8 +220,8 @@ public:
 private:
     int capacity_;
     int size_;
-    basic::String* data_;
     basic::array::detail::Block block_;
+    basic::String* data_;
 };
 
 class Float {
@@ -249,8 +249,8 @@ public:
 private:
     int capacity_;
     int size_;
-    float* data_;
     basic::array::detail::Block block_;
+    float* data_;
 };
 
 }  // namespace basic::list

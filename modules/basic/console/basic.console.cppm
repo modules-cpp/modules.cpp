@@ -17,7 +17,8 @@ import mm.stdio;
 // The bodies live in src/console.cpp: this file is the interface, the
 // implementation is the implementation. Cursor movement, colour, and cursor
 // show/hide emit escape bytes through mm.stdio's selected_console();
-// `poll_key` reads one input byte through the same console. The `Console`
+// `poll_key` reads one waiting input byte (or one three-byte arrow-key
+// sequence) through the same console. The `Console`
 // is one module-owned instance (spec 23.1).
 //
 // Spec 23.4: before every console write the module flushes `basic::stdio::out`,
@@ -29,7 +30,7 @@ export namespace basic {
 // declared, copied, returned, or stored by the program.
 class Console {
 public:
-    // Move the cursor to (row, column), 1-based.
+    // Move the cursor to (row, column), zero-based: the top-left cell is (0, 0).
     [[nodiscard]] basic::Status move_to(int row, int column) const;
 
     // Select a colour by its 0-8 constant; anything else reports invalid_argument.
@@ -44,13 +45,14 @@ public:
     // Hide the cursor.
     [[nodiscard]] basic::Status hide_cursor() const;
 
-    // Read one waiting input byte and return the key constant it maps to.
-    // Never waits; returns key_none when no key is waiting, and when the byte
-    // is not one of the mapped keys. The spec pins the key constants and says
-    // poll_key() never waits and never fails; the spec defines no byte-to-key
-    // mapping for arrow keys, so only printable/control keys it unambiguously
-    // owns are mapped: enter (\n/\r), tab (\t), backspace (\b/0x7f) and
-    // escape (0x1b). Anything else returns key_none.
+    // Read one waiting input byte (or one three-byte arrow-key sequence)
+    // and return the key constant it maps to. Never waits; returns key_none
+    // when no key is waiting, and when the byte is not one of the mapped
+    // keys. The spec pins the key constants and says poll_key() never waits
+    // and never fails; the mapped keys are enter (\n/\r), tab (\t),
+    // backspace (\b/0x7f), escape (0x1b) and the four arrow keys, which
+    // arrive as the ESC [ A/B/C/D sequences and map to key_up, key_down,
+    // key_right and key_left respectively. Anything else returns key_none.
     int poll_key() const;
 
     // Clear the screen.
@@ -95,7 +97,8 @@ static_assert(key_none == 0 && key_up == 1 && key_down == 2 && key_left == 3 &&
 extern basic::Console console;
 
 // The screen bounds.  The profile spec names neither limit; the pins keep
-// the methods bounded and honest.
+// the methods bounded and honest.  Coordinates are zero-based: the top-left
+// cell is (0, 0), and the last cell is (max_rows - 1, max_columns - 1).
 constexpr int max_rows = 80;
 constexpr int max_columns = 132;
 

@@ -97,7 +97,14 @@ basic::Status Stream::flush_text(std::string_view text) {
         reinterpret_cast<const std::byte*>(text.data()), text.size()};
     std::size_t written = 0;
     const auto status = console.write(bytes, written);
-    return console_status(status);
+    auto result = console_status(status);
+    if (!result.ok()) return result;
+    // A transport that accepted fewer bytes than asked for has not
+    // delivered the text: that is an output failure, not a success.
+    if (written != text.size()) {
+        return basic::Status(basic::StatusCode::io_error);
+    }
+    return basic::success();
 }
 
 basic::Status Stream::flush() {
@@ -167,22 +174,23 @@ basic::Status Stream::read_byte(char& c) {
         return sticky_status_;
     }
     if (fail_state_ == FailState::format) {
-        return basic::Status(basic::StatusCode::format);
+        return sticky_status_;
     }
     if (pending_pos_ >= pending_len_) {
         const auto status = fill_pending();
         if (!status.ok()) {
-            // A device-level failure and the end-of-input both record
-            // sticky state: later reads report the same status.
+            // A device-level failure records sticky state: later reads
+            // report the same status.
             fail_state_ = FailState::sticky;
             sticky_status_ = status;
             return status;
         }
         if (pending_len_ == 0) {
-            // end of input is sticky.
-            fail_state_ = FailState::sticky;
-            sticky_status_ = basic::Status(basic::StatusCode::end_of_input);
-            return sticky_status_;
+            // The transport answered Ok with zero bytes: nothing is ready
+            // yet, which is not the same as a device end-of-input.  Report
+            // end_of_input honestly but keep the stream usable, so a live
+            // consumer can retry and later reads succeed once bytes arrive.
+            return basic::Status(basic::StatusCode::end_of_input);
         }
     }
     c = pending_[pending_pos_++];
@@ -232,7 +240,13 @@ basic::Status Stream::read_token(basic::String& out_text) {
             }
             return basic::success();
         }
-        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') return basic::success();
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+            // Stop before the whitespace: leave it in the stream so a later
+            // clear_input discards only the rest of the bad line, not the
+            // line that follows the bad token.
+            pending_pos_ -= 1;
+            return basic::success();
+        }
         if (!out_text.append(c).ok()) {
             consume_rest_of_token();
             return basic::Status(basic::StatusCode::capacity);
@@ -295,7 +309,7 @@ basic::Status status(Stream& s) {
             return s.sticky_status_;
         }
         if (s.fail_state_ == Stream::FailState::format) {
-            return basic::Status(basic::StatusCode::format);
+            return s.sticky_status_;
         }
         return basic::success();
     }
@@ -403,9 +417,9 @@ Stream& operator<<(Stream& s, Endl) {
 // extraction
 // ---------------------------------------------------------------------------
 
-void Stream::set_format_state() {
+void Stream::set_recoverable_state(basic::StatusCode code) {
     fail_state_ = FailState::format;
-    sticky_status_ = basic::Status(basic::StatusCode::format);
+    sticky_status_ = basic::Status(code);
 }
 
 Stream& operator>>(Stream& s, int& value) {
@@ -413,12 +427,12 @@ Stream& operator>>(Stream& s, int& value) {
     basic::String token;
     const auto st = s.read_token(token);
     if (!st.ok()) {
-        if (s.fail_state_ != Stream::FailState::sticky) s.set_format_state();
+        if (s.fail_state_ != Stream::FailState::sticky) s.set_recoverable_state(st.code());
         return s;
     }
     const auto result = basic::parse_int(token);
     if (!result.ok()) {
-        s.set_format_state();
+        s.set_recoverable_state(result.status().code());
         return s;
     }
     value = result.value();
@@ -430,17 +444,17 @@ Stream& operator>>(Stream& s, basic::byte& value) {
     basic::String token;
     const auto st = s.read_token(token);
     if (!st.ok()) {
-        if (s.fail_state_ != Stream::FailState::sticky) s.set_format_state();
+        if (s.fail_state_ != Stream::FailState::sticky) s.set_recoverable_state(st.code());
         return s;
     }
     const auto result = basic::parse_int(token);
     if (!result.ok()) {
-        s.set_format_state();
+        s.set_recoverable_state(result.status().code());
         return s;
     }
     const int raw = result.value();
     if (raw < 0 || raw > 255) {
-        s.set_format_state();
+        s.set_recoverable_state(basic::StatusCode::range);
         return s;
     }
     value = static_cast<basic::byte>(raw);
@@ -451,8 +465,10 @@ Stream& operator>>(Stream& s, char& value) {
     if (s.kind_ != StreamKind::in) return s;
     char c = 0;
     const auto st = s.read_byte(c);
-    if (!st.ok()) return s;
-    if (s.fail_state_ == Stream::FailState::format) return s;
+    if (!st.ok()) {
+        if (s.fail_state_ != Stream::FailState::sticky) s.set_recoverable_state(st.code());
+        return s;
+    }
     value = c;
     return s;
 }
@@ -462,7 +478,7 @@ Stream& operator>>(Stream& s, basic::String& value) {
     basic::String token;
     const auto st = s.read_token(token);
     if (!st.ok()) {
-        if (s.fail_state_ != Stream::FailState::sticky) s.set_format_state();
+        if (s.fail_state_ != Stream::FailState::sticky) s.set_recoverable_state(st.code());
         return s;
     }
     value = token;
@@ -546,9 +562,13 @@ basic::StringResult read_line(Stream& s) {
             if (!any) {
                 return basic::StringResult::failed(status.code());
             }
-            // a partial line reached EOF: it is a complete line, just not
-            // newline-terminated.
-            return basic::StringResult::with(out);
+            // A partial line reached end-of-input: it is a complete line,
+            // just not newline-terminated.  Any other failure is the
+            // failure of the read, not a partial line.
+            if (status.code() == basic::StatusCode::end_of_input) {
+                return basic::StringResult::with(out);
+            }
+            return basic::StringResult::failed(status.code());
         }
         if (c == '\n') {
             return basic::StringResult::with(out);

@@ -135,23 +135,25 @@ void constants_are_pinned() {
 void move_to_emits_csi() {
     reset();
     expect(ok(console.move_to(3, 5)), "move_to succeeds");
-    expect(accepted() == "\x1b[3;5H", "the escape is emitted");
+    expect(accepted() == "\x1b[4;6H", "the escape is emitted at zero-based (3, 5)");
 }
 
 void move_to_rejects_out_of_range() {
     reset();
-    expect(!ok(console.move_to(0, 1)), "a zero row is refused");
-    expect(!ok(console.move_to(1, 0)), "a zero column is refused");
-    expect(!ok(console.move_to(81, 1)), "a row past max_rows is refused");
-    expect(!ok(console.move_to(1, 133)), "a column past max_columns is refused");
+    expect(!ok(console.move_to(-1, 1)), "a negative row is refused");
+    expect(console.move_to(-1, 1).code() == basic::StatusCode::range, "the refusal is range");
+    expect(!ok(console.move_to(1, -1)), "a negative column is refused");
+    expect(!ok(console.move_to(80, 1)), "a row past max_rows is refused");
+    expect(!ok(console.move_to(1, 132)), "a column past max_columns is refused");
     expect(accepted() == "", "a refused move emits nothing");
 }
 
 void move_to_at_the_bounds_emits() {
     reset();
-    expect(ok(console.move_to(1, 1)), "the first cell emits");
-    expect(ok(console.move_to(80, 132)), "the last cell emits");
-    expect(accepted() == "\x1b[1;1H\x1b[80;132H", "both cells emit their escapes");
+    expect(ok(console.move_to(0, 0)), "the top-left cell emits");
+    expect(ok(console.move_to(79, 131)), "the bottom-right cell emits");
+    expect(accepted() == "\x1b[1;1H\x1b[80;132H",
+           "both cells emit their escapes, zero-based input, 1-based escape");
 }
 
 // ---------------------------------------------------------------------------
@@ -271,6 +273,29 @@ void transport_failure_is_reported() {
     reset();
     stand.forced = mm::stdio::Status::TransportError;
     expect(!ok(console.clear()), "a transport failure fails the escape");
+    // tidy up: the stand must not stay dead for the normal-exit hook
+    reset();
+}
+
+void poll_key_maps_arrow_sequences() {
+    reset();
+    offer_bytes("\x1b[A");
+    expect(console.poll_key() == key_up, "ESC [ A maps to key_up");
+    reset();
+    offer_bytes("\x1b[B");
+    expect(console.poll_key() == key_down, "ESC [ B maps to key_down");
+    reset();
+    offer_bytes("\x1b[C");
+    expect(console.poll_key() == key_right, "ESC [ C maps to key_right");
+    reset();
+    offer_bytes("\x1b[D");
+    expect(console.poll_key() == key_left, "ESC [ D maps to key_left");
+}
+
+void poll_key_maps_unknown_sequences_to_none() {
+    reset();
+    offer_bytes("\x1b[E");
+    expect(console.poll_key() == key_none, "an unmapped sequence is key_none");
 }
 
 const mm::test::case_ cases[] = {
@@ -290,6 +315,8 @@ const mm::test::case_ cases[] = {
     {"poll_key maps tab and backspace", &poll_key_returns_tab_and_backspace},
     {"poll_key maps escape", &poll_key_returns_escape},
     {"poll_key maps unmapped bytes to none", &poll_key_returns_none_for_unmapped_bytes},
+    {"poll_key maps the arrow keys", &poll_key_maps_arrow_sequences},
+    {"poll_key maps unknown sequences to none", &poll_key_maps_unknown_sequences_to_none},
     {"poll_key returns none when nothing waits", &poll_key_returns_none_when_nothing_waits},
     {"transport failure is reported", &transport_failure_is_reported},
 };

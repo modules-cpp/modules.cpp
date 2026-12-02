@@ -34,9 +34,12 @@ public:
         if (forced != mm::stdio::Status::Ok) return forced;
         // A reader that stops reading accepts nothing.
         const auto room = reader_stopped ? 0 : std::ptrdiff_t(capacity) - ptrdiff_t(accepted.size());
-        const auto count = data.size() < static_cast<std::size_t>(room)
-                               ? data.size()
-                               : static_cast<std::size_t>(room);
+        auto count = data.size() < static_cast<std::size_t>(room)
+                             ? data.size()
+                             : static_cast<std::size_t>(room);
+        // A transport that accepts fewer bytes than asked for answers Ok
+        // with a short write.
+        if (short_write && count > short_write_to) count = short_write_to;
         accepted.insert(accepted.end(), data.begin(), data.begin() + count);
         written = count;
         return mm::stdio::Status::Ok;
@@ -46,14 +49,18 @@ public:
                                          std::size_t& count) override {
         if (!initialized) return mm::stdio::Status::NotInitialized;
         const auto available = pending.size() - consumed;
-        const auto take = data.size() < static_cast<std::size_t>(available)
-                              ? data.size()
-                              : static_cast<std::size_t>(available);
+        auto take = data.size() < static_cast<std::size_t>(available)
+                         ? data.size()
+                         : static_cast<std::size_t>(available);
+        if (fill_limit > 0 && take > fill_limit) take = fill_limit;
         for (std::size_t i = 0; i < take; ++i)
             data[i] = pending[consumed + i];
         consumed += take;
         count = take;
+        ++read_calls;
         if (forced != mm::stdio::Status::Ok) return forced;
+        if (fail_on_read_call >= 0 && read_calls >= static_cast<std::size_t>(fail_on_read_call))
+            return mm::stdio::Status::TransportError;
         return mm::stdio::Status::Ok;
     }
 
@@ -68,6 +75,11 @@ public:
         initialized = false;
         capacity = 1024;
         reader_stopped = false;
+        short_write = false;
+        short_write_to = 0;
+        fill_limit = 0;
+        fail_on_read_call = -1;
+        read_calls = 0;
         accepted.clear();
         pending.clear();
         consumed = 0;
@@ -77,6 +89,11 @@ public:
 
     bool initialized = false;
     bool reader_stopped = false;
+    bool short_write = false;
+    std::size_t short_write_to = 0;
+    std::size_t fill_limit = 0;
+    int fail_on_read_call = -1;
+    std::size_t read_calls = 0;
     std::size_t capacity = 1024;
     std::vector<std::byte> accepted;
     std::vector<std::byte> pending;
@@ -384,20 +401,28 @@ void transport_failure_is_sticky() {
     expect(status(in).ok() == false, "status reports the sticky failure");
 }
 
-void sticky_end_of_input_is_not_cleared() {
+void an_empty_read_is_a_recoverable_end_of_input() {
     reset();
     offer_bytes("x\n");
     auto first = read_line(in);  // consumes "x\n"
     expect(first.ok(), "the line reads");
-    auto empty = read_line(in);  // sticky EOF
-    expect(!empty.ok(), "the failure is end of input");
-    expect(clear_input(in).ok() == false,
-           "clear_input does not clear a sticky end-of-input");
-    expect(clear_input(in).code() == basic::StatusCode::end_of_input,
-           "it reports the sticky status unchanged");
+    auto empty = read_line(in);  // the transport answers Ok with zero bytes
+    expect(!empty.ok(), "an empty read is a failure");
+    expect(empty.status().code() == basic::StatusCode::end_of_input,
+           "the failure is end of input");
+    // The zero-byte Ok from the transport is "nothing ready yet", not an
+    // end-of-input: the stream is not sticky-failed and a retry is possible.
+    expect(ok(status(in)), "an empty read does not stick the stream");
+    expect(clear_input(in).ok(), "clear_input does not fail an empty stream");
+    // More input later: the stream still reads.
+    offer_bytes("y\n");
+    auto second = read_line(in);
+    expect(second.ok(), "an idle stream reads later");
+    expect(std::string_view(second.value().data(), second.value().length()) == "y",
+           "the second line is exact");
 }
 
-void end_of_input_is_sticky_after_eof_read() {
+void end_of_input_is_recoverable_after_an_empty_read() {
     reset();
     offer_bytes("");
     auto result = read_line(in);
@@ -405,7 +430,14 @@ void end_of_input_is_sticky_after_eof_read() {
     expect(result.status().code() == basic::StatusCode::end_of_input, "the code is end_of_input");
     auto again = read_line(in);
     expect(!again.ok(), "a second read is also a failure");
-    expect(again.status().code() == basic::StatusCode::end_of_input, "it is the same sticky code");
+    expect(again.status().code() == basic::StatusCode::end_of_input, "the code is end_of_input");
+    expect(ok(status(in)), "the stream is not sticky-failed");
+    // Input arrives later: the stream reads.
+    offer_bytes("z\n");
+    auto later = read_line(in);
+    expect(later.ok(), "a late read succeeds");
+    expect(std::string_view(later.value().data(), later.value().length()) == "z",
+           "the late line is exact");
 }
 
 // in writes are invalid
@@ -427,6 +459,55 @@ void output_insertion_failure_is_sticky() {
     expect(out.flush().ok() == false, "later flushes report the same failure");
     expect(status(out).code() == basic::StatusCode::io_error,
            "the sticky code is io_error");
+    // tidy up: the transport must not stay dead for the normal-exit hook
+    reset();
+}
+
+void short_write_is_an_output_failure() {
+    reset();
+    stand.short_write = true;
+    stand.short_write_to = 2;  // the transport takes 2 bytes and answers Ok
+    auto& state = out << "hello";
+    expect(!out.flush().ok(), "a short write is a failure");
+    expect(status(out).code() == basic::StatusCode::io_error,
+           "the failure is io_error, not the transport's Ok");
+    expect(out.flush().ok() == false, "a later flush reports the same failure");
+    reset();
+}
+
+void err_short_write_is_an_output_failure() {
+    reset();
+    stand.short_write = true;
+    stand.short_write_to = 1;
+    expect(!err.write("oops").ok(), "a short unbuffered write fails");
+    expect(status(err).code() == basic::StatusCode::io_error, "the failure is io_error");
+    reset();
+}
+
+void extraction_recovery_preserves_the_following_line() {
+    reset();
+    offer_bytes("bad\n42\n");
+    int value = 0;
+    auto& state = in >> value;  // a malformed token, recoverable
+    expect(!ok(status(in)), "the extraction fails");
+    expect(clear_input(in).ok(), "clear_input recovers a format error");
+    expect(ok(status(in)), "the stream is clean after clear_input");
+    auto line = read_line(in);
+    expect(line.ok(), "the following line reads");
+    expect(std::string_view(line.value().data(), line.value().length()) == "42",
+           "clear_input discards only the bad line, not the next one");
+}
+
+void read_line_reports_a_device_error_mid_line() {
+    reset();
+    stand.fill_limit = 2;           // every read takes at most 2 bytes
+    stand.fail_on_read_call = 2;    // the second read drops the connection
+    offer_bytes("abc");
+    auto line = read_line(in);
+    expect(!line.ok(), "a device error mid-line fails the read");
+    expect(line.status().code() == basic::StatusCode::io_error,
+           "the failure is io_error, not a partial success");
+    reset();
 }
 
 const mm::test::case_ cases[] = {
@@ -451,10 +532,14 @@ const mm::test::case_ cases[] = {
     {"a read function leaves no format state", &format_failure_is_recoverable_via_clear_input},
     {"extraction recovers via clear_input", &extraction_format_state_recovers_via_clear_input},
     {"transport failure is sticky", &transport_failure_is_sticky},
-    {"end-of-input is not cleared", &sticky_end_of_input_is_not_cleared},
-    {"end-of-input is sticky", &end_of_input_is_sticky_after_eof_read},
+    {"an empty read is a recoverable end-of-input", &an_empty_read_is_a_recoverable_end_of_input},
+    {"end-of-input is recoverable after an empty read", &end_of_input_is_recoverable_after_an_empty_read},
     {"in has no output", &in_has_no_output},
     {"insertion failure is sticky", &output_insertion_failure_is_sticky},
+    {"a short write is an output failure", &short_write_is_an_output_failure},
+    {"a short unbuffered write is an output failure", &err_short_write_is_an_output_failure},
+    {"extraction recovery preserves the following line", &extraction_recovery_preserves_the_following_line},
+    {"a device error mid-line fails read_line", &read_line_reports_a_device_error_mid_line},
 };
 
 const mm::test::registrar reg{"basic.stdio", cases};

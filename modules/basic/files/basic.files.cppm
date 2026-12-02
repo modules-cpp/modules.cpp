@@ -49,7 +49,10 @@ public:
     // Reads one line without the newline. A partial final line still
     // succeeds (success with what was read). A line past max_line_length
     // fails with capacity, and the file position is restored to the start of
-    // the line so a later read can re-read it. EOF before any bytes reports
+    // the line so a later read can re-read it — the rollback is reported
+    // honestly: a tell or seek failure surfaces as its status, and a volume
+    // that cannot report a position cannot honor the rollback, so the
+    // overlong path reports unsupported. EOF before any bytes reports
     // end_of_input.
     [[nodiscard]] basic::Status read_line(basic::String& out);
 
