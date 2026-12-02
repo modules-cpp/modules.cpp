@@ -1,0 +1,30 @@
+---
+mm: 1.2
+kind: module
+name: list
+module: basic.list
+use: basic
+use: basic.runtime
+use: basic.array
+file: basic.list.cppm basic.list
+file: src/list_pool.cpp
+file: src/basic.list.cpp
+---
+
+# basic.list
+
+Dynamic-length list classes over the shared bump-pool: six classes (`Int`,
+`Byte`, `Char`, `Bool`, `String`, `Float`), each allocated from the list share
+of the pool at construction and released by `detail::leave_scope`. The list
+share is the array module's to own; this module names its share through
+`basic::array::detail::pool_list_region` and never carries an allocator of
+its own.
+
+Pinned constants: `list_max_length` = 65536, `list_storage_bytes` = 262144
+(exactly 65536 ints — the list share is the same shape as the array share),
+`list_elem_*` (int 4, byte 1, char 1, bool 1, float 4, String 1028).
+
+The classes carry the same element-access discipline as the arrays: `at`/`set`
+refuse out-of-range indices through `basic::runtime::fail`; `size`/`capacity`
+tell the truth about the list; `append`/`insert`/`remove` return a
+`basic::Status` with an honest `capacity` or `range` code.

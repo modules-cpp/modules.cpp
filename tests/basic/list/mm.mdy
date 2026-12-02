@@ -1,0 +1,20 @@
+---
+mm: 1.1
+kind: test
+name: list
+use: mm.test
+use: basic
+use: basic.array
+use: basic.list
+unit: tests/basic/list/list.cpp
+unit: tests/main.cpp
+---
+
+# basic.list tests
+
+Exercises the list classes over the list share of the shared pool: the pinned
+constants, the exact 65536-int peak (the whole list share), per-class
+round-trips (Int, Byte, Char, Bool, String, Float), capacity/range honesty
+(append/insert/remove against full and empty lists), and an array and a list
+peaking the pool together. The success path only — out-of-range terminal
+paths terminate through basic::runtime::fail.

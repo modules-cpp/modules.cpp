@@ -9,6 +9,7 @@ folder: stdio
 folder: files
 folder: console
 folder: array
+folder: list
 ---
 
 # basic tests

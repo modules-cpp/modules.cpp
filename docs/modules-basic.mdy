@@ -19,11 +19,12 @@ layers over them. No CMake, no profile-macro layer: constants are pinned in the
 interfaces and re-asserted by conformance tests.
 
 Implemented so far: `basic.runtime`, `basic`, `basic.time`, `basic.stdio`,
-`basic.files`, `basic.console`, and `basic.array` are ported and exercised by
-tests under `tests/basic/runtime/`, `tests/basic/basic/`, `tests/basic/time/`,
-`tests/basic/stdio/`, `tests/basic/files/`, `tests/basic/console/`, and
-`tests/basic/array/`. The remaining modules are pending and land one phase per
-plan in `drafts/basic.cpp-plan.md`.
+`basic.files`, `basic.console`, `basic.array`, and `basic.list` are ported and
+exercised by tests under `tests/basic/runtime/`, `tests/basic/basic/`,
+`tests/basic/time/`, `tests/basic/stdio/`, `tests/basic/files/`,
+`tests/basic/console/`, `tests/basic/array/`, and `tests/basic/list/`. The
+remaining module is pending and lands one phase per plan in
+`drafts/basic.cpp-plan.md`.
 
 # Layout
 
@@ -71,7 +72,17 @@ bundled under the root `folder: tests`.
   Bounds pinned: `array_max_length` = 65536, `array_storage_bytes` = 262144
   (exactly 65536 ints), `array_elem_*` (int 4, byte 1, char 1, bool 1, float
   4, String 1028).
-- `basic.list`, `basic.math`: pending, see the per-phase plan.
+- `basic.list` (depends on `basic.array`): six dynamic-length list classes
+  (`Int`, `Byte`, `Char`, `Bool`, `String`, `Float`) over the same bump-pool,
+  allocated in the list share via `basic::array::detail::pool_allocate` at
+  `pool_list_region` and released by `detail::leave_scope` — no forked
+  allocator. The classes carry the same element-access discipline as the
+  arrays; `append`/`insert`/`remove` return an honest `basic::Status` with a
+  `capacity` or `range` code. Bounds pinned: `list_max_length` = 65536,
+  `list_storage_bytes` = 262144 (the list share is the same shape as the
+  array share), `list_elem_*` (int 4, byte 1, char 1, bool 1, float 4, String
+  1028).
+- `basic.math`: pending, see the per-phase plan.
 
 # Rules
 
