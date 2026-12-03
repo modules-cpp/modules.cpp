@@ -1282,8 +1282,9 @@ that stream are discarded.
 failure is never silently ignored. Programs may check output status, but they
 do not change exit status merely by checking.
 
-The section 18.5 exit-time output check is what turns output failure into
-`basic::output_error_status`.
+On a target that delivers exit statuses, the section 18.5 exit-time output
+check is what turns output failure into `basic::output_error_status`. On a
+target that cannot, the runner reports it (section 18.5).
 
 ### 18.4 Input functions
 
@@ -1321,7 +1322,8 @@ On a target that delivers exit statuses it then calls
 `_Exit(basic::output_error_status)`. On a target that cannot, its runner
 reports the output failure, as for a trap (section 16.2).
 
-That output-error status replaces whatever status `main` returned. The check
+On a target that delivers exit statuses, that output-error status replaces
+whatever status `main` returned. The check
 does not run after a checked runtime error. Failure of `err` itself does not
 alter the status; it is observable only through `status(err)`.
 
@@ -1390,8 +1392,10 @@ the offending token is consumed (for `read_line`, the current line):
 - A read function that fails recoverably returns a failed result and leaves
   `in` usable. The next read starts after the consumed token.
 - An extraction that fails recoverably puts `in` into a failed state that
-  records the failure code. While `in` is failed, every read and extraction
-  returns that failure without consuming input (section 18.4).
+  records the failure code. While `in` is failed, every read function returns
+  the stored failure as a failed result, and every extraction consumes no
+  input, leaves its targets unchanged, and keeps the stored status, which
+  `basic::stdio::status(in)` reports (section 18.4).
 
 `basic::stdio::clear_input(in)` returns a `basic::Status`:
 
