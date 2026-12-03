@@ -278,7 +278,8 @@ configuration values are build configuration, not application macros.
 
 Application source must not use namespace declarations, namespace definitions,
 inline namespaces, nested namespace definitions, namespace aliases, using
-declarations, using directives, or `using enum`.
+declarations, using directives, or `using enum`. A `using enum` declaration is
+reported with `BCPP-03-2-USING-DECL`.
 
 ## 4. Module supply and feature gates
 
@@ -639,7 +640,8 @@ variadic functions.
 Each function has exactly one definition and no separate prototype. A
 function must be defined before it is called. Application function
 overloading is not available: no two functions share a name, and no function
-shares a name with a program struct (`BCPP-09-2-DUPLICATE-NAME`).
+shares a name with a program struct (`BCPP-09-2-DUPLICATE-NAME`). A second
+`main` is reported with `BCPP-09-3-MAIN-COUNT` instead (section 9.3).
 
 A function must be defined before it is called, so the only possible call
 cycle is a function that calls itself. The checker rejects it
@@ -1649,7 +1651,9 @@ stack(path) = sum of frame_bound(f) for each function f on the path
   is unbounded for any function on a path, unless the build has another
   verified upper bound for that function. The rejection uses
   `BCPP-20-5-STACK` with its no-bound message, naming the function.
-- The pre-compilation checker may reject early using a conservative estimate.
+- The pre-compilation checker may reject early using a conservative estimate,
+  and then issues `BCPP-20-5-STACK` itself. The build issues it when the final
+  proof fails.
   The proof is complete only in the build, after frame sizes are known. A
   program is not built if the bound exceeds `stack_bytes`.
 
