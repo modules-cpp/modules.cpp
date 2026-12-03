@@ -4,6 +4,7 @@ module;
 
 #include <chrono>
 #include <cstdint>
+#include <source_location>
 #include <thread>
 
 module basic.time;
@@ -13,11 +14,23 @@ module basic.time;
 
 namespace basic::time {
 
-int now_ms() {
-    const auto now = std::chrono::steady_clock::now();
-    const auto since_epoch = std::chrono::duration_cast<std::chrono::milliseconds>(
-        now.time_since_epoch());
-    return static_cast<int>(since_epoch.count());
+namespace {
+
+// The program's start on the monotonic clock: captured during static
+// initialization, before main runs.
+const std::chrono::steady_clock::time_point program_start =
+    std::chrono::steady_clock::now();
+
+}  // namespace
+
+int now_ms(std::source_location at) {
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - program_start);
+    if (elapsed.count() > static_cast<std::int64_t>(basic::int_max)) {
+        basic::runtime::fail("basic::time::now_ms past basic::int_max", at.file_name(),
+                             static_cast<int>(at.line()), static_cast<int>(at.column()));
+    }
+    return static_cast<int>(elapsed.count());
 }
 
 basic::Status delay_ms(int ms) {
@@ -58,10 +71,14 @@ basic::Status Timer::wait_ms(int ms) {
     if (ms < 0 || ms > max_wait_ms) {
         return basic::Status(basic::StatusCode::invalid_argument);
     }
-    // Not running — never started by start(), a zero-duration start, or a
-    // completed timer — is busy, never ok.  Spec 26.3.
-    if (!started_ || !is_running()) {
-        return basic::Status(basic::StatusCode::busy);
+    // Spec 23.3: a timer never started is invalid_argument; one that has
+    // completed since its last start (a zero-duration start included) is ok
+    // at once, so a valid wait never races the expiry.
+    if (!started_) {
+        return basic::Status(basic::StatusCode::invalid_argument);
+    }
+    if (!is_running()) {
+        return basic::success();
     }
     const int remaining = remaining_ms();
     const int wait = ms < remaining ? ms : remaining;

@@ -49,9 +49,11 @@ bundled under the root `folder: tests`.
   (`busy` when already running, `invalid_argument` for a negative or
   over-limit duration). `elapsed_ms()` saturates at the started duration,
   `remaining_ms()` is 0 when not running, `is_running()`, and `wait_ms(int)`
-  returns `timeout` when the wait ends first, `ok` when the timer completes,
-  `busy` when the timer is not running (never started, zero-duration, or
-  already completed), or `invalid_argument` for a bad limit.
+  checks its limit first (`invalid_argument` for a bad limit), then returns
+  `invalid_argument` for a never-started timer, `ok` at once for a timer that
+  has completed since its last start (zero-duration included), `ok` when the
+  wait completes it, or `timeout` when the wait ends first. `now_ms()` counts
+  from program start and is a checked runtime error past `basic::int_max`.
   Bounds pinned: `max_delay_ms` = 1000, `max_wait_ms` = 1000.
 - `basic.stdio` (spec 18): three streams over mm.stdio's Console transport;
   formatting stays in this module. `out` is buffered, `err` unbuffered, `in`

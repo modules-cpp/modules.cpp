@@ -67,7 +67,9 @@ basic::Status File::read_line(basic::String& out) {
     if (!impl_.is_open()) {
         return basic::Status(basic::StatusCode::invalid_argument);
     }
-    out = "";
+    // Spec 22.4: the argument is left unchanged on any failure, so the line
+    // is built in a local and assigned only on success.
+    basic::String line;
     // Remember the position at the start of the line, so an overlong line can
     // be put back (spec 25.4).  A volume that cannot report the position
     // cannot honor that contract: it is recorded and the rollback reports the
@@ -87,17 +89,27 @@ basic::Status File::read_line(basic::String& out) {
         }
         if (count == 0) {
             // end of file: the line is complete (partial or not)
-            if (out.is_empty()) {
-                // end of file before any bytes (spec 25.3)
+            if (line.is_empty()) {
+                // end of file before any bytes (spec 22.3)
                 return basic::Status(basic::StatusCode::end_of_input);
             }
+            out = line;
             return basic::success();
         }
         const char c = static_cast<char>(buf[0]);
         if (c == '\n') {
+            // Spec 18.4 / 22.4: a \r immediately before the \n is removed.
+            if (line.length() > 0 && line.data()[line.length() - 1] == '\r') {
+                basic::String trimmed;
+                for (int i = 0; i + 1 < line.length(); ++i) {
+                    static_cast<void>(trimmed.append(line.data()[i]));
+                }
+                line = trimmed;
+            }
+            out = line;
             return basic::success();
         }
-        if (!out.append(c).ok()) {
+        if (!line.append(c).ok()) {
             // the line is too long: restore the file position so a later
             // read can re-read it, then report capacity.  If the position
             // itself could not be reported, the rollback cannot be honored:
@@ -112,7 +124,7 @@ basic::Status File::read_line(basic::String& out) {
             }
             return basic::Status(basic::StatusCode::capacity);
         }
-        if (out.length() > basic::files::max_line_length) {
+        if (line.length() > basic::files::max_line_length) {
             if (have_start) {
                 const auto seek_status = impl_.seek(line_start);
                 if (!map_status(seek_status).ok()) {

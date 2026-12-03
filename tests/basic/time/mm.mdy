@@ -12,5 +12,5 @@ unit: tests/main.cpp
 
 Exercises the millisecond timing of basic.time: the pinned bounds, now_ms
 monotonicity, delay_ms sleeping and refusing negative/over-limit requests,
-Timer start/elapsed/remaining/is_running, and Timer::wait_ms timeout/ok/busy/
+Timer start/elapsed/remaining/is_running, and Timer::wait_ms timeout/ok/
 invalid_argument outcomes.

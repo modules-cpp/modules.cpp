@@ -186,7 +186,8 @@ int Console::poll_key() const {
 }
 
 basic::Status Console::clear() const {
-    return emit("\x1b[2J");
+    // Spec 21.3: clear() leaves the cursor at row 0, column 0.
+    return emit("\x1b[2J\x1b[H");
 }
 
 }  // namespace basic

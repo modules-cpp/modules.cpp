@@ -4,18 +4,21 @@ module;
 
 #include <chrono>
 #include <cstdint>
+#include <source_location>
 
 export module basic.time;
 
 import basic;
+import basic.runtime;
 
 // The `basic.time` module — millisecond timing over std::chrono::steady_clock.
 //
 // The bodies live in src/time.cpp: this file is the interface, the
-// implementation is the implementation. This module imports nothing.
+// implementation is the implementation.
 //
 // Spec 26: a delay waits up to a limit and is refused past it; a Timer is
-// filled only by the free `start` function; `wait_ms` reports timeout/ok/busy.
+// filled only by the free `start` function; `wait_ms` reports
+// timeout/ok/invalid_argument.
 
 export namespace basic::time {
 
@@ -25,8 +28,10 @@ export namespace basic::time {
 constexpr int max_delay_ms = 1000;
 constexpr int max_wait_ms = 1000;
 
-// Current time in milliseconds (spec 26.1).
-int now_ms();
+// Milliseconds since program start, from a monotonic clock (spec 23.1).
+// When the elapsed time would exceed basic::int_max (about 24.86 days),
+// reaching the call is a checked runtime error.
+int now_ms(std::source_location at = std::source_location::current());
 
 // Wait up to `ms` milliseconds (spec 26.1).  Over-limit or negative
 // arguments return invalid_argument.
@@ -51,11 +56,13 @@ public:
     // Running state.
     bool is_running() const;
 
-    // Wait for the timer or until the limit.  Returns timeout when the limit
-    // is smaller than the remaining time, ok when the timer is completed by
-    // the wait, busy when the timer is not running (never started by start(),
-    // a zero-duration start, or a completed timer), and the delay argument
-    // failure when the limit is invalid.
+    // Wait for the timer or until the limit (spec 23.3).  The limit is
+    // checked first: a negative limit or one above max_wait_ms returns
+    // invalid_argument whatever the timer state.  Then: invalid_argument
+    // when the timer has never been started; ok at once when it has
+    // completed since its last start (including a zero-duration start); ok
+    // when the wait completes it; timeout when the limit is smaller than the
+    // remaining time.
     basic::Status wait_ms(int ms);
 
 private:

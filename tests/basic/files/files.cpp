@@ -313,8 +313,11 @@ void read_line_reads_until_newline() {
     expect(ok(reopened.read_line(line)), "the second line reads");
     expect(line.length() == 3 && std::string_view(line.data(), line.length()) == "two",
            "the second line is exact");
-    // end of file: no more lines
-    expect(!ok(reopened.read_line(line)) || line.is_empty(), "no third line");
+    // end of file: no more lines, and the argument is left unchanged
+    const auto third = reopened.read_line(line);
+    expect(third.code() == basic::StatusCode::end_of_input, "no third line");
+    expect(std::string_view(line.data(), line.length()) == "two",
+           "a failed read_line leaves its argument unchanged");
     static_cast<void>(reopened.close());
 }
 
@@ -333,6 +336,24 @@ void read_line_handles_a_partial_final_line() {
     expect(ok(reopened.read_line(line)), "the partial line reads");
     expect(line.length() == 2 && std::string_view(line.data(), line.length()) == "ab",
            "the partial line is exact");
+    static_cast<void>(reopened.close());
+}
+
+void read_line_removes_a_carriage_return_before_newline() {
+    reset();
+    basic::File file;
+    expect(ok(basic::files::create("/crlf.txt", file)), "a create succeeds");
+    expect(ok(file.write_byte('a')), "the byte writes");
+    expect(ok(file.write_byte('\r')), "the carriage return writes");
+    expect(ok(file.write_byte('\n')), "the newline writes");
+    static_cast<void>(file.close());
+
+    basic::File reopened;
+    expect(ok(basic::files::open("/crlf.txt", reopened)), "the file reopens");
+    basic::String line;
+    expect(ok(reopened.read_line(line)), "the line reads");
+    expect(std::string_view(line.data(), line.length()) == "a",
+           "the \\r before the newline is removed");
     static_cast<void>(reopened.close());
 }
 
@@ -457,6 +478,7 @@ const mm::test::case_ cases[] = {
     {"read_line refuses an over-length line", &read_line_refuses_an_over_length_line},
     {"read_line reads until newline", &read_line_reads_until_newline},
     {"read_line handles a partial final line", &read_line_handles_a_partial_final_line},
+    {"read_line removes a \\r before the newline", &read_line_removes_a_carriage_return_before_newline},
     {"read-only volume refuses a write", &read_only_volume_refuses_write},
     {"a double open is refused", &double_open_of_an_open_file_is_refused},
     {"an overlong line restores the position", &overlong_line_restores_the_file_position},

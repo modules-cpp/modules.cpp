@@ -109,7 +109,7 @@ void int_list_reports_range_outside_empty_and_full() {
 // ---------------------------------------------------------------------------
 
 void byte_list_round_trips() {
-    basic::list::Byte values{3, basic::byte{0}};
+    basic::list::Byte values{3};
     expect(values.append(basic::byte{7}).ok(), "an append succeeds");
     expect(values.append(basic::byte{9}).ok(), "a second append succeeds");
     expect(values.at(0) == basic::byte{7} && values.at(1) == basic::byte{9},
@@ -126,7 +126,7 @@ void byte_list_round_trips() {
 // ---------------------------------------------------------------------------
 
 void char_list_round_trips() {
-    basic::list::Char values{3, 'a'};
+    basic::list::Char values{3};
     expect(values.append('x').ok(), "an append succeeds");
     expect(values.append('y').ok(), "a second append succeeds");
     expect(values.size() == 2, "the size tracks appends");
@@ -141,7 +141,7 @@ void char_list_round_trips() {
 // ---------------------------------------------------------------------------
 
 void bool_list_round_trips() {
-    basic::list::Bool values{3, false};
+    basic::list::Bool values{3};
     expect(values.append(true).ok(), "an append succeeds");
     expect(values.append(false).ok(), "a second append succeeds");
     expect(values.size() == 2, "the size tracks appends");
@@ -155,7 +155,7 @@ void bool_list_round_trips() {
 // ---------------------------------------------------------------------------
 
 void string_list_round_trips() {
-    basic::list::String values{3, basic::String{"fill"}};
+    basic::list::String values{3};
     expect(values.append(basic::String{"alpha"}).ok(), "an append succeeds");
     expect(values.append(basic::String{"beta"}).ok(), "a second append succeeds");
     expect(values.size() == 2, "the size tracks appends");
@@ -171,7 +171,7 @@ void string_list_round_trips() {
 // ---------------------------------------------------------------------------
 
 void float_list_round_trips() {
-    basic::list::Float values{3, 0.5f};
+    basic::list::Float values{3};
     expect(values.append(1.5f).ok(), "an append succeeds");
     expect(values.append(2.5f).ok(), "a second append succeeds");
     expect(values.size() == 2, "the size tracks appends");
@@ -179,6 +179,21 @@ void float_list_round_trips() {
     expect(values.at(1) == 1.75f, "the inserted float lands in order");
     expect(values.remove(1).ok(), "a remove succeeds");
     expect(values.at(1) == 2.5f, "the float shifts back");
+}
+
+// ---------------------------------------------------------------------------
+// creation with an initial value (spec 20.2)
+// ---------------------------------------------------------------------------
+
+void a_fill_value_creates_a_full_list() {
+    basic::list::Int values{3, 7};
+    expect(values.size() == 3, "an initial value makes size() equal the capacity");
+    expect(values.at(0) == 7 && values.at(2) == 7, "every element has the initial value");
+    expect(values.append(1).code() == basic::StatusCode::capacity,
+           "the full list refuses an append");
+    basic::list::String names{2, basic::String{"?"}};
+    expect(names.size() == 2 && names.at(1).equals(basic::String{"?"}),
+           "a String list with an initial value is full of it");
 }
 
 // ---------------------------------------------------------------------------
@@ -207,6 +222,7 @@ const mm::test::case_ cases[] = {
     {"Bool round-trips", &bool_list_round_trips},
     {"String round-trips", &string_list_round_trips},
     {"Float round-trips", &float_list_round_trips},
+    {"an initial value creates a full list", &a_fill_value_creates_a_full_list},
     {"array and list share the pool without colliding", &array_and_list_share_the_pool_without_colliding},
 };
 

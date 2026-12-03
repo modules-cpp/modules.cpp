@@ -219,7 +219,7 @@ void hide_cursor_emits_l() {
 void clear_emits_csi_2j() {
     reset();
     expect(ok(console.clear()), "clear succeeds");
-    expect(accepted() == "\x1b[2J", "the clear escape is emitted");
+    expect(accepted() == "\x1b[2J\x1b[H", "the clear and home escapes are emitted");
 }
 
 // ---------------------------------------------------------------------------
@@ -231,7 +231,7 @@ void console_flushes_stdio_out_before_each_write() {
     static_cast<void>(basic::stdio::out << "pending output");
     expect(accepted() == "", "the stdio buffer is not yet visible");
     static_cast<void>(console.clear());
-    expect(accepted() == "pending output\x1b[2J",
+    expect(accepted() == "pending output\x1b[2J\x1b[H",
            "the stdio buffer is flushed before the console escape");
 }
 
@@ -347,7 +347,7 @@ const mm::test::case_ cases[] = {
     {"reset_colour emits zero", &reset_colour_emits_zero},
     {"show_cursor emits h", &show_cursor_emits_h},
     {"hide_cursor emits l", &hide_cursor_emits_l},
-    {"clear emits CSI 2J", &clear_emits_csi_2j},
+    {"clear emits CSI 2J and homes the cursor", &clear_emits_csi_2j},
     {"console flushes stdio out before each write", &console_flushes_stdio_out_before_each_write},
     {"poll_key maps enter", &poll_key_returns_enter_for_newline},
     {"poll_key maps tab and backspace", &poll_key_returns_tab_and_backspace},

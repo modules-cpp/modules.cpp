@@ -29,7 +29,7 @@ Int::Int(int capacity, std::source_location at)
 }
 
 Int::Int(int capacity, int fill, std::source_location at)
-    : capacity_(capacity), size_(0),
+    : capacity_(capacity), size_(capacity),
       data_(static_cast<int*>(allocate_list(capacity, element_int, 4, at, block_))) {
     for (int i = 0; i < capacity_; ++i) {
         data_[i] = fill;
@@ -98,7 +98,7 @@ Byte::Byte(int capacity, std::source_location at)
 }
 
 Byte::Byte(int capacity, basic::byte fill, std::source_location at)
-    : capacity_(capacity), size_(0),
+    : capacity_(capacity), size_(capacity),
       data_(static_cast<basic::byte*>(allocate_list(capacity, element_byte, 1, at, block_))) {
     for (int i = 0; i < capacity_; ++i) {
         data_[i] = fill;
@@ -167,7 +167,7 @@ Char::Char(int capacity, std::source_location at)
 }
 
 Char::Char(int capacity, char fill, std::source_location at)
-    : capacity_(capacity), size_(0),
+    : capacity_(capacity), size_(capacity),
       data_(static_cast<char*>(allocate_list(capacity, element_char, 1, at, block_))) {
     for (int i = 0; i < capacity_; ++i) {
         data_[i] = fill;
@@ -236,7 +236,7 @@ Bool::Bool(int capacity, std::source_location at)
 }
 
 Bool::Bool(int capacity, bool fill, std::source_location at)
-    : capacity_(capacity), size_(0),
+    : capacity_(capacity), size_(capacity),
       data_(static_cast<bool*>(allocate_list(capacity, element_bool, 1, at, block_))) {
     for (int i = 0; i < capacity_; ++i) {
         data_[i] = fill;
@@ -305,7 +305,7 @@ String::String(int capacity, std::source_location at)
 }
 
 String::String(int capacity, const basic::String& fill, std::source_location at)
-    : capacity_(capacity), size_(0),
+    : capacity_(capacity), size_(capacity),
       data_(static_cast<basic::String*>(allocate_list(capacity, element_string, 4, at, block_))) {
     for (int i = 0; i < capacity_; ++i) {
         data_[i] = fill;
@@ -374,7 +374,7 @@ Float::Float(int capacity, std::source_location at)
 }
 
 Float::Float(int capacity, float fill, std::source_location at)
-    : capacity_(capacity), size_(0),
+    : capacity_(capacity), size_(capacity),
       data_(static_cast<float*>(allocate_list(capacity, element_float, 4, at, block_))) {
     for (int i = 0; i < capacity_; ++i) {
         data_[i] = fill;
