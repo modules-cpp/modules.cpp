@@ -69,7 +69,9 @@ void record_extraction_failure(Stream& s, basic::Status status);
 class Stream {
 public:
     Stream() = delete;
-    explicit Stream(StreamKind kind);
+    // constexpr, so the three singletons have static initialization (spec
+    // 1.7) and their definitions can be constinit.
+    constexpr explicit Stream(StreamKind kind) : kind_(kind) {}
     Stream(Stream&&) noexcept = default;
     Stream& operator=(Stream&&) noexcept = default;
 

@@ -196,6 +196,7 @@ basic::Status Console::clear() const {
 
 namespace basic::console {
 
-basic::Console console;
+// Spec 1.7: the singleton has static initialization.
+constinit basic::Console console;
 
 }  // namespace basic::console

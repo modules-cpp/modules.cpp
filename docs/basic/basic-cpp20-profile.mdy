@@ -78,11 +78,11 @@ deliver the guarantee. A conforming profile program has all of:
 |---|---|
 | G1. Type safety: every object is used exclusively according to its definition (section 1.6); no implicit conversion except the two literal conversions of section 8, and no cast | 5, 7, 8, 11 |
 | G2. Guaranteed initialization: every object is initialized at its point of definition, before any use, is initialized once only, and is destroyed at most once and exactly once on normal scope exit (section 1.7; abnormal termination, section 16.1); no value is read before it is set | 7.1, 14.1, 18.6 |
-| G3. No unchecked subscripting: an out-of-range array or list index is rejected statically in exactly the cases of sections 19.3 and 20.3 and is a checked runtime error otherwise; an out-of-range `String::char_at` returns a `range` result | 15, 17.2, 19.3, 20.3 |
+| G3. No unchecked subscripting: an out-of-range index to an array's or list's `at` or `set` is rejected statically in exactly the cases of sections 19.3 and 20.3 and is a checked runtime error otherwise; an out-of-range list `insert` or `remove` returns a `range` status, and an out-of-range `String::char_at` returns a `range` result | 15, 17.2, 19.3, 20.3 |
 | G4. Checked arithmetic: no silent signed overflow, no division by zero; at Level 2 also no silent `float` divide by zero, including through `pow` | 11.1, 15, 25.8 |
 | G5. No free store: no `new`, `delete`, or allocation; pool and stack use proven to fit the target, with a fatal diagnostic when the proof fails | 12, 19.4, 19.5, 20.6, 24.3 |
-| G6. Resource safety: no resource is leaked (section 1.6); file handles, timers, and pool storage are released on normal scope exit, and no handle or pool leak is observable past it; abnormal termination ends the program without releasing them (section 16.1) | 13.2, 19.4, 20.6, 22.1, 23.3 |
-| G7. No dangling: a name or reference is used only while its object exists, no reference escapes beyond the lifetime of its object, and every resource is released exactly once on normal scope exit, while abnormal termination ends the program without releasing it (sections 1.8 and 16.1); the program language has no pointers and no storable reference | 5.1, 9.4, 13.2 |
+| G6. Resource safety: no resource is leaked (section 1.6); each acquired file handle is released exactly once, by a successful explicit `close()` or by destruction while still open; timers and pool storage are released on normal scope exit; no handle or pool leak is observable past scope exit; abnormal termination ends the program without releasing them (section 16.1) | 13.2, 19.4, 20.6, 22.1, 23.3 |
+| G7. No dangling: a name or reference is used only while its object exists, no reference escapes beyond the lifetime of its object, and each acquired resource is released exactly once, by an explicit release such as a successful `close()` or by destruction on normal scope exit, while abnormal termination ends the program without releasing it (sections 1.8 and 16.1); the program language has no pointers and no storable reference | 5.1, 9.4, 13.2 |
 | G8. Fallible operations cannot be ignored: every pending status or result (section 14.1) is consumed on every path before it is overwritten or goes out of scope; the result must be known ok at every reachable `value()` call; input-extracted locals require a validating input guard | 14, 18.6, 18.7 |
 | G9. Bounded blocking: every delay and wait has a target cap; an over-long wait never blocks | 23.2 |
 | G10. Level 2 only. One floating semantics: IEEE 754 binary32 with round-to-nearest-even on every target; the FPU configuration is fixed by the build | 25.4, 25.9 |
@@ -116,12 +116,14 @@ unspecified, such as the order of evaluation between the operands of
 - If no execution in that set has undefined behavior or, at Level 2, divides a
   `float` by zero (section 25.8), every execution of the checks build is one
   of them, with the same observable behavior and exit status.
-- If some execution in that set reaches an operation the checks build checks,
-  an execution of the checks build may instead stop at the checked runtime
-  error for that operation, and then ends as section 16 says. This is the only
-  way a checks-build execution may differ from the set, and it can occur only
-  for an input and environment where some permitted comparison execution has
-  undefined behavior or divides a `float` by zero.
+- An execution of the checks build may instead stop at a checked runtime
+  error, and then ends as section 16 says, only when one execution in that set
+  performs the same observable actions, in the same order, up to the same
+  operation, and its operands at that operation are ones the check rejects
+  (an overflowing `+`, a zero divisor, and so on). That one comparison
+  execution therefore has undefined behavior or, at Level 2, divides a
+  `float` by zero at exactly that point. This is the only way a checks-build
+  execution may differ from the set.
 
 The equivalence is therefore a refinement over the same input and
 environment, not identity of two compiled programs, and it can be tested as
@@ -221,7 +223,7 @@ requirement the paper derives from them is met as follows.
 |---|---|
 | No access to memory before its initialization completes | Every declaration has an initializer (section 7.1), a self-referential initializer is rejected (section 7.1), and an input target is unusable until validated (section 18.6). |
 | No access to an object after its destruction has started | There are no pointers. A reference exists only as a documented resource parameter bound to a named local whose scope strictly contains the call (section 9.4), so no reference outlives its object (section 13.2). |
-| No range errors | Arrays, lists, and strings are accessed only through checked operations (sections 17.2, 19.3, 20.3, and 20.5). An out-of-range array or list index is rejected statically in exactly the cases sections 19.3 and 20.3 list, and is a checked runtime error otherwise; `String::char_at` returns a `range` result instead. |
+| No range errors | Arrays, lists, and strings are accessed only through checked operations (sections 17.2, 19.3, 20.3, and 20.5). An out-of-range index to `at` or `set` on an array or list is rejected statically in exactly the cases sections 19.3 and 20.3 list, and is a checked runtime error otherwise. List `insert` and `remove` return a `range` status instead (section 20.5), and `String::char_at` returns a `range` result. |
 | No access through `nullptr` | There are no pointers and no `nullptr` (sections 5.1 and 12). |
 | No pointer arithmetic, no subscripting of raw pointers | There are no pointers, and the subscript operator is rejected (section 11.6). |
 | No access through an invalidated pointer | No reference or iterator into an array, list, or string can be formed: elements are read and written by value through `at`, `set`, and `char_at`. A growth operation on a list therefore invalidates nothing. Resource references cannot be stored, returned, or passed twice to one call (sections 9.4 and 13.2). See also section 1.8. |
@@ -1086,7 +1088,9 @@ copy, assign, return, store, or parameterize an object of type
 `basic::Console`.
 
 Stream objects are also library-owned singletons. They cannot be named as
-variables, assigned, copied, compared, stored, or passed.
+variables, assigned, copied, compared, stored, or passed to an application
+function. They may be operands and arguments of the documented library
+operations only, as section 18.1 lists.
 
 ## 14. Errors, statuses, and results
 
@@ -1233,7 +1237,8 @@ in trap mode:
 - `value()` reached on a failed result;
 - `basic::failure(basic::StatusCode::ok)`, or a result constructed from an `ok`
   status;
-- array or list index outside the documented runtime bound;
+- an array or list index to `at` or `set` outside the documented runtime bound
+  (list `insert` and `remove` return a `range` status instead);
 - `basic::time::now_ms()` when the elapsed time would exceed `basic::int_max`;
 - module pool exhaustion;
 - other checked runtime conditions this specification assigns to the runtime.
@@ -1653,7 +1658,14 @@ rejected. The length must be at least 1 and at most
 a checked runtime error. The checker rejects the program statically
 (`BCPP-20-3-INDEX-CONST`) in exactly one case: the receiver is an array local
 declared in the same function, whose length is therefore a compile-time
-constant, and the index is an integer literal outside 0 to `length() - 1`.
+constant, and the index is a literal index outside 0 to `length() - 1`.
+
+A **literal index** is an integer literal, optionally preceded by one unary
+minus, with any number of enclosing parentheses around the literal or around
+the whole: `3`, `-1`, `(-1)`, and `-(1)` are literal indices with the values 3,
+-1, -1, and -1. Any other expression, including a named constant, is not. The
+same definition applies to list indices (section 20.3) and to literal console
+coordinates (section 21.3).
 Every other out-of-range index, including one on a resource parameter, is a
 checked runtime error and is not rejected statically.
 
@@ -1807,8 +1819,8 @@ reserves storage for its full capacity at creation, even while `size()` is 0.
 `at` and `set` check the index against `size()`. An out-of-range index is a
 checked runtime error. The checker rejects the program statically
 (`BCPP-24-3-INDEX-CONST`) in exactly one case: the receiver is a list local
-declared in the same function, and the index is an integer literal that is
-negative or at least the list's capacity, which can never be valid. The checker
+declared in the same function, and the index is a literal index (section
+19.3) that is negative or at least the list's capacity, which can never be valid. The checker
 does not track `size()`: an index within the capacity but at or beyond
 `size()`, such as `xs.at(0)` right after `basic::list::Int xs{3};`, is a
 checked runtime error and is not rejected statically.
@@ -1913,7 +1925,8 @@ leaves the cursor at row 0, column 0. `set_colour` sets the foreground colour.
 Fallible console operations return:
 
 - `range` for a row or column that is negative or outside the terminal (the
-  checker rejects a negative literal row or column with `BCPP-23-1-ARGUMENT`);
+  checker rejects a negative literal row or column, in the literal-index form
+  of section 19.3, with `BCPP-23-1-ARGUMENT`);
 - `invalid_argument` for a colour outside 0 to 8;
 - `unsupported` when the terminal does not support the operation;
 - `io_error` when the device rejects the write.
@@ -1975,17 +1988,23 @@ a missing path, an over-long path, or a denied path.
   leaves the handle unchanged.
 - `remove` on a path that is open in this process returns `busy`.
 - An opened handle starts at offset 0. Reads and writes share one position.
-- `open` and `create` operate on regular files, and `remove` removes only a
-  regular file. A path that names a directory is `invalid_argument` for `open`
-  and `remove`, and `already_exists` for `create`.
+- `open`, `create`, and `remove` operate on regular files only. A path that
+  names a directory is `invalid_argument` for all three.
 
 When several conditions apply, `open` and `create` report the first in this
-order: a handle that is already open (`busy`); an empty, over-long, or
-zero-containing path (`invalid_argument`); `files_max_open` handles already
-open (`busy`); then, for `create`, a path that exists, whether or not it is
-open in this process (`already_exists`), and for `open`, a missing path
-(`not_found`) and then a path already open in this process (`busy`); and
-finally a permission or sandbox denial (`permission`).
+order:
+
+1. a handle that is already open (`busy`);
+2. an empty, over-long, or zero-containing path (`invalid_argument`);
+3. `files_max_open` handles already open (`busy`);
+4. a path whose lookup the sandbox denies, so the runtime cannot tell whether
+   it exists (`permission`);
+5. a path that names a directory (`invalid_argument`);
+6. for `create`, a path that exists, whether or not it is open in this process
+   or writable (`already_exists`); for `open`, a missing path (`not_found`)
+   and then a path already open in this process (`busy`);
+7. a visible path the target will not open for writing, such as a file on a
+   read-only volume or one the sandbox makes read-only (`permission`).
 
 Common file status codes:
 
@@ -2029,7 +2048,10 @@ then text longer than `max_line_length` (`capacity`).
 
 `basic.files` is the capability module for which sandboxing matters. Importing
 it does not grant a path. The sandbox policy decides whether a path is
-writable or readable. A denied path returns `permission`.
+writable or readable. A path whose lookup the sandbox denies returns
+`permission`, and so does a visible path the sandbox will not open for
+writing; the order of section 22.3 decides between `permission` and the other
+codes.
 
 ## 23. Module `basic.time`
 
@@ -2137,9 +2159,9 @@ operations that are undefined in ISO C++20, plus, at Level 2, the checked
 `float` division by zero of section 25.8. The original `.bcpp`
 source, compiled as the comparison build of section 1.3 (same modules and
 runtime, no checked operations unit), is related to the checks build by the
-refinement of section 1.3: on every execution covered there, each observable
-behavior of the checks build is one ISO C++20 permits for the comparison
-build.
+refinement of section 1.3: every execution of the checks build is one ISO
+C++20 permits the comparison build, except that it may stop at a checked
+runtime error under exactly the condition section 1.3 states.
 
 Builds of the original source with compiler-provided overflow trapping or
 sanitizers may be used as development aids. They are not conforming builds.

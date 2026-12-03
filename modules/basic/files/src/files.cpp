@@ -289,6 +289,13 @@ basic::Status remove(const basic::String& path) {
     if (!path_status.ok()) {
         return path_status;
     }
+    // Spec 22.3: remove removes only a regular file; a directory is
+    // invalid_argument, whatever the volume would allow.
+    mm::fs::Stat stat{};
+    if (map_status(mm::fs::stat(path_view, stat)).ok() &&
+        stat.kind == mm::fs::Kind::Directory) {
+        return basic::Status(basic::StatusCode::invalid_argument);
+    }
     const auto status = mm::fs::remove(path_view);
     return map_status(status);
 }

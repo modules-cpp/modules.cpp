@@ -51,8 +51,6 @@ basic::Status console_status(mm::stdio::Status status) {
 // Stream
 // ---------------------------------------------------------------------------
 
-Stream::Stream(StreamKind kind) : kind_(kind) {}
-
 bool Stream::ensure_initialized() {
     auto& console = mm::stdio::selected_console();
     const auto status = console.initialize();
@@ -303,11 +301,12 @@ basic::Status Stream::read_token(basic::String& out_text) {
 // the three streams
 // ---------------------------------------------------------------------------
 
-Stream out(StreamKind::out);
-Stream err(StreamKind::err);
-Stream in(StreamKind::in);
+// Spec 1.7: the singletons have static initialization.
+constinit Stream out(StreamKind::out);
+constinit Stream err(StreamKind::err);
+constinit Stream in(StreamKind::in);
 
-const Endl endl{};
+constinit const Endl endl{};
 
 // ---------------------------------------------------------------------------
 // clear_input
