@@ -123,8 +123,8 @@ The rest of this section classifies what the profile adds.
   assume that a loop which performs no input or output, no volatile access, and
   no synchronization eventually terminates, so such a loop that never
   terminates has undefined behavior. A `while (true)` loop (section 10.2) that
-  never takes an exit is given meaning: the program does not terminate
-  (section 22.2).
+  never takes an exit is given meaning by the compilation requirements of
+  section 22.2, which both builds share: the program does not terminate.
 - **One deliberate exception.** `float` division by zero has defined results
   (infinity or NaN) on implementations whose floating types follow IEEE 754.
   This profile makes it a checked runtime error (sections 15 and 19.4), so it
@@ -870,8 +870,9 @@ rejected (`BCPP-14-1-DISCARD`). The rule applies to every expression that
 produces a `basic::Status` or a result class, including a call to an
 application function that returns one: the statement `helper();` is rejected
 when `helper` returns `basic::Status`. A produced value that is not stored is
-used when it appears in a condition, is returned, is inserted into a stream, or
-is consumed by a documented profile operation.
+used when it appears in a condition, is returned, is inserted into a stream,
+initializes a by-value `basic::Status` parameter of an application function,
+or is consumed by a documented profile operation.
 
 A `basic::Status` or result-class value stored in a variable is a **pending
 value** from the variable's initialization or assignment until it is consumed.
@@ -896,8 +897,9 @@ Pending values move with copies and calls:
 
 - Copying a pending value into another variable (`basic::Status s2{s1};`)
   consumes it in the source and makes the copy pending.
-- Passing a pending `basic::Status` to an application function consumes it in
-  the caller. A `basic::Status` parameter is pending at function entry, and
+- Passing a `basic::Status` to an application function, whether a pending
+  local or a temporary such as `handle(work());`, consumes the argument in the
+  caller. A `basic::Status` parameter is pending at function entry, and
   the callee must consume it under the same rule.
 
 Reading a variable before its initialization completes is rejected with
@@ -909,34 +911,43 @@ There is no hidden global last-error model.
 
 Every result class has `ok()`, `status()`, and `value()`.
 
-`value()` must appear inside the **guarded region** of a successful `ok()`
-check on the same result variable `V`.
+The checker tracks, for each result variable `V` and each point on each path,
+whether `V` is **known ok**, **known failed**, or **unknown**. `V` is unknown
+at its initialization and after every assignment to it.
 
 A condition **establishes** `V` when it is `V.ok()` or a chain
 `A1 && A2 && ...` with `V.ok()` as one operand. A condition **refutes** `V`
 when it is `!V.ok()` or a chain `A1 || A2 || ...` with `!V.ok()` as one
 operand. An `if` may have an initializer (section 10.4); only its condition
-counts. The guarded region of `V` is:
+counts. Leaving a condition sets the state of `V` as follows:
 
-- the body of an `if` or `while` whose condition establishes `V`;
-- every operand of an `&&` chain that follows `V.ok()`, and every operand of an
-  `||` chain that follows `!V.ok()`;
-- the `else` branch of an `if` whose condition refutes `V`;
-- the statements that follow `if (D) S` in the same block, when `D` refutes
-  `V`, `S` has no `else`, and `S` cannot complete normally (the early-exit
-  pattern). `S` cannot complete normally when every path through it ends in a
-  `return`, or in a `break` or `continue` that targets a loop enclosing the
-  `if` statement. A `break` or `continue` that targets a loop inside `S` does
-  not end the path.
+| Condition | True edge | False edge |
+|---|---|---|
+| establishes `V` | known ok | exactly `V.ok()`: known failed; a longer chain: unchanged |
+| refutes `V` | exactly `!V.ok()`: known failed; a longer chain: unchanged | known ok |
+| anything else | unchanged | unchanged |
 
-The region ends at the first assignment to `V` on the path. Guards are not
-merged: after a region ends, `V` is unguarded again, and a `while` loop
-re-establishes its region from the condition at each iteration. `value()` on
-`V` outside its region is rejected with `BCPP-14-2-GUARD`. `value()` inside a
-branch that the check rules out (the `else` of an `if` that establishes `V`,
-the body of an `if` that refutes `V`) is rejected with `BCPP-14-2-DEAD-GUARD`,
-unless `V` has been assigned on that path since the check. After such an
-assignment `V` is unguarded, and a new `ok()` check opens a new region. This
+Inside a chain, every operand that follows `V.ok()` in an `&&` chain, or
+follows `!V.ok()` in an `||` chain, is evaluated with `V` known ok. At a point
+where paths merge, `V` is known ok (or known failed) only if it is so on every
+incoming path; otherwise it is unknown. A loop head merges the entry with
+every back edge.
+
+`value()` on `V` is accepted only where `V` is known ok. Where `V` is known
+failed it is rejected with `BCPP-14-2-DEAD-GUARD`; where `V` is unknown it is
+rejected with `BCPP-14-2-GUARD`. A new `ok()` check anywhere, including inside
+a branch that an earlier check ruled out, updates the state. In
+`if (r.ok() && ready) { ... } else { if (r.ok()) { use(r.value()); } }` the
+outer `else` leaves `r` unknown, and the inner check makes it known ok.
+
+These rules give the early-exit pattern: after `if (!V.ok()) S` with no
+`else`, `V` is known ok when `S` cannot complete normally, because only the
+false edge reaches the following statement. `S` cannot complete normally when
+every path through it ends in a `return`, or in a `break` or `continue` that
+targets a loop enclosing the `if` statement. A `break` or `continue` that
+targets a loop inside `S` does not end the path.
+
+Assignment makes `V` unknown, so a later check can make it known ok again. This
 supports the retry pattern:
 
 ```cpp
@@ -948,8 +959,9 @@ if (!r.ok()) {
 
 A copy of a result is a new variable and needs its own guard. A call to
 `value()` on a temporary result is never guarded and is rejected
-(`BCPP-14-2-UNGUARDED-VALUE`). The `ok()` call that opens a region also
-consumes the pending value (section 14.1).
+(`BCPP-14-2-UNGUARDED-VALUE`). The `ok()` call that makes `V` known ok also
+consumes the pending value (section 14.1). The strict rule of section 14.1
+for operands that are not evaluated still applies to pending values.
 
 Reaching `value()` on a failed result at runtime is a checked runtime error.
 
@@ -1110,7 +1122,7 @@ Each has:
 | Member | Result | Meaning |
 |---|---|---|
 | `ok()` | `bool` | true when status is `ok` |
-| `status()` | `basic::Status` | the failure status |
+| `status()` | `basic::Status` | `ok` on success; the failure status otherwise |
 | `value()` | represented value | guarded use; checked runtime error on failure |
 
 Each result class `R` with represented type `T` has two constructors, so that an
@@ -1122,7 +1134,9 @@ application function can return its own result:
 | `R{basic::Status status}` | a failed result; `status` must not be `ok` |
 
 Constructing a result from an `ok` status is a checked runtime error (section
-15), and the checker rejects the literal argument `basic::success()`. For
+15), and the checker rejects the literal argument `basic::success()`
+(`BCPP-13-1-ARGUMENT`). Because `status()` returns `ok` on success,
+`R{r.status()}` is a checked runtime error on the path where `r` succeeded. For
 example, `return basic::IntResult{basic::failure(basic::StatusCode::range)};`
 reports a range failure, and `return basic::IntResult{r.status()};` passes on
 the failure of `r`.
@@ -1256,11 +1270,12 @@ of an extraction) is rejected with
 `BCPP-18-6-INPUT-GUARD`. Validation is tracked per variable, per path:
 
 - Assigning a local makes it validated.
-- Validation happens when a `basic::stdio::status(in).ok()` check succeeds. At
-  that instant, the check validates exactly the targets of the most recent
-  event on `in`, and only if that event is an extraction event. If the most
-  recent event is a read function or `clear_input(in)`, it validates nothing.
-  Validation is not re-applied later in the guarded region (section 14.2):
+- Validation happens on the edge where a `basic::stdio::status(in).ok()`
+  check is known to have succeeded, by the edge rules of section 14.2 applied
+  to that check. At that instant, the check validates exactly the targets of
+  the most recent event on `in`, and only if that event is an extraction
+  event. If the most recent event is a read function or `clear_input(in)`, it
+  validates nothing. Validation is not re-applied later on that path:
   if `a` is extracted and checked, and `b` is then extracted inside the
   successful branch, `a` stays validated and `b` needs a fresh check.
 - Events on `in` are: an extraction event, a call to any `read_*` function on
@@ -1573,8 +1588,10 @@ operations unit supplies the added meaning of section 1.3: meaning for
 operations that are undefined in ISO C++20, plus the checked `float` division
 by zero, the one deliberate exception stated there. The original `.bcpp`
 source, compiled as the comparison build of section 1.3 (same modules and
-runtime, no checked operations unit), has the same observable behavior as the
-checks build on every execution covered by the equivalence stated there.
+runtime, no checked operations unit), is related to the checks build by the
+refinement of section 1.3: on every execution covered there, each observable
+behavior of the checks build is one ISO C++20 permits for the comparison
+build.
 
 Builds of the original source with compiler-provided overflow trapping or
 sanitizers may be used as development aids. They are not conforming builds.
