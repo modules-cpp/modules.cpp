@@ -14,7 +14,7 @@ import basic.array;
 
 namespace basic::list {
 
-// The shared-pool helpers, defined in list_pool.cpp (spec 24.6, plan P3-3).
+// The shared-pool helpers, defined in list_pool.cpp (spec 20.6, plan P3-3).
 void* allocate_list(int capacity, int element_bytes, int alignment_class,
                     std::source_location at,
                     basic::array::detail::Block& out_block);

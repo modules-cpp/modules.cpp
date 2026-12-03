@@ -21,7 +21,7 @@ import basic.config;
 // and lives there; the list classes name the list share through
 // `basic::array::detail::pool_list_region` and never carry an allocator of
 // their own.  `detail::leave_scope` remains as the no-op the driver's splices
-// call (spec 24.6); the release a resource actually performs is its
+// call (spec 20.6); the release a resource actually performs is its
 // destructor.
 //
 // The bodies live in src/list_pool.cpp (the shared-pool call) and
@@ -65,7 +65,7 @@ static_assert(alignof(basic::String) <= 4, "basic::String is not a four-byte-cla
 
 namespace detail {
 
-// The release the program's splices call (spec 24.6).  Resources release
+// The release the program's splices call (spec 20.6).  Resources release
 // their own storage in their destructors — destruction order is the LIFO
 // discipline of the pool — so this remains as the no-op the splices call.  The
 // name is `basic.list`'s because it is the one a program that imported

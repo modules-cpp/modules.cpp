@@ -413,6 +413,29 @@ void extraction_format_state_recovers_via_clear_input() {
     expect(ok(status(in)), "the stream is clean after clear_input");
 }
 
+void read_line_removes_a_carriage_return() {
+    reset();
+    offer_bytes("ab\r\nc\rd\n");
+    auto first = read_line(in);
+    expect(first.ok() && std::string_view(basic::detail::data(first.value()),
+                                          first.value().length()) == "ab",
+           "a \\r before the newline is removed");
+    auto second = read_line(in);
+    expect(second.ok() && std::string_view(basic::detail::data(second.value()),
+                                           second.value().length()) == "c\rd",
+           "a \\r elsewhere is content");
+}
+
+void a_literal_inserts_its_full_extent() {
+    reset();
+    stand.initialized = true;
+    out << "a\0b";
+    static_cast<void>(out.flush());
+    const std::string text = accepted();
+    expect(text.size() == 3 && text[1] == '\0' && text[2] == 'b',
+           "the interior zero and what follows are written");
+}
+
 void transport_failure_is_sticky() {
     reset();
     // force the console to fail its read
@@ -602,6 +625,8 @@ void the_oversized_token_path_preserves_the_following_line() {
 const mm::test::case_ cases[] = {
     {"the constants are pinned", &constants_are_pinned},
     {"every is_space character separates tokens", &every_is_space_character_separates_tokens},
+    {"read_line removes a carriage return before the newline", &read_line_removes_a_carriage_return},
+    {"a literal inserts its full extent", &a_literal_inserts_its_full_extent},
     {"out buffers until flush", &out_buffers_until_flush},
     {"out flushes when full", &out_auto_flushes_when_full},
     {"err writes unbuffered", &err_writes_straight_through},

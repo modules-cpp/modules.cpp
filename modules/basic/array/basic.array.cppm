@@ -47,6 +47,16 @@ constexpr int element_string = basic::config::array_elem_string;
 
 static_assert(max_length >= 1, "max_length must be at least 1");
 static_assert(storage_bytes > 0, "storage_bytes is not positive");
+// The pool hands out four-byte-class blocks on four-byte boundaries, so the
+// configured alignment and the four-byte-class charges must cover that.
+static_assert(basic::config::pool_alignment >= 4,
+              "pool_alignment understates the pool's four-byte class");
+static_assert(element_int % 4 == 0 && element_float % 4 == 0 && element_string % 4 == 0,
+              "a four-byte-class element charge must be a multiple of 4");
+static_assert(basic::config::list_elem_int % 4 == 0 &&
+                  basic::config::list_elem_float % 4 == 0 &&
+                  basic::config::list_elem_string % 4 == 0,
+              "a four-byte-class list element charge must be a multiple of 4");
 static_assert(sizeof(int) <= element_int,
               "element_int understates sizeof(int)");
 static_assert(sizeof(basic::byte) <= element_byte,
@@ -94,7 +104,7 @@ void* pool_allocate(int bytes, int alignment_class, int region, const char* file
 // call is a no-op, so the same release twice can never double-free.
 void pool_release(Block block);
 
-// The release the driver's splices call (spec 24.6).  Resources release their
+// The release the driver's splices call (spec 20.6).  Resources release their
 // own storage in their destructors — destruction order is exactly the LIFO
 // discipline of the pool — so this is deliberately a no-op.  It is kept so the
 // driver's splices keep compiling and keep nothing to release.

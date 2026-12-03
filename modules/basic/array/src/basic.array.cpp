@@ -20,7 +20,13 @@ void* allocate_array(int length, int element_bytes, int alignment_class,
         basic::runtime::fail("array length out of range", at.file_name(),
                              static_cast<int>(at.line()), static_cast<int>(at.column()));
     }
-    const int bytes = length * element_bytes;
+    // Spec 19.4: the charge is computed exactly, never in a narrower int.
+    const long long charge = static_cast<long long>(length) * element_bytes;
+    if (charge > static_cast<long long>(storage_bytes)) {
+        basic::runtime::fail("array storage exhausted", at.file_name(),
+                             static_cast<int>(at.line()), static_cast<int>(at.column()));
+    }
+    const int bytes = static_cast<int>(charge);
     return detail::pool_allocate(bytes, alignment_class, detail::pool_array_region,
                                  at.file_name(), static_cast<int>(at.line()),
                                  static_cast<int>(at.column()), out_block);

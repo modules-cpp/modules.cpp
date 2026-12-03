@@ -57,8 +57,12 @@ int Timer::elapsed_ms() const {
     const auto now = std::chrono::steady_clock::now();
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         now - origin_);
-    const int clamped = static_cast<int>(elapsed.count());
-    return clamped < duration_ ? clamped : duration_;
+    // Saturate in the clock's own width before narrowing, so an elapsed time
+    // past basic::int_max cannot wrap negative (spec 23.3).
+    if (elapsed.count() >= static_cast<std::int64_t>(duration_)) {
+        return duration_;
+    }
+    return static_cast<int>(elapsed.count());
 }
 
 int Timer::remaining_ms() const {

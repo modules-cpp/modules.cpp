@@ -54,13 +54,16 @@ SKETCH_INTERFACE = 'modules/mm/sketch/sketch.cppm'
 # (docs/basic/basic-cpp20-profile.mdy, section 6.3); excepted by name, so any
 # other template in the same file is still reported.
 BASIC_INTERFACE = 'modules/basic/basic/basic.cppm'
+BASIC_STDIO_INTERFACE = 'modules/basic/stdio/basic.stdio.cppm'
 EXCEPT_TEMPLATE_NAMES = {
     SKETCH_INTERFACE: {'SketchNumber', 'sq', 'constrain', 'map'},
     BASIC_INTERFACE: {'String'},
+    BASIC_STDIO_INTERFACE: {'operator<<', 'operator'},
 }
 EXCEPT_TEMPLATE_REASONS = {
     SKETCH_INTERFACE: "mm.sketch's Arduino-compatibility surface",
     BASIC_INTERFACE: "basic::String's literal constructor",
+    BASIC_STDIO_INTERFACE: "basic.stdio's string-literal insertion",
 }
 EXCEPT_ENUM_NAMES = {
     SKETCH_INTERFACE: {'Mode', 'Level', 'BitOrder'},

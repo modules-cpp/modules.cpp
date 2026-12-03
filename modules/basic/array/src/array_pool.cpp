@@ -115,7 +115,7 @@ void pool_release(Block block) {
     release_block(block);
 }
 
-// The release the splices call (spec 24.6).  Resources release their own
+// The release the splices call (spec 20.6).  Resources release their own
 // storage in their destructors — the LIFO discipline of the pool is the exact
 // discipline of C++ destruction order, so the spliced call is redundant for
 // correctness and is deliberately a no-op.  It is kept, in its former shape,

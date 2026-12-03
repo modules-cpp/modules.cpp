@@ -5,6 +5,7 @@ name: stdio
 module: basic.stdio
 use: basic
 use: basic.runtime
+use: basic.config
 use: mm.stdio
 file: basic.stdio.cppm basic.stdio
 file: src/stdio.cpp

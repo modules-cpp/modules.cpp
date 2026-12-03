@@ -118,16 +118,18 @@ int Console::poll_key() const {
         leftover_len_ -= count;
     };
     auto fill = [this, &console]() -> bool {
-        // Read whatever the transport has waiting into the retained buffer.
+        // Read whatever the transport has waiting into the retained buffer,
+        // asking for no more than the room left, so no byte read is dropped.
         // Returns false when the transport has nothing (or cannot answer):
         // the poll is never fallible, so a held key stays retained.
-        std::byte buf[16];
+        const std::size_t room = sizeof(leftover_) - leftover_len_;
+        if (room == 0) return false;
+        if (console.initialize() != mm::stdio::Status::Ok) return false;
         std::size_t count = 0;
-        const auto status = console.read(buf, count);
+        const auto status = console.read(
+            std::span<std::byte>(leftover_ + leftover_len_, room), count);
         if (status != mm::stdio::Status::Ok || count == 0) return false;
-        const auto take = count < 16 - leftover_len_ ? count : 16 - leftover_len_;
-        for (std::size_t i = 0; i < take; ++i)
-            leftover_[leftover_len_++] = buf[i];
+        leftover_len_ += count;
         return true;
     };
     // The retained buffer holds whatever a poll did not consume, so a key

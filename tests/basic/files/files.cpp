@@ -503,8 +503,30 @@ void write_line_at_the_exact_limit_succeeds() {
     static_cast<void>(reopened.close());
 }
 
+void a_full_length_crlf_line_reads() {
+    // A line at the exact limit, ended by \r\n: the \r is held until the
+    // \n decides it, so the line is not refused for the \r.
+    reset();
+    basic::File file;
+    expect(ok(basic::files::create("/wide-crlf.txt", file)), "a create succeeds");
+    for (int i = 0; i < basic::files::max_line_length; ++i) {
+        expect(ok(file.write_byte('z')), "a byte writes");
+    }
+    expect(ok(file.write_byte('\r')), "the carriage return writes");
+    expect(ok(file.write_byte('\n')), "the newline writes");
+    static_cast<void>(file.close());
+
+    basic::File reopened;
+    expect(ok(basic::files::open("/wide-crlf.txt", reopened)), "the file reopens");
+    basic::String line;
+    expect(ok(reopened.read_line(line)), "the full-length CRLF line reads");
+    expect(line.length() == basic::files::max_line_length, "the \\r is removed");
+    static_cast<void>(reopened.close());
+}
+
 const mm::test::case_ cases[] = {
     {"the constants are pinned", &constants_are_pinned},
+    {"a full-length CRLF line reads", &a_full_length_crlf_line_reads},
     {"open and exists", &open_and_exists},
     {"open existing is not recreated", &open_existing_is_not_created},
     {"create on an existing path is refused", &create_existing_is_refused},

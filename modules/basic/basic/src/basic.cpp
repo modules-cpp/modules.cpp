@@ -27,8 +27,9 @@ int render_int(int value, char* out, int capacity) {
     digits[count++] = static_cast<char>('0' + static_cast<int>(digit));
   } while (magnitude != 0u);
 
+  // The text and its terminator must both fit `capacity` bytes.
   const int need = count + (negative ? 1 : 0);
-  if (need > capacity) {
+  if (need + 1 > capacity) {
     return -1;
   }
   int at = 0;
@@ -157,8 +158,8 @@ CharResult to_char(int value) {
 StringResult to_string(int value) {
   String text;
   char buffer[16];
-  const int length = render_int(value, buffer, string_capacity);
-  if (length < 0) {
+  const int length = render_int(value, buffer, static_cast<int>(sizeof(buffer)));
+  if (length < 0 || length > string_capacity) {
     return StringResult::failed(StatusCode::capacity);
   }
   for (int at = 0; at < length; ++at) {

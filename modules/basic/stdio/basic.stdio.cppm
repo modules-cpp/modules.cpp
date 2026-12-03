@@ -10,6 +10,7 @@ export module basic.stdio;
 
 import basic;
 import basic.runtime;
+import basic.config;
 import mm.stdio;
 
 // The `basic.stdio` module — three streams over mm.stdio's Console transport.
@@ -38,9 +39,12 @@ import mm.stdio;
 
 export namespace basic::stdio {
 
-// Pinned bounds, asserted by tests.
+// Buffer bounds.  The output and input buffers are this module's own; a
+// retained partial token or line is at most one String, so its buffer is
+// sized from the target configuration.
 constexpr int output_buffer_capacity = 1024;
 constexpr int input_capacity = 1024;
+constexpr int remainder_capacity = basic::config::string_capacity;
 
 enum class StreamKind { out, err, in };
 
@@ -137,8 +141,12 @@ private:
     // transport is allowed to answer Ok with zero bytes at any time — a live
     // consumer is not supposed to see a truncated token.  When the token
     // completes or the line is discarded, the stash is empty.
-    char token_remainder_[input_capacity]{};
+    char token_remainder_[remainder_capacity]{};
     int token_remainder_len_ = 0;
+    // A \r read_line has seen but not yet decided on: dropped if a \n
+    // follows (spec 18.4), kept as content otherwise.  Retained with the
+    // partial line across a "nothing ready" stop.
+    bool pending_cr_ = false;
     enum class FailState { ok, format, sticky };
     FailState fail_state_ = FailState::ok;
     basic::Status sticky_status_ = basic::Status{};
@@ -146,7 +154,16 @@ private:
 
 // The insertion set — the only place the streams format (spec 18.2).
 // Insertion is sticky: once a stream fails, later insertions are discarded.
-Stream& operator<<(Stream& s, const char* text);
+// Spec 6.3: direct insertion of a string literal writes its full extent,
+// interior zeros included.  This template is the stream counterpart of
+// basic::String's literal constructor and is recorded with it in
+// docs/modules-c++20.mdy, "Known non-conformance": a const char* parameter
+// would stop at the first zero.
+template <std::size_t N>
+Stream& operator<<(Stream& s, const char (&text)[N]) {
+    static_cast<void>(s.write(std::string_view(text, N - 1)));
+    return s;
+}
 Stream& operator<<(Stream& s, const basic::String& text);
 Stream& operator<<(Stream& s, int value);
 Stream& operator<<(Stream& s, basic::byte value);

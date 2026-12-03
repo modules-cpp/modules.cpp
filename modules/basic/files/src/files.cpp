@@ -95,6 +95,27 @@ basic::Status File::read_line(basic::String& out) {
     const bool have_start = map_status(tell_status).ok();
     const auto tell_failure = map_status(tell_status);
 
+    // A line past max_line_length (or past the String) puts the position
+    // back and reports capacity; a position that could not be reported
+    // cannot be put back, so its failure is reported instead.
+    const auto overlong = [&]() -> basic::Status {
+        if (!have_start) {
+            return tell_failure;
+        }
+        const auto seek_status = impl_.seek(line_start);
+        if (!map_status(seek_status).ok()) {
+            return map_status(seek_status);
+        }
+        return basic::Status(basic::StatusCode::capacity);
+    };
+    const auto take = [&](char c) -> bool {
+        return line.append(c).ok() && line.length() <= basic::files::max_line_length;
+    };
+    // A \r is held until the next byte decides it: dropped before \n (spec
+    // 18.4 / 22.4), content otherwise.  Holding it means a full-length line
+    // ending in \r\n is not refused for the \r.
+    bool pending_cr = false;
+
     while (true) {
         std::byte buf[1];
         std::size_t count = 0;
@@ -104,7 +125,10 @@ basic::Status File::read_line(basic::String& out) {
         }
         if (count == 0) {
             // end of file: the line is complete (partial or not)
-            if (line.is_empty()) {
+            if (pending_cr && !take('\r')) {
+                return overlong();
+            }
+            if (line.is_empty() && !pending_cr) {
                 // end of file before any bytes (spec 22.3)
                 return basic::Status(basic::StatusCode::end_of_input);
             }
@@ -113,42 +137,21 @@ basic::Status File::read_line(basic::String& out) {
         }
         const char c = static_cast<char>(buf[0]);
         if (c == '\n') {
-            // Spec 18.4 / 22.4: a \r immediately before the \n is removed.
-            if (line.length() > 0 && basic::detail::data(line)[line.length() - 1] == '\r') {
-                basic::String trimmed;
-                for (int i = 0; i + 1 < line.length(); ++i) {
-                    static_cast<void>(trimmed.append(basic::detail::data(line)[i]));
-                }
-                line = trimmed;
-            }
             out = line;
             return basic::success();
         }
-        if (!line.append(c).ok()) {
-            // the line is too long: restore the file position so a later
-            // read can re-read it, then report capacity.  If the position
-            // itself could not be reported, the rollback cannot be honored:
-            // report the honest failure instead of a blanket unsupported.
-            if (have_start) {
-                const auto seek_status = impl_.seek(line_start);
-                if (!map_status(seek_status).ok()) {
-                    return map_status(seek_status);
-                }
-            } else {
-                return tell_failure;
+        if (pending_cr) {
+            pending_cr = false;
+            if (!take('\r')) {
+                return overlong();
             }
-            return basic::Status(basic::StatusCode::capacity);
         }
-        if (line.length() > basic::files::max_line_length) {
-            if (have_start) {
-                const auto seek_status = impl_.seek(line_start);
-                if (!map_status(seek_status).ok()) {
-                    return map_status(seek_status);
-                }
-            } else {
-                return tell_failure;
-            }
-            return basic::Status(basic::StatusCode::capacity);
+        if (c == '\r') {
+            pending_cr = true;
+            continue;
+        }
+        if (!take(c)) {
+            return overlong();
         }
     }
 }

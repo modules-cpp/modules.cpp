@@ -147,7 +147,6 @@ public:
                            static_cast<int>(at.column()));
     }
   }
-  constexpr IntResult(int value, Status status) : value_(value), status_(status) {}
   constexpr bool ok() const { return status_.ok(); }
   constexpr Status status() const { return status_; }
   int value(std::source_location at = std::source_location::current()) const {
@@ -158,9 +157,12 @@ public:
     }
     return value_;
   }
-  static IntResult with(int value) { return IntResult(value, basic::success()); }
-  static IntResult failed(StatusCode code) {
-    return IntResult(0, Status(code));
+  // Library-internal shorthands over the two spec constructors; failed(ok)
+  // is the same checked runtime error as R{ok status}.
+  static IntResult with(int value) { return IntResult{value}; }
+  static IntResult failed(StatusCode code,
+                          std::source_location at = std::source_location::current()) {
+    return IntResult{Status(code), at};
   }
 
 private:
@@ -182,7 +184,6 @@ public:
                            static_cast<int>(at.column()));
     }
   }
-  constexpr ByteResult(byte value, Status status) : value_(value), status_(status) {}
   constexpr bool ok() const { return status_.ok(); }
   constexpr Status status() const { return status_; }
   byte value(std::source_location at = std::source_location::current()) const {
@@ -193,8 +194,11 @@ public:
     }
     return value_;
   }
-  static ByteResult with(byte value) { return ByteResult(value, basic::success()); }
-  static ByteResult failed(StatusCode code) { return ByteResult(0, Status(code)); }
+  static ByteResult with(byte value) { return ByteResult{value}; }
+  static ByteResult failed(StatusCode code,
+                           std::source_location at = std::source_location::current()) {
+    return ByteResult{Status(code), at};
+  }
 
 private:
   byte value_ = 0;
@@ -215,7 +219,6 @@ public:
                            static_cast<int>(at.column()));
     }
   }
-  constexpr CharResult(char value, Status status) : value_(value), status_(status) {}
   constexpr bool ok() const { return status_.ok(); }
   constexpr Status status() const { return status_; }
   char value(std::source_location at = std::source_location::current()) const {
@@ -226,8 +229,11 @@ public:
     }
     return value_;
   }
-  static CharResult with(char value) { return CharResult(value, basic::success()); }
-  static CharResult failed(StatusCode code) { return CharResult('\0', Status(code)); }
+  static CharResult with(char value) { return CharResult{value}; }
+  static CharResult failed(StatusCode code,
+                           std::source_location at = std::source_location::current()) {
+    return CharResult{Status(code), at};
+  }
 
 private:
   char value_ = '\0';
@@ -248,7 +254,6 @@ public:
                            static_cast<int>(at.column()));
     }
   }
-  StringResult(const String& value, Status status) : value_(value), status_(status) {}
   bool ok() const { return status_.ok(); }
   Status status() const { return status_; }
   const String& value(std::source_location at = std::source_location::current()) const {
@@ -259,11 +264,10 @@ public:
     }
     return value_;
   }
-  static StringResult with(const String& value) {
-    return StringResult(value, basic::success());
-  }
-  static StringResult failed(StatusCode code) {
-    return StringResult(String(), Status(code));
+  static StringResult with(const String& value) { return StringResult{value}; }
+  static StringResult failed(StatusCode code,
+                             std::source_location at = std::source_location::current()) {
+    return StringResult{Status(code), at};
   }
 
 private:

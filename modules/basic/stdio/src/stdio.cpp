@@ -219,6 +219,7 @@ void Stream::consume_rest_of_token() {
 }
 
 void Stream::consume_rest_of_line() {
+    pending_cr_ = false;
     char c;
     while (true) {
         const auto st = read_byte(c);
@@ -228,7 +229,9 @@ void Stream::consume_rest_of_line() {
 }
 
 void Stream::stash_partial_token(const basic::String& text) {
-    token_remainder_len_ = text.length();
+    // A String never exceeds string_capacity, which is remainder_capacity.
+    token_remainder_len_ = text.length() < remainder_capacity ? text.length()
+                                                               : remainder_capacity;
     for (int i = 0; i < token_remainder_len_; ++i) {
         token_remainder_[i] = basic::detail::data(text)[i];
     }
@@ -338,14 +341,21 @@ basic::Status clear_input(Stream& s) {
                 s.pending_len_ = keep;
                 s.pending_pos_ = 0;
                 s.token_remainder_len_ = 0;
+                s.pending_cr_ = false;
                 s.fail_state_ = Stream::FailState::ok;
                 s.sticky_status_ = basic::Status{};
                 return basic::success();
             }
             const auto fill_status = s.fill_pending();
             if (!fill_status.ok()) {
-                // The line is unfinished: keep the failed state so the
-                // caller can retry after more bytes arrive.
+                if (fill_status.code() != basic::StatusCode::timeout) {
+                    // A device error while discarding is sticky (spec
+                    // 18.7): it replaces the recoverable state.
+                    s.fail_state_ = Stream::FailState::sticky;
+                    s.sticky_status_ = fill_status;
+                }
+                // Otherwise the line is unfinished: keep the failed state
+                // so the caller can retry after more bytes arrive.
                 return fill_status;
             }
         }
@@ -376,11 +386,6 @@ basic::Status status(Stream& s) {
 // ---------------------------------------------------------------------------
 // insertion
 // ---------------------------------------------------------------------------
-
-Stream& operator<<(Stream& s, const char* text) {
-    if (text != nullptr) static_cast<void>(s.write(text));
-    return s;
-}
 
 Stream& operator<<(Stream& s, const basic::String& text) {
     static_cast<void>(s.write(std::string_view(basic::detail::data(text), text.length())));
@@ -662,16 +667,31 @@ basic::StringResult read_line(Stream& s) {
     while (true) {
         const auto status = s.read_byte(c);
         if (!status.ok()) {
-            // The line is unfinished: retain the partial line so a later
-            // call resumes it, and report the honest failure.  A device
-            // error is sticky and is reported unchanged.
+            // The line is unfinished: retain the partial line (and any
+            // undecided \r) so a later call resumes it, and report the
+            // honest failure.  A device error is sticky and is reported
+            // unchanged.
             if (!out.is_empty()) {
                 s.stash_partial_token(out);
             }
             return basic::StringResult::failed(status.code());
         }
         if (c == '\n') {
+            // Spec 18.4: a \r immediately before the \n is removed.
+            s.pending_cr_ = false;
             return basic::StringResult::with(out);
+        }
+        if (s.pending_cr_) {
+            // The \r was not followed by \n: it is content.
+            s.pending_cr_ = false;
+            if (!out.append('\r').ok()) {
+                s.consume_rest_of_line();
+                return basic::StringResult::failed(basic::StatusCode::capacity);
+            }
+        }
+        if (c == '\r') {
+            s.pending_cr_ = true;
+            continue;
         }
         if (!out.append(c).ok()) {
             // a line past the capacity is consumed and reported.
