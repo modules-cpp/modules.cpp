@@ -30,6 +30,11 @@ relative to the reviewed spec:
 7. Result classes are excluded from struct fields explicitly (section 5.2).
 8. Appendix A fixes the area drift for `BCPP-20-5-*` and `BCPP-24-5-STORAGE`.
 9. A references section cites the profile papers.
+10. Tier-1 review revision: section 1.3 is restated as an equivalence between
+    the checks build and a comparison build; section 14 defines pending-value
+    consumption and guard regions; section 18.6 defines extraction events and
+    per-path validation; section 20.4 gains a pool accounting contract; and
+    section 20.5 makes the stack bound a fatal proof.
 
 ## 1. Scope and conformance
 
@@ -90,10 +95,10 @@ deliver the guarantee. A conforming profile program has all of:
 | G2. Guaranteed initialization: no value is read before it is set | 7.1, 14.1, 18.6 |
 | G3. No unchecked subscripting: out-of-range indexing is rejected statically where provable, and is a checked runtime error otherwise | 15, 20.3, 24.3 |
 | G4. Checked arithmetic: no silent signed overflow, no division by zero, no silent `float` divide by zero | 11.1, 11.5, 15, 19.4 |
-| G5. No free store: no `new`, `delete`, or allocation; bounded pool and stack use, proven before the build where possible | 12, 20.4, 24.6, 22.3 |
+| G5. No free store: no `new`, `delete`, or allocation; pool and stack use proven to fit the target, with a fatal diagnostic when the proof fails | 12, 20.4, 20.5, 24.6, 22.3 |
 | G6. Resource safety: file handles and timers are released at scope end; no handle or pool leak is observable past scope exit | 13.2, 25.1, 26.3 |
 | G7. No dangling: the program language has no pointers and no storable reference; a borrowed resource reference cannot escape its scope | 5.1, 9.4, 13.2 |
-| G8. Fallible operations cannot be ignored: a status or result must be used; an `ok()` guard must dominate every `value()`; input-tainted locals require an input guard | 14, 18.6, 18.7 |
+| G8. Fallible operations cannot be ignored: every stored status or result is consumed on every path before it is overwritten or goes out of scope; an `ok()` guard region must contain every `value()`; input-extracted locals require a validating input guard | 14, 18.6, 18.7 |
 | G9. Bounded blocking: every delay and wait has a target cap; an over-long wait never blocks | 26.2 |
 | G10. One floating semantics: IEEE 754 binary32 with round-to-nearest-even on every target; the FPU configuration is fixed by the build | 19.4, 22.2 |
 | G11. Determinate termination: every checked runtime error ends with the target's `runtime_error_status` or a trap; output failure ends with `output_error_status` | 16, 18.5 |
@@ -106,20 +111,50 @@ delivers it.
 
 A profile must not change the meaning of a program except to give meaning to
 behavior that ISO C++20 leaves undefined or erroneous. This profile observes
-that rule exactly:
+that rule in the following form.
 
-- Profile application source is an ordinary C++20 translation unit. It compiles
-  unchanged under any C++20 compiler with named modules that supplies the
-  modules of this specification, and its defined behavior is then the defined
-  behavior recorded here.
-- The profile adds meaning only to operations that are undefined or erroneous
-  in ISO C++20: signed `int` overflow, division or remainder by zero,
-  negation of `int` minimum, out-of-range access, reading `value()` on a
-  failed result, reading an unguarded input-tainted local, `float` division by
-  zero, and an out-of-range exit status. Sections 15 and 16 fix what then
-  happens.
-- The checked operations unit of section 22.2 supplies exactly this added
-  meaning. It never changes the defined behavior of the source.
+Two builds of one program are compared:
+
+- the **checks build** of section 22.2: the checker-produced program unit plus
+  the checked operations unit, with the modules and runtime of the target;
+- the **comparison build**: the original `.bcpp` source compiled as ordinary
+  C++20 with named modules, against the same module and runtime
+  implementations (including the same start-up and shutdown behavior of
+  section 18.5), without the checked operations unit.
+
+**Equivalence.** For every execution that has no undefined behavior in the
+comparison build and performs no `float` division by zero, the two builds have
+the same observable behavior, including the exit status.
+
+The rest of this section classifies what the profile adds.
+
+- **Added meaning (ISO undefined behavior).** The checked operations unit gives
+  meaning to signed `int` overflow in `+`, `-`, `*`, division or remainder by
+  zero, `int / -1` and `int % -1` on the minimum, and negation of the minimum.
+  Sections 15 and 16 fix what then happens. An overflowing execution has no
+  defined behavior in the comparison build, so the equivalence above is not
+  affected.
+- **One deliberate exception.** `float` division by zero has defined results
+  (infinity or NaN) on implementations that follow IEEE 754 (ISO C++20 Annex F).
+  This profile makes it a checked runtime error (sections 15 and 19.4), so it
+  changes defined behavior. Executions that divide a `float` by zero are
+  excluded from the equivalence.
+- **Library contracts (not ISO undefined behavior).** `value()` on a failed
+  result, an out-of-range `at` or `set`, `basic::exit_code` outside 0 to 255,
+  and pool exhaustion are defined by the library as checked runtime errors in
+  both builds. They are part of the library contract, not added meaning.
+- **Exit status.** `main` may return only an integer literal in 0 to 255 or
+  `basic::exit_code(expression)` (section 9.3). A plain C++ `return 256` is
+  implementation-defined and is rejected by the checker.
+  `basic::exit_code(256)` is a checked runtime error in both builds.
+- **Exit-time output check.** Section 18.5 replaces the status returned by
+  `main` when the final flush of `out` fails. That behavior belongs to the
+  runtime shutdown, which both builds include, so a `main` that returns 0 is
+  not guaranteed to exit with 0. It is part of the program's defined behavior,
+  not an addition of the checks build.
+- **Static rejections.** An unconsumed result, an unguarded `value()`, an
+  unvalidated input local, and every other checker rejection remove programs
+  from the profile. They give no meaning to any execution.
 
 ### 1.4 Enforcement limits
 
@@ -773,12 +808,26 @@ A fallible operation returns either `basic::Status` or one of the result
 classes.
 
 Library fallible calls are marked so that discarding their status or result is
-rejected. A result is used when it is:
+rejected (`BCPP-14-1-DISCARD`). A call result that is not stored is used when
+it appears in a condition, is returned, is inserted into a stream, or is
+consumed by a documented profile operation.
 
-- initialized into a local and later checked;
-- checked directly in a condition;
+A `basic::Status` or result-class value stored in a variable is a **pending
+value** from the variable's initialization or assignment until it is consumed.
+On a path, a pending value is consumed when the variable is:
+
+- read by `ok()`, `status()`, or `code()` and the call's result is not
+  discarded;
+- inserted into a stream (section 18.2);
 - returned; or
-- otherwise consumed by a documented profile operation.
+- consumed by a documented profile operation.
+
+On every path from a definition of the variable (initialization or
+assignment) to the next assignment of that variable, a `return`, or the end of
+its scope, the pending value must be consumed. A path that reaches one of those
+points with the value still pending is rejected with `BCPP-14-1-UNCONSUMED`.
+Consuming the value in only one branch of an `if` does not satisfy the paths
+through the other branch.
 
 There is no hidden global last-error model.
 
@@ -786,16 +835,27 @@ There is no hidden global last-error model.
 
 Every result class has `ok()`, `status()`, and `value()`.
 
-`value()` must be guarded by a successful `ok()` check on the same result
-variable. The check must dominate the `value()` call, and no path from the
-check to the use may assign the result variable.
+`value()` must appear inside the **guarded region** of a successful `ok()`
+check on the same result variable `V`. The guarded region of `V.ok()` is:
+
+- the body of `if (V.ok())`, and of `while (V.ok())`;
+- the right operand of `V.ok() && ...` and of `!V.ok() || ...`;
+- the `else` branch of `if (!V.ok())`;
+- the statements that follow `if (!V.ok()) S` in the same block, when `S` has
+  no `else` and every path through `S` ends in `return`, `break`, or
+  `continue` (the early-exit pattern).
+
+The region ends at the first assignment to `V` on the path. Guards are not
+merged: after a region ends, `V` is unguarded again, and a `while` loop
+re-establishes its region from the condition at each iteration. `value()` on
+`V` outside its region is rejected with `BCPP-14-2-GUARD`. `value()` inside a
+branch that the check rules out (the `else` of `if (V.ok())`, the body of
+`if (!V.ok())`) is rejected with `BCPP-14-2-DEAD-GUARD`.
 
 A copy of a result is a new variable and needs its own guard. A call to
-`value()` on a temporary result is never guarded and is rejected.
-
-`ok()` in a condition may control a branch; `value()` is guarded only in the
-branch where the check is true. A guard that rules the current path out and is
-then bypassed is diagnosed.
+`value()` on a temporary result is never guarded and is rejected
+(`BCPP-14-2-UNGUARDED-VALUE`). The `ok()` call that opens a region also
+consumes the pending value (section 14.1).
 
 Reaching `value()` on a failed result at runtime is a checked runtime error.
 
@@ -1060,17 +1120,36 @@ alter the status; it is observable only through `status(err)`.
 `basic::String`. `basic.math` adds extraction for `float`. Extraction is
 rejected for any type not documented.
 
-Extraction into an ordinary local taints that local. Using a taint-receiving
-local requires a dominating guard from `basic::stdio::status(in)`. The guard
-is invalidated by:
+An **extraction event** is one statement `in >> t1 >> ... >> tn;`, where each
+`ti` is a local. Extractions run left to right. `char` extraction behaves as
+`read_char`, `basic::String` extraction as `read_word`, and `int` and
+`basic::byte` extraction as `read_int` and `read_byte`. The first failure sets
+the stream status, and every later extraction in the chain is not performed. A
+target whose extraction failed or was not performed keeps its previous value,
+so every local always holds an initialized value (G2).
 
-- assigning the local;
-- another extraction or read on `in`;
-- a call to `clear_input(in)`;
-- another event that clears or changes the input status.
+Every target of an extraction event becomes **unvalidated**. Reading an
+unvalidated local (any use other than assigning it) is rejected with
+`BCPP-18-6-INPUT-GUARD`. Validation is tracked per variable, per path:
 
-A successful `status(in)` guard must dominate the use and the use must be in
-the region where the guard is true.
+- Assigning a local makes it validated.
+- The guarded region (section 14.2) of `basic::stdio::status(in).ok()`
+  validates exactly the targets of the most recent event on `in`, and only when
+  that event is an extraction event. If the most recent event is a read
+  function or `clear_input(in)`, the guard validates nothing.
+- Events on `in` are: an extraction event, a call to any `read_*` function on
+  `in`, a call to `clear_input(in)`, and a call to an application function that
+  can perform any of these.
+- A validated local stays validated until it is assigned or becomes the target
+  of a new extraction event. A later event on `in` does not revoke the
+  validation of locals that are already validated.
+- At a merge point, a local is validated only if it is validated on every
+  incoming path.
+
+After a failed extraction event the targets stay unvalidated. `clear_input(in)`
+is itself an event, so a status check made before it cannot validate them and
+a check made after it validates nothing. To use such a target again, assign it
+or extract into it again and guard that new event.
 
 ### 18.7 Input failure kinds
 
@@ -1237,9 +1316,55 @@ function, stored, copied, or assigned.
 Array storage comes from the target's module-owned pool. The checker computes
 peak live array storage along the call graph and rejects a program that could
 exceed `basic::array::storage_bytes`. The runtime also checks pool reservation.
+A storage proof failure is fatal. Stack use is governed by section 20.5.
 
-The checker may emit a non-fatal stack-use note against `stack_bytes`. A
-storage proof failure is fatal.
+**Pool accounting contract.** This contract applies to arrays and, with the
+`list_*` keys, to lists (section 24.6).
+
+- The charge for one object of element class `C` and length `n` is
+  `round_up(pool_object_overhead_bytes + n * array_elem_C, pool_alignment)`.
+- The checker's sum of charges over the objects live at one point is an upper
+  bound on the pool the runtime consumes at that point, including padding,
+  alignment, headers, and any fragmentation. This is a conformance requirement
+  on the implementation, not a property the checker can establish alone.
+- The configuration loader rejects a configuration whose `*_elem_*`,
+  `pool_object_overhead_bytes`, or `pool_alignment` is smaller than what the
+  runtime actually uses for that class (for example `array_elem_int = 1` when
+  an `int` element takes 4 bytes).
+- Pool objects are released in reverse order of creation. The allocator keeps
+  no free lists, so it cannot fragment. An implementation may use a different
+  allocator only if its documented accounting is covered by the charge
+  formula.
+- An object is live from its declaration to the end of its scope, including in
+  callees along the call path. An object declared in a loop body is counted
+  once.
+
+### 20.5 Stack bound
+
+The program's stack use must be proven to fit `stack_bytes`. A failed proof is
+fatal (`BCPP-20-5-STACK`).
+
+The call graph of an application unit is acyclic (section 9.2), so the proof
+takes the worst-case call path from `main`:
+
+```text
+stack(path) = sum of frame_bound(f) for each function f on the path
+              + runtime_stack_bytes
+```
+
+- `frame_bound(f)` is an upper bound on the frame of `f` as generated for the
+  selected target. It covers locals (including `basic::String` and struct
+  values), by-value parameters, the return slot, temporaries, spills, saved
+  registers, and alignment. The build takes it from the compiler's per-function
+  stack-usage report for the optimized program unit, so inlining is accounted
+  for.
+- `runtime_stack_bytes` is the target configuration's bound on the stack used
+  by any module or runtime function that the program can call, including the
+  checked-error diagnostic path (section 16.1) and the exit-time flush
+  (section 18.5).
+- The pre-compilation checker may reject early using a conservative estimate.
+  The proof is complete only in the build, after frame sizes are known. A
+  program is not built if the bound exceeds `stack_bytes`.
 
 ## 21. Target module catalogue
 
@@ -1274,7 +1399,8 @@ The profile checker runs before compilation and at least enforces:
 - excluded C++20 constructs;
 - predefined member and argument tables;
 - result guards and input guards;
-- array, list, storage, and stack proofs;
+- array, list, and storage proofs, and the early stack estimate (the stack
+  proof completes in the build, section 20.5);
 - target-configuration numeric bounds.
 
 The C++ compiler remains authoritative for ordinary C++20 syntax and type
@@ -1303,10 +1429,10 @@ The normal conformance mode is `checks`. In that mode the build compiles the
 checker-produced program unit and checked operations unit. The program unit
 carries the application's own meaning unchanged; the checked operations unit
 supplies only the added meaning of section 1.3 for operations that are
-undefined or erroneous in ISO C++20. The original `.bcpp` source is a valid
-C++20 translation unit and, given a compiler with named modules and the
-modules of this specification, compiles to the same defined behavior without
-the checker. The modes `trapv` and `ubsan` compile the original source as
+undefined in ISO C++20. The original `.bcpp` source, compiled as the
+comparison build of section 1.3 (same modules and runtime, no checked
+operations unit), has the same observable behavior as the checks build on every
+execution covered by the equivalence stated there. The modes `trapv` and `ubsan` compile the original source as
 compiler oracles and are not conformance modes.
 
 Fixed application compilation flags include:
@@ -1366,7 +1492,18 @@ Required configuration keys are:
 | `time_max_delay_ms` | 1 to 60000 |
 | `time_max_wait_ms` | 1 to 60000 |
 | `stack_bytes` | 1 to 2147483647 |
+| `runtime_stack_bytes` | 0 to 2147483647; at most `stack_bytes` |
+| `pool_alignment` | power of two, 1 to 4096 |
+| `pool_object_overhead_bytes` | 0 to 4096 |
 | `modules` | comma-separated module names |
+
+The `array_elem_*`, `list_elem_*`, `pool_alignment`,
+`pool_object_overhead_bytes`, and `runtime_stack_bytes` values are not free
+choices. Each must be at least what the runtime for that target actually uses
+(sections 20.4 and 20.5), and the loader rejects a configuration that
+understates one. The `array_elem_string` and `list_elem_string` values must
+cover the `string_capacity` characters plus the length field of
+`basic::String`.
 
 Host and ARM test configuration example values:
 
@@ -1583,8 +1720,9 @@ A failed growth operation leaves the list unchanged. Discarding a returned
 ### 24.6 Storage
 
 Lists allocate from the same target pool machinery used by `basic.array`, with
-a separate configuration reservation named by `list_storage_bytes`. The
-checker computes peak list storage along the call graph and rejects a program
+a separate configuration reservation named by `list_storage_bytes`. The pool
+accounting contract of section 20.4 applies unchanged, using the `list_elem_*`
+keys. The checker computes peak list storage along the call graph and rejects a program
 whose lists could exceed the list share. The runtime also checks creation and
 pool exhaustion.
 
@@ -1656,7 +1794,8 @@ Common file status codes:
 | `close()` | `Status` | close handle; closing an already-closed handle returns `ok` |
 
 All fallible file methods must be used; discarding their status is rejected.
-`read_line` restores the file position if the line is too long.
+`read_line` restores the file position if the line is too long. On any
+failure, the `String&` or `byte&` argument is left unchanged.
 
 ### 25.5 Sandbox behavior
 
@@ -1724,7 +1863,9 @@ The id strings are the implemented ones; where an id's number predates a
 section renumbering, the area column carries the current section, and such
 ids are marked (d) below. The aligned revision adds `BCPP-09-4-REF-FORM` and
 corrects the `*-NO-REF` messages to match section 9.4; those changes await
-implementation.
+implementation. The Tier-1 revision also awaits implementation: it adds
+`BCPP-14-1-UNCONSUMED`, promotes `BCPP-20-5-STACK` from note to error, and
+changes the rules behind `BCPP-14-2-*` and `BCPP-18-6-INPUT-GUARD`.
 
 | Id | Spec area | Severity | Message |
 |---|---|---|---|
@@ -1817,6 +1958,7 @@ implementation.
 | `BCPP-13-2-ALIASING` | 13.2 | error | {0} is passed to two reference parameters of one call |
 | `BCPP-14-1-DISCARD` | 14.1 | error | a returned status or result must be used |
 | `BCPP-14-1-UNINIT-READ` | 14.1 | error | {0} is read before it is set |
+| `BCPP-14-1-UNCONSUMED` | 14.1 | error | the status or result in {0} is overwritten, returned past, or goes out of scope without being checked (path: {1}) |
 | `BCPP-14-2-GUARD` | 14.2 | error | {0} is used without a guard on its status |
 | `BCPP-14-2-DEAD-GUARD` | 14.2 | error | {0} is used after a guard that rules this path out |
 | `BCPP-14-2-UNGUARDED-VALUE` | 14.2 | error | {0} is read from a temporary result, which is never guarded |
@@ -1840,7 +1982,7 @@ implementation.
 | `BCPP-20-3-INDEX` | 20.3 | error | an array index must be an int expression |
 | `BCPP-20-3-INDEX-CONST` | 20.3 | error | a provably out-of-range array index is rejected; index {0} against length {1} |
 | `BCPP-20-5-STORAGE` (d) | 20.4 | error | the program's arrays need {0} bytes; the target supplies {1}{2} |
-| `BCPP-20-5-STACK` (d) | 20.4 | note | the call path needs {0} bytes of stack; the target supplies {1}{2} |
+| `BCPP-20-5-STACK` | 20.5 | error | the call path needs {0} bytes of stack; the target supplies {1}{2} |
 | `BCPP-24-2-INIT-FORM` | 24.2 | error | a list is created with a capacity and an optional initial value |
 | `BCPP-24-2-CAPACITY` | 24.2 | error | a list capacity must be between 1 and {0} |
 | `BCPP-24-3-INDEX` | 24.3 | error | a list index must be an int expression |
