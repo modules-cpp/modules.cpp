@@ -7,6 +7,7 @@ module;
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -132,7 +133,12 @@ Status DirectoryVolume::attach(const std::filesystem::path& root, bool read_only
 void DirectoryVolume::detach() {
     for (auto& slot : files_) {
         if (!slot.used) continue;
-        slot.buffer.close();
+        if (slot.stream != nullptr) {
+            static_cast<void>(std::fclose(slot.stream));
+            slot.stream = nullptr;
+        } else {
+            slot.buffer.close();
+        }
         slot.used = false;
     }
     for (auto& slot : directories_) {
@@ -197,6 +203,11 @@ bool DirectoryVolume::open_beneath(const std::filesystem::path& full) const {
            });
 }
 
+bool DirectoryVolume::synced(FileSlot& slot) {
+    if (slot.stream != nullptr) return std::fflush(slot.stream) == 0;
+    return slot.buffer.pubsync() == 0;
+}
+
 DirectoryVolume::FileSlot* DirectoryVolume::file(mm::fs::Handle handle) {
     return handle < files_.size() && files_[handle].used ? &files_[handle] : nullptr;
 }
@@ -240,16 +251,16 @@ Status DirectoryVolume::open(std::string_view path, Access access, Disposition d
     auto& slot = *free_slot;
 
     // CreateNew creates the file exclusively and keeps that same open as the
-    // handle: the filebuf is opened with libstdc++'s __noreplace, its
-    // pre-C++23 spelling of std::ios_base::noreplace (fopen's "x"), which
-    // fails if the file exists, atomically.  A file another process created
+    // handle: std::fopen's "x" mode (C11, part of ISO C++17 and later) fails
+    // if the file exists, atomically, and the std::FILE* it returns is the
+    // handle's stream for its whole life.  A file another process created
     // after the status() check is therefore neither truncated nor reopened
-    // by name.  The handle is opened for reading and writing, since an
-    // exclusive create must write.
+    // by name.  The stream is open for reading and writing, since an
+    // exclusive create must write; write() enforces the access asked for.
     if (!present && disposition == Disposition::CreateNew) {
-        if (slot.buffer.open(full, both | std::ios_base::trunc | std::ios_base::binary |
-                                       std::ios_base::__noreplace) == nullptr)
-            return last_error();  // an existing file maps to Exists
+        std::FILE* made = std::fopen(full.c_str(), "w+bx");
+        if (made == nullptr) return last_error();  // an existing file maps to Exists
+        slot.stream = made;
         slot.used = true;
         slot.path = full;
         slot.access = access;
@@ -288,6 +299,19 @@ Status DirectoryVolume::read(mm::fs::Handle handle, std::span<std::byte> into,
                              std::size_t& count) {
     auto* slot = file(handle);
     if (slot == nullptr) return Status::BadArgument;
+    if (slot->stream != nullptr) {
+        // A C stream must be repositioned between a write and a read.
+        if (slot->writing) {
+            if (std::fseek(slot->stream, 0, SEEK_CUR) != 0) return last_error();
+            slot->writing = false;
+        }
+        count = std::fread(into.data(), 1, into.size(), slot->stream);
+        if (std::ferror(slot->stream) != 0) {
+            std::clearerr(slot->stream);
+            return last_error();
+        }
+        return Status::Ok;
+    }
     if (slot->writing) {
         if (slot->buffer.pubseekoff(0, std::ios_base::cur, both) == std::streampos(-1))
             return last_error();
@@ -307,6 +331,22 @@ Status DirectoryVolume::write(mm::fs::Handle handle, std::span<const std::byte> 
     // so the access the caller asked for is enforced here: a read-only
     // handle does not write, and an append handle writes at the end.
     if (slot->access == Access::Read) return Status::BadArgument;
+    if (slot->stream != nullptr) {
+        // An append handle writes at the end; otherwise a C stream must be
+        // repositioned between a read and a write.
+        if (slot->access == Access::Append) {
+            if (std::fseek(slot->stream, 0, SEEK_END) != 0) return last_error();
+        } else if (!slot->writing) {
+            if (std::fseek(slot->stream, 0, SEEK_CUR) != 0) return last_error();
+        }
+        slot->writing = true;
+        errno = 0;
+        count = std::fwrite(from.data(), 1, from.size(), slot->stream);
+        if (count == from.size()) return Status::Ok;
+        std::clearerr(slot->stream);
+        const auto status = last_error();
+        return status == Status::TransportError ? Status::NoSpace : status;
+    }
     if (slot->access == Access::Append) {
         if (slot->buffer.pubseekoff(0, std::ios_base::end, both) == std::streampos(-1))
             return last_error();
@@ -328,6 +368,12 @@ Status DirectoryVolume::write(mm::fs::Handle handle, std::span<const std::byte> 
 Status DirectoryVolume::seek(mm::fs::Handle handle, std::uint64_t offset) {
     auto* slot = file(handle);
     if (slot == nullptr) return Status::BadArgument;
+    if (slot->stream != nullptr) {
+        if (std::fseek(slot->stream, static_cast<long>(offset), SEEK_SET) != 0)
+            return last_error();
+        slot->writing = false;
+        return Status::Ok;
+    }
     if (slot->buffer.pubseekpos(static_cast<std::streamoff>(offset), both) == std::streampos(-1))
         return last_error();
     slot->writing = false;
@@ -337,6 +383,12 @@ Status DirectoryVolume::seek(mm::fs::Handle handle, std::uint64_t offset) {
 Status DirectoryVolume::tell(mm::fs::Handle handle, std::uint64_t& offset) {
     auto* slot = file(handle);
     if (slot == nullptr) return Status::BadArgument;
+    if (slot->stream != nullptr) {
+        const long position = std::ftell(slot->stream);
+        if (position < 0) return last_error();
+        offset = static_cast<std::uint64_t>(position);
+        return Status::Ok;
+    }
     const auto at = slot->buffer.pubseekoff(0, std::ios_base::cur, both);
     if (at == std::streampos(-1)) return last_error();
     offset = static_cast<std::uint64_t>(static_cast<std::streamoff>(at));
@@ -349,7 +401,7 @@ Status DirectoryVolume::truncate(mm::fs::Handle handle) {
     std::uint64_t at = 0;
     auto status = tell(handle, at);
     if (status != Status::Ok) return status;
-    if (slot->buffer.pubsync() != 0) return last_error();
+    if (!synced(*slot)) return last_error();
     std::error_code error;
     std::filesystem::resize_file(slot->path, at, error);
     if (error) return status_of(error);
@@ -359,20 +411,26 @@ Status DirectoryVolume::truncate(mm::fs::Handle handle) {
 Status DirectoryVolume::sync(mm::fs::Handle handle) {
     auto* slot = file(handle);
     if (slot == nullptr) return Status::BadArgument;
-    return slot->buffer.pubsync() == 0 ? Status::Ok : last_error();
+    return synced(*slot) ? Status::Ok : last_error();
 }
 
 Status DirectoryVolume::file_stat(mm::fs::Handle handle, mm::fs::Stat& stat) {
     auto* slot = file(handle);
     if (slot == nullptr) return Status::BadArgument;
-    if (slot->buffer.pubsync() != 0) return last_error();
+    if (!synced(*slot)) return last_error();
     return describe(slot->path, stat);
 }
 
 Status DirectoryVolume::close(mm::fs::Handle handle) {
     auto* slot = file(handle);
     if (slot == nullptr) return Status::BadArgument;
-    const bool closed = slot->buffer.close() != nullptr;
+    bool closed = false;
+    if (slot->stream != nullptr) {
+        closed = std::fclose(slot->stream) == 0;
+        slot->stream = nullptr;
+    } else {
+        closed = slot->buffer.close() != nullptr;
+    }
     slot->used = false;
     slot->path.clear();
     return closed ? Status::Ok : last_error();
@@ -508,7 +566,7 @@ Status DirectoryVolume::space(mm::fs::Space& space) {
 Status DirectoryVolume::flush() {
     Status result = Status::Ok;
     for (auto& slot : files_)
-        if (slot.used && slot.buffer.pubsync() != 0) result = last_error();
+        if (slot.used && !synced(slot)) result = last_error();
     return result;
 }
 

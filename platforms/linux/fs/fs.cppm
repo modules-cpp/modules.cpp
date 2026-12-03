@@ -5,6 +5,7 @@ module;
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <span>
@@ -70,6 +71,10 @@ private:
     struct FileSlot {
         bool used = false;
         std::filebuf buffer;
+        // A CreateNew handle keeps the std::FILE* of its exclusive open
+        // (fopen's "w+bx") instead of buffer, so the file it created is the
+        // file it refers to.  Null for every other handle.
+        std::FILE* stream = nullptr;
         std::filesystem::path path;
         mm::fs::Access access = mm::fs::Access::Read;
         bool writing = false;    // the last transfer was a write
@@ -87,6 +92,8 @@ private:
     [[nodiscard]] bool open_on(const std::filesystem::path& full, bool writers_only) const;
     [[nodiscard]] bool open_beneath(const std::filesystem::path& full) const;
     [[nodiscard]] FileSlot* file(mm::fs::Handle handle);
+    // Flushes a slot's buffered writes, whichever stream it holds.
+    [[nodiscard]] static bool synced(FileSlot& slot);
 
     std::filesystem::path root_;
     bool read_only_ = false;

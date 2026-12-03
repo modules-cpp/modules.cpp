@@ -2315,20 +2315,27 @@ checker diagnostic.
 The writable program directory means a program can remove or overwrite any
 file in it, including its own `.bcpp` source.
 
-A target configuration may list `basic.files` only for runs under a sandbox
-that provides at least the protections listed above. An implementation with no sandbox must omit
-`basic.files` from the module list.
+On a hosted target, one with an operating system, a target configuration may
+list `basic.files` only for runs under a sandbox that provides at least the
+protections listed above; a hosted implementation with no sandbox must omit
+`basic.files` from the module list. A bare-metal target, one with no operating
+system and no other process, has no sandbox and is not required to provide
+one; it may list `basic.files` when its file volume is owned by the program
+alone, as the exclusive-access rule below requires.
 
 **Exclusive access.** Some `basic.files` guarantees rest on the program being
 the only writer of its files volume during the run: that `remove` refuses a
 directory (section 22.3), and that a file `create` makes is the file its
 handle refers to. A portable implementation cannot make every such check
 atomic against another process. A target therefore supplies `basic.files`
-only where that exclusivity holds and is enforced: on a volume the program
-alone owns, such as a microcontroller flash file system, or under a sandbox
-whose writable program directory is private to the run, for example a fresh
-copy bound into the sandbox, so that no other process can change it while the
-program runs.
+only where that exclusivity holds and is enforced for every writable path
+`basic.files` can reach: on a bare-metal target, a volume the program alone
+owns, such as a microcontroller flash file system; on a hosted target, a
+sandbox in which every writable location reachable through `basic.files`,
+the program directory and the temporary directory alike, is private to the
+run (for example a fresh copy bound into the sandbox), so that no other
+process can change it while the program runs. A writable location that is not
+private must not be reachable through `basic.files`.
 
 `basic.files` depends on the sandbox for safe host execution. `basic.console`
 and `basic.list` do not need the sandbox. `basic.time` is not granted or
