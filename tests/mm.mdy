@@ -5,4 +5,5 @@ name: tests
 folder: mm
 folder: boards
 folder: target
+folder: basic
 ---

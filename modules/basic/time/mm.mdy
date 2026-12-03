@@ -1,0 +1,27 @@
+---
+mm: 1.2
+kind: module
+name: time
+module: basic.time
+use: basic
+file: basic.time.cppm basic.time
+file: src/time.cpp
+---
+
+# basic.time
+
+Millisecond timing over `std::chrono::steady_clock`, self-contained: the leaf
+module imports `basic` (for `Status`) and does not delegate to `mm.sketch` by
+default (an MCU target opts in per-target manifest entry, never the default).
+
+Pinned constants: `max_delay_ms` = 1000 and `max_wait_ms` = 1000.
+
+`now_ms()` reports milliseconds since the steady_clock epoch. `delay_ms(ms)`
+sleeps for exactly `ms`, refusing negative or over-limit requests with
+`invalid_argument` — never a silent clamp. `Timer` is filled only by
+`start(Timer&, int)` (`busy` when already running, `invalid_argument` for a
+negative or over-limit duration); `elapsed_ms()` saturates at the duration,
+`remaining_ms()` is 0 when not running, `is_running()` reports state, and
+`wait_ms(ms)` returns `timeout` when the wait ends first, `ok` when the timer
+completes, `busy` when the timer is not running, or `invalid_argument` for a
+bad limit.

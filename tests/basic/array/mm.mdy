@@ -1,0 +1,20 @@
+---
+mm: 1.1
+kind: test
+name: array
+use: mm.test
+use: basic
+use: basic.array
+unit: tests/basic/array/array.cpp
+unit: tests/main.cpp
+---
+
+# basic.array tests
+
+Exercises the bump-pool layer and the six array classes: the pinned constants,
+the exact 65536-int peak (the whole array share), two 32768-int arrays peaking
+the pool together, per-class round-trips (Int, Byte, Char, Bool, String,
+Float), and the RAII release (a block released at scope exit is reusable, and a
+leave_scope call is a harmless no-op). The success path only — the
+out-of-range and over-capacity paths terminate through
+`basic::runtime::fail` and are not testable in-process.

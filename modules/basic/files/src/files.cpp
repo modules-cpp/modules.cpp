@@ -1,0 +1,248 @@
+// Pawel Wodnicki (C) 2026
+// 32bitmicro LLC (C) 2026
+module;
+
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+
+module basic.files;
+
+// The bodies live here. The resource delegates to mm.fs; the line discipline
+// (\n boundary, max length) is basic.files' own layer.
+
+namespace basic {
+
+namespace {
+
+// Maps an mm.fs status onto the basic outcome vocabulary.
+basic::Status map_status(mm::fs::Status status) {
+    switch (status) {
+        case mm::fs::Status::Ok: return basic::success();
+        case mm::fs::Status::BadArgument: return basic::Status(basic::StatusCode::invalid_argument);
+        case mm::fs::Status::Unsupported: return basic::Status(basic::StatusCode::unsupported);
+        case mm::fs::Status::NotFound: return basic::Status(basic::StatusCode::not_found);
+        case mm::fs::Status::Exists: return basic::Status(basic::StatusCode::already_exists);
+        case mm::fs::Status::NotDirectory:
+            return basic::Status(basic::StatusCode::invalid_argument);
+        case mm::fs::Status::IsDirectory:
+            return basic::Status(basic::StatusCode::invalid_argument);
+        case mm::fs::Status::NotEmpty: return basic::Status(basic::StatusCode::busy);
+        case mm::fs::Status::NoSpace: return basic::Status(basic::StatusCode::capacity);
+        case mm::fs::Status::ReadOnly: return basic::Status(basic::StatusCode::permission);
+        case mm::fs::Status::NameTooLong:
+            return basic::Status(basic::StatusCode::range);
+        case mm::fs::Status::TooMany: return basic::Status(basic::StatusCode::busy);
+        case mm::fs::Status::Busy: return basic::Status(basic::StatusCode::busy);
+        case mm::fs::Status::CrossVolume: return basic::Status(basic::StatusCode::permission);
+        case mm::fs::Status::Corrupt:
+            return basic::Status(basic::StatusCode::io_error);
+        case mm::fs::Status::Timeout: return basic::Status(basic::StatusCode::timeout);
+        case mm::fs::Status::TransportError:
+            return basic::Status(basic::StatusCode::io_error);
+    }
+    return basic::Status(basic::StatusCode::io_error);
+}
+
+// A bounded path check: non-empty and no longer than max_path_length.
+// An empty path is an invalid argument; an over-long path is an io error.
+basic::Status validate_path(std::string_view path) {
+    if (path.empty()) {
+        return basic::Status(basic::StatusCode::invalid_argument);
+    }
+    if (static_cast<int>(path.size()) > basic::files::max_path_length) {
+        return basic::Status(basic::StatusCode::io_error);
+    }
+    return basic::success();
+}
+
+}  // namespace
+
+bool File::is_open() const {
+    return impl_.is_open();
+}
+
+basic::Status File::read_line(basic::String& out) {
+    if (!impl_.is_open()) {
+        return basic::Status(basic::StatusCode::invalid_argument);
+    }
+    out = "";
+    // Remember the position at the start of the line, so an overlong line can
+    // be put back (spec 25.4).  A volume that cannot report the position
+    // cannot honor that contract: it is recorded and the rollback reports the
+    // honest status on the overlong path, while a well-behaved line still
+    // reads.
+    std::uint64_t line_start = 0;
+    const auto tell_status = impl_.tell(line_start);
+    const bool have_start = map_status(tell_status).ok();
+    const auto tell_failure = map_status(tell_status);
+
+    while (true) {
+        std::byte buf[1];
+        std::size_t count = 0;
+        const auto status = impl_.read(buf, count);
+        if (!map_status(status).ok()) {
+            return map_status(status);
+        }
+        if (count == 0) {
+            // end of file: the line is complete (partial or not)
+            if (out.is_empty()) {
+                // end of file before any bytes (spec 25.3)
+                return basic::Status(basic::StatusCode::end_of_input);
+            }
+            return basic::success();
+        }
+        const char c = static_cast<char>(buf[0]);
+        if (c == '\n') {
+            return basic::success();
+        }
+        if (!out.append(c).ok()) {
+            // the line is too long: restore the file position so a later
+            // read can re-read it, then report capacity.  If the position
+            // itself could not be reported, the rollback cannot be honored:
+            // report the honest failure instead of a blanket unsupported.
+            if (have_start) {
+                const auto seek_status = impl_.seek(line_start);
+                if (!map_status(seek_status).ok()) {
+                    return map_status(seek_status);
+                }
+            } else {
+                return tell_failure;
+            }
+            return basic::Status(basic::StatusCode::capacity);
+        }
+        if (out.length() > basic::files::max_line_length) {
+            if (have_start) {
+                const auto seek_status = impl_.seek(line_start);
+                if (!map_status(seek_status).ok()) {
+                    return map_status(seek_status);
+                }
+            } else {
+                return tell_failure;
+            }
+            return basic::Status(basic::StatusCode::capacity);
+        }
+    }
+}
+
+basic::Status File::write_line(const basic::String& text) {
+    if (!impl_.is_open()) {
+        return basic::Status(basic::StatusCode::invalid_argument);
+    }
+    if (text.length() > basic::files::max_line_length) {
+        return basic::Status(basic::StatusCode::capacity);
+    }
+    // the whole line plus the \n boundary
+    std::byte buf[basic::files::max_line_length + 1];
+    for (int i = 0; i < text.length(); ++i) {
+        buf[i] = static_cast<std::byte>(text.data()[i]);
+    }
+    buf[text.length()] = static_cast<std::byte>('\n');
+    const auto text_span = std::span<const std::byte>(buf, static_cast<std::size_t>(text.length() + 1));
+    std::size_t written = 0;
+    const auto status = impl_.write(text_span, written);
+    if (!map_status(status).ok()) {
+        return map_status(status);
+    }
+    if (written != static_cast<std::size_t>(text.length() + 1)) {
+        return basic::Status(basic::StatusCode::capacity);
+    }
+    return basic::success();
+}
+
+basic::Status File::read_byte(basic::byte& c) {
+    if (!impl_.is_open()) {
+        return basic::Status(basic::StatusCode::invalid_argument);
+    }
+    std::byte buf[1];
+    std::size_t count = 0;
+    const auto status = impl_.read(buf, count);
+    if (!map_status(status).ok()) {
+        return map_status(status);
+    }
+    if (count != 1) {
+        return basic::Status(basic::StatusCode::end_of_input);
+    }
+    c = static_cast<basic::byte>(buf[0]);
+    return basic::success();
+}
+
+basic::Status File::write_byte(basic::byte c) {
+    if (!impl_.is_open()) {
+        return basic::Status(basic::StatusCode::invalid_argument);
+    }
+    const std::byte buf[1] = {static_cast<std::byte>(c)};
+    std::size_t written = 0;
+    const auto status = impl_.write(buf, written);
+    if (!map_status(status).ok()) {
+        return map_status(status);
+    }
+    if (written != 1) {
+        return basic::Status(basic::StatusCode::capacity);
+    }
+    return basic::success();
+}
+
+basic::Status File::close() {
+    if (!impl_.is_open()) {
+        return basic::success();
+    }
+    const auto status = impl_.close();
+    return map_status(status);
+}
+
+}  // namespace basic
+
+namespace basic::files {
+
+basic::Status open(const basic::String& path, basic::File& out) {
+    const auto path_view = std::string_view(path.data(), static_cast<std::size_t>(path.length()));
+    const auto path_status = basic::validate_path(path_view);
+    if (!path_status.ok()) {
+        return path_status;
+    }
+    const auto status = mm::fs::open(path_view, mm::fs::Access::ReadWrite,
+                                     mm::fs::Disposition::OpenExisting, out.impl_);
+    if (!map_status(status).ok()) {
+        return map_status(status);
+    }
+    return basic::success();
+}
+
+basic::Status create(const basic::String& path, basic::File& out) {
+    const auto path_view = std::string_view(path.data(), static_cast<std::size_t>(path.length()));
+    const auto path_status = basic::validate_path(path_view);
+    if (!path_status.ok()) {
+        return path_status;
+    }
+    const auto status = mm::fs::open(path_view, mm::fs::Access::ReadWrite,
+                                     mm::fs::Disposition::CreateNew, out.impl_);
+    if (!map_status(status).ok()) {
+        return map_status(status);
+    }
+    return basic::success();
+}
+
+basic::Status remove(const basic::String& path) {
+    const auto path_view = std::string_view(path.data(), static_cast<std::size_t>(path.length()));
+    const auto path_status = basic::validate_path(path_view);
+    if (!path_status.ok()) {
+        return path_status;
+    }
+    const auto status = mm::fs::remove(path_view);
+    return map_status(status);
+}
+
+bool exists(const basic::String& path) {
+    const auto path_view = std::string_view(path.data(), static_cast<std::size_t>(path.length()));
+    const auto path_status = basic::validate_path(path_view);
+    if (!path_status.ok()) {
+        return false;
+    }
+    mm::fs::Stat stat{};
+    const auto status = mm::fs::stat(path_view, stat);
+    return map_status(status).ok();
+}
+
+}  // namespace basic::files

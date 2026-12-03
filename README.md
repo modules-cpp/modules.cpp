@@ -136,9 +136,16 @@ also accepted by `build`, `configure`, `test`, `run`, `check`, `model`, `json`, 
 - `models/` — the abstract data model the tools report through.
 - `modules/mm/` — the reusable core modules (parsing, build graph, test
   framework, application base class, the portable MCU and display interfaces).
+- `modules/basic/` — the nine-module `basic.cpp` port (`basic.runtime`, `basic`,
+  `basic.time`, `basic.stdio`, `basic.files`, `basic.array`, `basic.list`,
+  `basic.math`, `basic.console`), delegating to the matching `mm.*` modules
+  where one exists. `basic.runtime`, `basic`, `basic.time`, `basic.stdio`,
+  `basic.files`, `basic.console`, `basic.array`, and `basic.list` are
+  implemented and tested; the rest are pending. See [docs/modules-basic.mdy](docs/modules-basic.mdy).
 - `tools/` — command-line front ends (`build`, `configure`, `test`, `run`,
   `check`, `model`, `json`, `debug`, `flash`, `shell`) that use those modules.
 - `tests/mm/` — public integration and regression tests.
+- `tests/basic/` — the basic port's per-module test suites.
 - `platforms/` — SDK and board manifests, board sources, linker scripts, and
   the vendored platform SDKs with their external build bridges.
 - `docs/` — the project's own documentation, written in MDY and rendered by

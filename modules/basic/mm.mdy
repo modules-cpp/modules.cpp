@@ -1,0 +1,22 @@
+---
+mm: 1.2
+kind: dir
+name: basic
+folder: runtime
+folder: basic
+folder: time
+folder: stdio
+folder: files
+folder: console
+folder: array
+folder: list
+---
+
+# basic
+
+The basic.cpp nine-module library, ported to delegate to the mm modules in
+this repository wherever one matches. mm modules stay the single
+implementation; the basic modules are thin, bounded, spec-shaped layers over
+them.
+
+---

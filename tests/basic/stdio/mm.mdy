@@ -1,0 +1,21 @@
+---
+mm: 1.1
+kind: test
+name: stdio
+use: mm.test
+use: mm.stdio
+use: basic.stdio
+unit: tests/basic/stdio/stdio.cpp
+unit: tests/main.cpp
+---
+
+# basic.stdio tests
+
+Exercises the three streams over a bounded stand-in console: `out` buffers
+until flush (and flushes when full), `err` writes unbuffered, `Endl` emits a
+newline and flushes, the insertion set formats (int/char/bool/byte/string/
+status/the four result classes), the five read functions (read_line/read_word/
+read_int/read_byte/read_char), extraction leaving the stream in a failed state
+until clear_input, status() reporting sticky failures, and the sticky-vs-
+recoverable fail-state machine (format recoverable via clear_input, transport
+sticky; end-of-input sticky and never cleared).

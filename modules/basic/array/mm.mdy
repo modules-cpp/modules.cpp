@@ -1,0 +1,27 @@
+---
+mm: 1.2
+kind: module
+name: array
+module: basic.array
+use: basic
+use: basic.runtime
+file: basic.array.cppm basic.array
+file: src/array_pool.cpp
+file: src/basic.array.cpp
+---
+
+# basic.array
+
+A fixed-capacity array layer over a single bump-pool: six classes (`Int`,
+`Byte`, `Char`, `Bool`, `String`, `Float`), each allocated from the array
+share of the shared pool at construction and released in the destructor
+(RAII). The pool is one pool with two shares (array share and list share) over
+one bump allocator and per-share low/high bump frontiers, so `basic.list`
+names its share through `pool_list_region` without forking an allocator.
+`detail::leave_scope` is a deliberate no-op the driver's scope-exit splices
+call — it never double-releases.
+
+Pinned constants: `max_length` = 65536, `storage_bytes` = 262144 (exactly 65536
+ints), `list_storage_bytes` = 262144 (the list share), `element_int` = 4,
+`element_byte` = 1, `element_char` = 1, `element_bool` = 1, `element_float` = 4,
+`element_string` = 1028.

@@ -1,0 +1,20 @@
+---
+mm: 1.1
+kind: dir
+name: basic
+folder: runtime
+folder: basic
+folder: time
+folder: stdio
+folder: files
+folder: console
+folder: array
+folder: list
+---
+
+# basic tests
+
+Tests for the basic.cpp nine-module library, built on the mm.test harness.
+Each suite exercises the module it belongs to; the delegating suites (stdio,
+files, console) substitute a stand-in console or volume through the modules'
+own selection mechanisms.

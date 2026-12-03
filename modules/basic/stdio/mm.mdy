@@ -1,0 +1,29 @@
+---
+mm: 1.2
+kind: module
+name: stdio
+module: basic.stdio
+use: basic
+use: basic.runtime
+use: mm.stdio
+file: basic.stdio.cppm basic.stdio
+file: src/stdio.cpp
+---
+
+# basic.stdio
+
+Three streams (`out` buffered, `err` unbuffered, `in` input-buffered) over
+`mm.stdio`'s `Console` transport. Formatting stays in this module — it is the
+only place the streams format — while write/read/flush go through `mm.stdio`.
+`in`'s sticky-vs-recoverable discipline is a basic.stdio rule layered on top of
+mm.stdio's `Status`: a format failure is recoverable via `clear_input()`, any
+other failure is sticky.
+
+Pinned bounds: `output_buffer_capacity` = 1024, `input_capacity` = 1024.
+
+The insertion set (bool, char, int, byte, string literal, `String`, `Status`,
+all four core result classes, `Endl`), extraction (`>>` for int/byte/char/
+`String`), the five read functions (`read_int`, `read_byte`, `read_char`,
+`read_word`, `read_line`), `clear_input(in)`, `status(stream)`, and `Endl`.
+The translation unit registers the §16.1 flush with `basic::runtime::register_flush`
+at static-init time and the §18.5 normal-exit check via `std::atexit`.
