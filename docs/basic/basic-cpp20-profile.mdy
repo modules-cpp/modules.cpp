@@ -590,7 +590,7 @@ operations that write through the resource act on the argument.
 `const` locals are constants. A `const` local must not be modified by any of
 the operations listed above (`BCPP-07-3-CONST-REASSIGN`). A resource local is
 never `const`: `const basic::File f{};` is rejected with
-`BCPP-07-3-CONST-REASSIGN`, because every use of a resource goes through its
+`BCPP-07-3-CONST-RESOURCE`, because every use of a resource goes through its
 modifying operations.
 
 ## 8. Conversions
@@ -845,7 +845,7 @@ operands produce a non-fatal note.
 `<<` and `>>` are library operations for streams and documented value types.
 They are not overloads that application code may define. An insertion chain
 `out << a << b` is a whole expression statement; `<<` on a stream inside a
-larger expression, such as `status(out << x)`, is rejected (`BCPP-18-2-INSERT`),
+larger expression, such as `status(out << x)`, is rejected (`BCPP-18-1-STREAM-EXPR`),
 as `>>` is (section 18.6). The subscript
 operator, application operator overloading, increment, decrement, compound
 assignment, comma, conditional operator, bitwise operators, `&&`/`||` on
@@ -1029,8 +1029,9 @@ outer `else` leaves `r` unknown, and the inner check makes it known ok.
 These rules give the early-exit pattern: after `if (!V.ok()) S` with no
 `else`, `V` is known ok when `S` cannot complete normally, because only the
 false edge reaches the following statement. `S` cannot complete normally when
-every path through it ends in a `return`, or in a `break` or `continue` that
-targets a loop enclosing the `if` statement. A `break` or `continue` that
+every path through it ends in a `return`, in a `break` or `continue` that
+targets a loop enclosing the `if` statement, or in a `while (true)` loop that
+no `break` leaves (section 9.2). A `break` or `continue` that
 targets a loop inside `S` does not end the path.
 
 Assignment makes `V` unknown, so a later check can make it known ok again. This
@@ -1371,7 +1372,7 @@ An **extraction event** is one statement `in >> t1 >> ... >> tn;`, where each
 `basic::byte` extraction as `read_int` and `read_byte`. Extraction from `in`
 appears only as the whole expression of an extraction event: `>>` on `in`
 inside a larger expression, such as `status(in >> x)`, is rejected with
-`BCPP-18-6-EXTRACT`. The first failure sets
+`BCPP-18-1-STREAM-EXPR`. The first failure sets
 the stream status, and every later extraction in the chain is not performed. A
 target whose extraction failed or was not performed keeps its previous value,
 so every local always holds an initialized value (G2).
@@ -2287,6 +2288,7 @@ by the constructs, names, or quantities involved.
 | `BCPP-07-2-UNINIT` | 7.1 | error | {0} is not initialized |
 | `BCPP-07-3-CONST-REASSIGN` | 7.3 | error | {0} is const and cannot be modified |
 | `BCPP-07-3-PARAM-MODIFY` | 7.3 | error | {0} is a parameter and cannot be modified; copy it into a local |
+| `BCPP-07-3-CONST-RESOURCE` | 7.3 | error | resource {0} cannot be declared const |
 | `BCPP-07-4-STRUCT-NAME` | 5.2 | error | {0} is a struct name and cannot be used as a value |
 | `BCPP-07-5-POSITIONAL-INIT` | 5.3 | error | positional struct initialization is not available; name the fields |
 | `BCPP-07-5-DESIGNATOR-ORDER` | 5.3 | error | designated initializers must name the fields in declaration order |
@@ -2339,6 +2341,7 @@ by the constructs, names, or quantities involved.
 | `BCPP-14-2-DEAD-GUARD` | 14.2 | error | {0} is used after a guard that rules this path out |
 | `BCPP-14-2-UNGUARDED-VALUE` | 14.2 | error | {0} is read from a temporary result, which is never guarded |
 | `BCPP-18-1-STREAM-VALUE` | 18.1 | error | a stream cannot be assigned, copied, compared, or stored |
+| `BCPP-18-1-STREAM-EXPR` | 11.6, 18.6 | error | stream insertion and extraction must be standalone statements |
 | `BCPP-18-2-INSERT` | 18.2 | error | type {0} cannot be inserted into a stream |
 | `BCPP-18-5-READ-ARG` | 18.4 | error | a read function takes exactly basic::stdio::in |
 | `BCPP-18-6-EXTRACT` | 18.6 | error | the extraction operator is not available for {0}; use a read function |
