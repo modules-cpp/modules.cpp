@@ -7,6 +7,7 @@ module;
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -203,8 +204,10 @@ DirectoryVolume::FileSlot* DirectoryVolume::file(mm::fs::Handle handle) {
 
 // std::filebuf has no open mode that creates without truncating and no
 // no-replace mode before C++23, so the decision is made from status() first
-// and the mode chosen to match. Another process could create the file in
-// between; mm.fs's one-caller promise is about this program.
+// and the mode chosen to match. CreateNew is the exception: it is made with
+// std::fopen's exclusive "x" mode, so a file another process creates in
+// between is never truncated. For the other dispositions mm.fs's one-caller
+// promise is about this program.
 Status DirectoryVolume::open(std::string_view path, Access access, Disposition disposition,
                              mm::fs::Handle& handle) {
     if (path.empty()) return Status::IsDirectory;
@@ -237,9 +240,17 @@ Status DirectoryVolume::open(std::string_view path, Access access, Disposition d
     if (free_slot == files_.end()) return Status::TooMany;
     auto& slot = *free_slot;
 
+    // CreateNew makes the file exclusively: std::fopen's "x" mode (C11, which
+    // C++17 and later include) fails if the file exists, atomically, so a file
+    // another process created after the status() check is never truncated.
+    if (!present && disposition == Disposition::CreateNew) {
+        std::FILE* made = std::fopen(full.c_str(), "wbx");
+        if (made == nullptr) return last_error();  // an existing file maps to Exists
+        std::fclose(made);
+    }
     // Making or emptying the file is a separate step whenever the mode the
     // file is then opened in would not do it.
-    if (!present || truncating) {
+    else if (!present || truncating) {
         std::filebuf maker;
         if (maker.open(full, std::ios_base::out | std::ios_base::trunc | std::ios_base::binary) ==
             nullptr)

@@ -42,10 +42,12 @@ public:
         slots_.clear();
         read_only = false;
         fail_tell = false;
+        fail_stat = false;
     }
 
     bool read_only = false;
     bool fail_tell = false;
+    bool fail_stat = false;
 
     Status open(std::string_view path, Access access, Disposition disposition,
                 Handle& handle) override {
@@ -100,6 +102,7 @@ public:
     }
 
     Status stat(std::string_view path, Stat& stat) override {
+        if (fail_stat) return Status::TransportError;
         const auto found = files_.find(std::string{path});
         if (found == files_.end()) return Status::NotFound;
         stat = {Kind::File, static_cast<std::uint64_t>(found->second.size()), 0, false};
@@ -406,6 +409,38 @@ void read_only_volume_refuses_write() {
     volume.read_only = false;
 }
 
+void read_only_volume_reports_the_ordered_codes() {
+    // Spec 22.3: existence and absence are decided before the read-only
+    // refusal (steps 6 and 7).
+    reset();
+    basic::File file;
+    expect(ok(basic::files::create("/seen.txt", file)), "a create succeeds");
+    static_cast<void>(file.close());
+    volume.read_only = true;
+    basic::File probe;
+    expect(basic::files::create("/seen.txt", probe).code() == basic::StatusCode::already_exists,
+           "create on a visible existing file is already_exists");
+    expect(basic::files::open("/absent.txt", probe).code() == basic::StatusCode::not_found,
+           "open on a missing file is not_found");
+    expect(basic::files::open("/seen.txt", probe).code() == basic::StatusCode::permission,
+           "open for writing on a read-only volume is permission");
+    expect(basic::files::create("/new.txt", probe).code() == basic::StatusCode::permission,
+           "create of a new file on a read-only volume is permission");
+    volume.read_only = false;
+}
+
+void remove_stops_on_a_failed_lookup() {
+    reset();
+    basic::File file;
+    expect(ok(basic::files::create("/keep.txt", file)), "a create succeeds");
+    static_cast<void>(file.close());
+    volume.fail_stat = true;
+    expect(basic::files::remove("/keep.txt").code() == basic::StatusCode::io_error,
+           "a failed lookup is reported");
+    volume.fail_stat = false;
+    expect(basic::files::exists("/keep.txt"), "the file was not removed");
+}
+
 void double_open_of_an_open_file_is_refused() {
     reset();
     basic::File first;
@@ -526,6 +561,8 @@ void a_full_length_crlf_line_reads() {
 
 const mm::test::case_ cases[] = {
     {"the constants are pinned", &constants_are_pinned},
+    {"a read-only volume reports the ordered codes", &read_only_volume_reports_the_ordered_codes},
+    {"remove stops on a failed lookup", &remove_stops_on_a_failed_lookup},
     {"a full-length CRLF line reads", &a_full_length_crlf_line_reads},
     {"open and exists", &open_and_exists},
     {"open existing is not recreated", &open_existing_is_not_created},

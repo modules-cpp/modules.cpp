@@ -252,6 +252,17 @@ basic::Status open(const basic::String& path, basic::File& out) {
     if (basic::open_handles >= max_open) {
         return basic::Status(basic::StatusCode::busy);
     }
+    // Spec 22.3 steps 5 and 6, decided from a lookup before the volume's own
+    // read-only check: a directory is invalid_argument, and a missing path is
+    // not_found even on a read-only volume.
+    mm::fs::Stat stat{};
+    const auto looked_up = mm::fs::stat(path_view, stat);
+    if (looked_up != mm::fs::Status::Ok) {
+        return map_status(looked_up);
+    }
+    if (stat.kind == mm::fs::Kind::Directory) {
+        return basic::Status(basic::StatusCode::invalid_argument);
+    }
     const auto status = mm::fs::open(path_view, mm::fs::Access::ReadWrite,
                                      mm::fs::Disposition::OpenExisting, out.impl_);
     if (!map_status(status).ok()) {
@@ -274,6 +285,20 @@ basic::Status create(const basic::String& path, basic::File& out) {
     if (basic::open_handles >= max_open) {
         return basic::Status(basic::StatusCode::busy);
     }
+    // Spec 22.3 steps 5 and 6, decided from a lookup before the volume's own
+    // read-only check: a directory is invalid_argument, and an existing path
+    // is already_exists even on a read-only volume.
+    mm::fs::Stat stat{};
+    const auto looked_up = mm::fs::stat(path_view, stat);
+    if (looked_up == mm::fs::Status::Ok) {
+        if (stat.kind == mm::fs::Kind::Directory) {
+            return basic::Status(basic::StatusCode::invalid_argument);
+        }
+        return basic::Status(basic::StatusCode::already_exists);
+    }
+    if (looked_up != mm::fs::Status::NotFound) {
+        return map_status(looked_up);
+    }
     const auto status = mm::fs::open(path_view, mm::fs::Access::ReadWrite,
                                      mm::fs::Disposition::CreateNew, out.impl_);
     if (!map_status(status).ok()) {
@@ -290,10 +315,17 @@ basic::Status remove(const basic::String& path) {
         return path_status;
     }
     // Spec 22.3: remove removes only a regular file; a directory is
-    // invalid_argument, whatever the volume would allow.
+    // invalid_argument, whatever the volume would allow.  A lookup that
+    // fails is reported, never followed by a removal.  mm.fs's remove also
+    // takes an empty directory, so a path replaced by one between this
+    // lookup and the removal is outside what this check can stop; mm.fs
+    // promises one caller per volume, and this program is that caller.
     mm::fs::Stat stat{};
-    if (map_status(mm::fs::stat(path_view, stat)).ok() &&
-        stat.kind == mm::fs::Kind::Directory) {
+    const auto looked_up = map_status(mm::fs::stat(path_view, stat));
+    if (!looked_up.ok()) {
+        return looked_up;
+    }
+    if (stat.kind == mm::fs::Kind::Directory) {
         return basic::Status(basic::StatusCode::invalid_argument);
     }
     const auto status = mm::fs::remove(path_view);
