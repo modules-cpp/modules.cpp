@@ -82,7 +82,7 @@ deliver the guarantee. A conforming profile program has all of:
 | G4. Checked arithmetic: no silent signed overflow, no division by zero; at Level 2 also no silent `float` divide by zero, including through `pow` | 11.1, 15, 25.8 |
 | G5. No free store: no `new`, `delete`, or allocation; pool and stack use proven to fit the target, with a fatal diagnostic when the proof fails | 12, 19.4, 19.5, 20.6, 24.3 |
 | G6. Resource safety: no resource is leaked (section 1.6); file handles, timers, and pool storage are released at scope end, and no handle or pool leak is observable past scope exit | 13.2, 19.4, 20.6, 22.1, 23.3 |
-| G7. No dangling: the program language has no pointers and no storable reference; a borrowed resource reference cannot escape its scope | 5.1, 9.4, 13.2 |
+| G7. No dangling: a name or reference is used only while its object exists, no reference escapes beyond the lifetime of its object, and every resource is released exactly once (section 1.8); the program language has no pointers and no storable reference | 5.1, 9.4, 13.2 |
 | G8. Fallible operations cannot be ignored: every stored status or result is consumed on every path before it is overwritten or goes out of scope; the result must be known ok at every reachable `value()` call; input-extracted locals require a validating input guard | 14, 18.6, 18.7 |
 | G9. Bounded blocking: every delay and wait has a target cap; an over-long wait never blocks | 23.2 |
 | G10. Level 2 only. One floating semantics: IEEE 754 binary32 with round-to-nearest-even on every target; the FPU configuration is fixed by the build | 25.4, 25.9 |
@@ -212,7 +212,7 @@ requirement the paper derives from them is met as follows.
 | No range errors | Arrays, lists, and strings are accessed only through checked operations (sections 17.2, 19.3, 20.3, and 20.5); a provably out-of-range literal index is rejected. |
 | No access through `nullptr` | There are no pointers and no `nullptr` (sections 5.1 and 12). |
 | No pointer arithmetic, no subscripting of raw pointers | There are no pointers, and the subscript operator is rejected (section 11.6). |
-| No access through an invalidated pointer | No reference or iterator into an array, list, or string can be formed: elements are read and written by value through `at`, `set`, and `char_at`. A growth operation on a list therefore invalidates nothing. Resource references cannot be stored, returned, or passed twice to one call (sections 9.4 and 13.2). |
+| No access through an invalidated pointer | No reference or iterator into an array, list, or string can be formed: elements are read and written by value through `at`, `set`, and `char_at`. A growth operation on a list therefore invalidates nothing. Resource references cannot be stored, returned, or passed twice to one call (sections 9.4 and 13.2). See also section 1.8. |
 | A resource is an entity with a constructor/destructor pair that manages it | Every resource is a library class whose destructor releases it (section 13.2); application source cannot define classes, constructors, or destructors (section 5.2). Arrays and lists acquire their storage in their constructors. Because there are no exceptions, `basic::File` and `basic::time::Timer` are constructed empty and acquire through the fallible functions `open`, `create`, and `start`; their destructors still release at scope end. |
 | Constructors and destructors are correct | No application-defined constructors, destructors, copy operations, or move operations exist. Library ones are part of the trusted module implementation. |
 | Copies and moves are handled like construction and destruction | Resources cannot be copied, moved, assigned, or returned (section 13.2). Value types copy through built-in operations, compiler-generated memberwise copies of program structs (section 5.2), or trusted library operations. |
@@ -279,6 +279,37 @@ is sound here because the program is one closed unit (section 1.5).
 Input extraction is related but distinct. A target of a failed extraction
 keeps its previous, initialized value; its *validation* (section 18.6) tracks
 whether the value came from successful input, not whether it is initialized.
+
+### 1.8 Invalidation profile
+
+P4418R0 defines an invalidation profile with three guarantees: "a pointer can
+be dereferenced only if it points to an existing object", "no pointer can
+escape beyond the lifetime of what it points to", and an owner "will be
+deleted exactly once". For that paper, a *pointer* is anything that refers
+directly to an object: pointers, references (including names of objects),
+iterators, lambdas that capture by reference, and classes that contain
+pointers. This profile provides the three guarantees as G7 and G6. It does so
+by excluding nearly every kind of pointer the paper analyzes, so the paper's
+analysis, attributes, and suppression function are not needed.
+
+| P4418R0 requirement | How this profile meets it |
+|---|---|
+| A pointer is dereferenced only if it points to an existing object | The only things that refer to objects are names and documented resource parameters. A name is usable only inside the scope of its object (section 7.2). A resource parameter binds a named local whose scope strictly contains the call (section 9.4). |
+| No pointer escapes beyond the lifetime of what it points to | No reference can be returned, stored, or copied (sections 9.4 and 13.2). There are no pointers, iterators, or lambdas (sections 5.1 and 12). A struct cannot hold a reference, a pointer, or a resource (section 5.2), and arrays and lists hold only values (sections 19.1 and 20.1), so no "container of pointers" exists to carry one out. |
+| A pointer may leave a scope only if it was passed in, points to something static, or owns a free-store object | Stricter: no reference leaves any scope, by return or by storage. |
+| An invalidating function is not called while a pointer to an element of the container exists | No pointer, reference, or iterator to an element can be formed: elements are read and written by value through `at`, `set`, and `char_at` (sections 17.2, 19.3, and 20.3). A list growth operation can relocate the elements, but nothing refers to them. A list passed to a function by resource parameter is referred to only by name, and the same resource cannot be passed twice to one call (section 13.2). |
+| An owner is deleted exactly once; a non-owner is never deleted | There is no `new` or `delete` (section 12). Every resource is owned by the named local that holds it and released exactly once, at the end of its scope (section 13.2). `File::close()` before scope end is allowed: closing a closed handle returns `ok`, and the destructor closes only an open handle (sections 22.1 and 22.4), so the handle is still released once. |
+| `[[not_invalidating]]` and `[[owner]]` annotations | Not available and not needed: attributes are rejected (section 12), and library functions are fixed by this specification. |
+| `no_dangling()` and profile suppression | Not available: there is no suppression (section 1.5). |
+| Run-time checks for `nullptr`, pointer arithmetic, and out-of-range access belong to a separate profile | There is no `nullptr` and no pointer arithmetic. Out-of-range access is checked (G3, section 1.6). |
+| Zero run-time overhead and no change of semantics | No invalidation check runs at run time, and section 1.3 states meaning preservation for the whole profile. |
+
+P4418R0 limits its analysis to a simple linear flow analysis in which every
+deletion, access, and invalidation is treated as unconditional, and loops run
+zero or more times, so that every compiler gives the same result. This profile
+needs no invalidation analysis at all. Its only related check, that one call
+does not receive the same resource twice (section 13.2), looks at a single
+call expression.
 
 ## 2. Terms
 
@@ -2554,6 +2585,6 @@ by the constructs, names, or quantities involved.
   section 1.6.
 - P4222R3, B. Stroustrup: An initialization profile. 2026-10-22. Its guarantee
   and requirements are adopted in section 1.7.
-- P4418R0, B. Stroustrup: An invalidation profile. 2026-10-22. This profile
-  excludes the invalidation problem instead of analyzing it: references bind
-  only local resources and cannot be stored or returned (sections 9.4, 13.2).
+- P4418R0, B. Stroustrup: An invalidation profile. 2026-10-22. Its guarantees
+  and rules are adopted in section 1.8; this profile excludes the invalidation
+  problem instead of analyzing it.
