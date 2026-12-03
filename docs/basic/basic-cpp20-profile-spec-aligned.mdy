@@ -2,7 +2,7 @@
 mm: 1.3
 kind: doc
 name: basic.cpp C++20 profile specification, P3704-aligned revision
-file: basic-cpp20-profile-spec-aligned.md
+file: basic-cpp20-profile-spec-aligned.mdy
 status: draft
 ---
 
@@ -49,7 +49,7 @@ This is a profile in the sense of P3704R1, "What are profiles?": "a set of
 guarantees enforced at compile time and/or run time", implemented "by banning
 language features and libraries that could compromise its guarantees plus a
 set of libraries". The framework that would request and suppress such profiles
-is specified in P3589R3; this profile does not yet participate in it (section
+is specified in P3589R3; this profile does not participate in it (section
 1.4).
 
 The profile serves the two overlapping aims the paper names: the teaching
@@ -589,8 +589,9 @@ Each function has exactly one definition and no separate prototype. A
 function must be defined before it is called. Application function
 overloading is not available.
 
-Recursion and mutual recursion cycles are rejected. The checker names call
-cycles.
+A function must be defined before it is called, so the only possible call
+cycle is a function that calls itself. The checker rejects it
+(`BCPP-09-2-CALL-CYCLE`) and names the function.
 
 Every path that can reach the end of a non-`void` function must end in an
 explicit `return`. Falling off the end of a non-`void` function is rejected. A
@@ -799,13 +800,12 @@ are rejected. In particular:
   `thread_local`, `asm`, coroutines, and `requires`;
 - namespaces and namespace aliases;
 - attributes;
-- function pointers, callbacks, and callable objects;
+- function pointers, callbacks, lambda expressions, and callable objects;
 - `switch`;
 - `goto`;
 - `std::` names;
 - structured bindings;
 - range-based `for`;
-- attributes in application code;
 - user-defined literals.
 
 ## 13. Library objects and resources
@@ -1823,7 +1823,7 @@ functions only as a documented resource parameter (`basic::list::T&`, section
 
 ### 24.5 Growth
 
-| Method | Result | Mean failure codes |
+| Method | Result | Failure codes |
 |---|---|---|
 | `append(value)` | `basic::Status` | `capacity` when full |
 | `insert(int index, value)` | `basic::Status` | `range` when the index is not 0 to `size()`; `capacity` when full |
@@ -1988,27 +1988,31 @@ implementation. The Tier-1 revision also awaits implementation: it adds
 `BCPP-14-1-UNCONSUMED`, promotes `BCPP-20-5-STACK` from note to error, and
 changes the rules behind `BCPP-14-2-*` and `BCPP-18-6-INPUT-GUARD`. The
 Tier-2 revision also awaits implementation: it adds `BCPP-06-3-STRING-LENGTH`
-and removes `BCPP-10-2-CONST`.
+and removes `BCPP-10-2-CONST`. The Tier-3 revision corrects the area column
+row by row, marks every id whose number differs from its area (d), and
+replaces the stale messages of `BCPP-03-2-MODULE-SECTION`,
+`BCPP-03-2-EXPORT-DECL`, `BCPP-07-1-DECL-SYNTAX`, and `BCPP-11-SUBSCRIPT`;
+the message changes await implementation.
 
 | Id | Spec area | Severity | Message |
 |---|---|---|---|
 | `BCPP-00-PARSE` | 22 | error | parse error: {0} |
-| `BCPP-03-1-HEADER-IMPORT` | 3.1 | error | import declarations must import a module name; #include is not available |
-| `BCPP-03-1-IMPORT-STD` | 3.1 | error | import std; is not available; use the basic.* modules |
-| `BCPP-03-1-NO-MODULE` | 3.1 | error | module {0} is not supplied by target {1} |
-| `BCPP-03-1-NO-WILDCARD` | 3.1 | error | import * is not available |
-| `BCPP-03-2-DIRECTIVE` | 3.2 | error | preprocessing directives are not available |
+| `BCPP-03-1-HEADER-IMPORT` (d) | 3.2 | error | import declarations must import a module name; #include is not available |
+| `BCPP-03-1-IMPORT-STD` (d) | 3.2 | error | import std; is not available; use the basic.* modules |
+| `BCPP-03-1-NO-MODULE` (d) | 3.2 | error | module {0} is not supplied by target {1} |
+| `BCPP-03-1-NO-WILDCARD` (d) | 3.2 | error | import * is not available |
+| `BCPP-03-2-DIRECTIVE` (d) | 3.3 | error | preprocessing directives are not available |
 | `BCPP-03-2-HEADER-NAME` | 3.2 | error | header names are not available |
 | `BCPP-03-2-HEADER-UNIT` | 3.2 | error | header units are not available |
-| `BCPP-03-2-MODULE-SECTION` | 3.2 | error | module sections are not available; one named module per file |
-| `BCPP-03-2-EXPORT-ALL` | 3.2 | error | export * is not available |
-| `BCPP-03-2-EXPORT-DECL` | 3.2 | error | export declarations are not available; export a module interface unit |
-| `BCPP-03-2-INLINE-NAMESPACE` | 3.2 | error | inline namespaces are not available |
-| `BCPP-03-2-NESTED-NS` | 3.2 | error | nested namespace definitions are not available |
-| `BCPP-03-2-NS-ALIAS` | 3.2 | error | namespace aliases are not available |
-| `BCPP-03-2-USING-DECL` | 3.2 | error | using declarations are not available |
-| `BCPP-03-2-USING-DIRECTIVE` | 3.2 | error | using directives are not available |
-| `BCPP-04-2-FLOAT-GATE` | 4.2 | error | float is not available on this target; import basic.math |
+| `BCPP-03-2-MODULE-SECTION` (d) | 3.1 | error | module declarations and sections are not available; the program is one application unit |
+| `BCPP-03-2-EXPORT-ALL` (d) | 3.1 | error | export * is not available |
+| `BCPP-03-2-EXPORT-DECL` (d) | 3.1 | error | export declarations are not available |
+| `BCPP-03-2-INLINE-NAMESPACE` (d) | 3.3 | error | inline namespaces are not available |
+| `BCPP-03-2-NESTED-NS` (d) | 3.3 | error | nested namespace definitions are not available |
+| `BCPP-03-2-NS-ALIAS` (d) | 3.3 | error | namespace aliases are not available |
+| `BCPP-03-2-USING-DECL` (d) | 3.3 | error | using declarations are not available |
+| `BCPP-03-2-USING-DIRECTIVE` (d) | 3.3 | error | using directives are not available |
+| `BCPP-04-2-FLOAT-GATE` (d) | 4.4 | error | float is not available on this target; import basic.math |
 | `BCPP-05-1-KEYWORD` | 5.1 | error | {0} is not available in this language |
 | `BCPP-05-2-UNNAMED-STRUCT` | 5.2 | error | unnamed structs are not available |
 | `BCPP-05-2-EMPTY-STRUCT` | 5.2 | error | struct {0} must declare at least one field |
@@ -2016,34 +2020,34 @@ and removes `BCPP-10-2-CONST`.
 | `BCPP-05-2-FWD-STRUCT` | 5.2 | error | forward declaration of struct {0} is not available |
 | `BCPP-05-3-STRUCT-ASSIGN` | 5.3 | error | struct assignment is not available; assign the fields |
 | `BCPP-05-3-STRUCT-COMPARE` | 5.3 | error | struct comparison is not available; compare the fields |
-| `BCPP-05-4-STRUCT-VALUE` | 5.4 | error | struct {0} is not declared before this point |
-| `BCPP-05-5-STRUCT-SELF` | 5.5 | error | struct {0} cannot contain a value of its own type |
-| `BCPP-05-6-STRUCT-FWD` | 5.6 | error | struct {0} is not declared before struct {1} uses it |
+| `BCPP-05-4-STRUCT-VALUE` (d) | 5.2 | error | struct {0} is not declared before this point |
+| `BCPP-05-5-STRUCT-SELF` (d) | 5.2 | error | struct {0} cannot contain a value of its own type |
+| `BCPP-05-6-STRUCT-FWD` (d) | 5.2 | error | struct {0} is not declared before struct {1} uses it |
 | `BCPP-06-1-SUFFIX` | 6.1 | error | integer literals must not carry a suffix |
 | `BCPP-06-1-DECIMAL-ONLY` | 6.1 | error | decimal literals must not carry a leading zero |
 | `BCPP-06-1-RADIX` | 6.1 | error | radix prefixes are 0b and 0x only; octal literals are not available |
 | `BCPP-06-1-SEPARATOR` | 6.1 | error | a digit separator must be between two digits of the literal |
 | `BCPP-06-1-RANGE` | 6.1 | error | integer literal {0} is outside the range of int |
 | `BCPP-06-2-CHAR-FORM` | 6.2 | error | a character literal must be one ASCII character |
-| `BCPP-06-2-STRING-FORM` | 6.2 | error | string literals must be narrow, single-line, unprefixed |
-| `BCPP-06-2-UDL` | 6.2 | error | user-defined literals are not available |
+| `BCPP-06-2-STRING-FORM` (d) | 6.3 | error | string literals must be narrow, single-line, unprefixed |
+| `BCPP-06-2-UDL` (d) | 6.3 | error | user-defined literals are not available |
 | `BCPP-06-3-STRING-LENGTH` | 6.3 | error | string literal of {0} code units exceeds the target string capacity {1} |
 | `BCPP-07-1-AUTO` | 7.1 | error | auto is not available for variables |
-| `BCPP-07-1-DECL-SYNTAX` | 7.1 | error | declaration syntax is type name { value }; |
+| `BCPP-07-1-DECL-SYNTAX` | 7.1 | error | declaration syntax is type name { value }; or type name = value; |
 | `BCPP-07-1-EMPTY-BRACES` | 7.1 | error | empty braces give a value type no value |
 | `BCPP-07-2-GLOBAL` | 7.2 | error | variables at file scope are not available |
 | `BCPP-07-2-SHADOW` | 7.2 | error | {0} shadows an outer declaration |
-| `BCPP-07-2-UNINIT` | 7.2 | error | {0} is not initialised |
+| `BCPP-07-2-UNINIT` (d) | 7.1 | error | {0} is not initialised |
 | `BCPP-07-3-CONST-REASSIGN` | 7.3 | error | {0} is const and cannot be assigned |
-| `BCPP-07-4-USING` | 7.4 | error | using declarations and directives are not available |
-| `BCPP-07-4-STRUCT-NAME` | 7.4 | error | {0} is a struct name and cannot be used as a value |
-| `BCPP-07-5-POSITIONAL-INIT` | 7.5 | error | positional struct initialization is not available; name the fields |
-| `BCPP-07-5-DESIGNATOR-ORDER` | 7.5 | error | designated initializers must name the fields in declaration order |
-| `BCPP-07-5-PARAM-FIELD-ASSIGN` | 7.5 | error | a struct parameter's fields cannot be assigned; copy it into a local |
-| `BCPP-08-1-CAST` | 8.1 | error | casts are not available; use the module functions in spec 17.5 |
-| `BCPP-08-1-IMPLICIT-CONV` | 8.1 | error | implicit conversion from {0} to {1} is not available |
-| `BCPP-08-1-NARROWING` | 8.1 | error | narrowing conversion from {0} to {1} is not available |
-| `BCPP-08-1-STRING-BOOL` | 8.1 | error | a string literal must never convert to bool |
+| `BCPP-07-4-USING` (d) | 3.3 | error | using declarations and directives are not available |
+| `BCPP-07-4-STRUCT-NAME` (d) | 5.2 | error | {0} is a struct name and cannot be used as a value |
+| `BCPP-07-5-POSITIONAL-INIT` (d) | 5.3 | error | positional struct initialization is not available; name the fields |
+| `BCPP-07-5-DESIGNATOR-ORDER` (d) | 5.3 | error | designated initializers must name the fields in declaration order |
+| `BCPP-07-5-PARAM-FIELD-ASSIGN` (d) | 5.3 | error | a struct parameter's fields cannot be assigned; copy it into a local |
+| `BCPP-08-1-CAST` (d) | 8 | error | casts are not available; use the module functions in spec 17.5 |
+| `BCPP-08-1-IMPLICIT-CONV` (d) | 8 | error | implicit conversion from {0} to {1} is not available |
+| `BCPP-08-1-NARROWING` (d) | 8 | error | narrowing conversion from {0} to {1} is not available |
+| `BCPP-08-1-STRING-BOOL` (d) | 8 | error | a string literal must never convert to bool |
 | `BCPP-09-1-AUTO-DEDUCED` | 9.1 | error | auto return type deduction is not available; write the result type |
 | `BCPP-09-1-DECLTYPE` | 9.1 | error | decltype is not available |
 | `BCPP-09-1-TRAILING-ONLY` | 9.1 | error | a function must be declared in trailing form |
@@ -2057,16 +2061,16 @@ and removes `BCPP-10-2-CONST`.
 | `BCPP-09-3-MAIN-ARGS` | 9.3 | error | main takes no parameters |
 | `BCPP-09-4-REF-FORM` | 9.4 | error | the only reference is a documented resource parameter: T& name |
 | `BCPP-10-STATEMENT` | 10 | error | this statement form is not available |
-| `BCPP-10-1-FORM` | 10.1 | error | for must be written for (int i{lo}; i < hi; i = i + 1) |
-| `BCPP-10-1-BOUND` | 10.1 | error | a loop bound must be an integer literal, a const int, or an int parameter |
-| `BCPP-10-1-STEP` | 10.1 | error | a loop step must be the literal 1 |
-| `BCPP-10-1-UPDATE` | 10.1 | error | a loop variable may be updated only by the loop itself |
-| `BCPP-10-1-NESTING` | 10.1 | error | nested loops must be at most three deep |
-| `BCPP-10-1-OUT-OF-RANGE` | 10.1 | error | the loop variable is out of range at entry |
+| `BCPP-10-1-FORM` (d) | 10.3 | error | for must be written for (int i{lo}; i < hi; i = i + 1) |
+| `BCPP-10-1-BOUND` (d) | 10.3 | error | a loop bound must be an integer literal, a const int, or an int parameter |
+| `BCPP-10-1-STEP` (d) | 10.3 | error | a loop step must be the literal 1 |
+| `BCPP-10-1-UPDATE` (d) | 10.3 | error | a loop variable may be updated only by the loop itself |
+| `BCPP-10-1-NESTING` (d) | 10.3 | error | nested loops must be at most three deep |
+| `BCPP-10-1-OUT-OF-RANGE` (d) | 10.3 | error | the loop variable is out of range at entry |
 | `BCPP-10-2-CONDITION` | 10.2 | error | a condition must be a bool expression |
 | `BCPP-11-OPERATOR` | 11 | error | operator {0} is not available for type {1} |
-| `BCPP-11-SUBSCRIPT` | 11 | error | the subscript operator is not available; use basic::array operators |
-| `BCPP-11-NO-OVERLOAD` | 11 | error | operator overloading is not available |
+| `BCPP-11-SUBSCRIPT` | 11.6 | error | the subscript operator is not available; use at and set |
+| `BCPP-11-NO-OVERLOAD` | 11.6 | error | operator overloading is not available |
 | `BCPP-12-EXCEPTIONS` | 12 | error | exceptions are not available; use a result class |
 | `BCPP-12-POINTERS` | 12 | error | pointers and pointer-to-member are not available; a reference is available only as a documented resource parameter |
 | `BCPP-12-EXCLUDED` | 12 | error | {0} is not available in this language |
@@ -2087,8 +2091,8 @@ and removes `BCPP-10-2-CONST`.
 | `BCPP-14-2-UNGUARDED-VALUE` | 14.2 | error | {0} is read from a temporary result, which is never guarded |
 | `BCPP-18-1-STREAM-VALUE` | 18.1 | error | a stream cannot be assigned, copied, compared, or stored |
 | `BCPP-18-2-INSERT` | 18.2 | error | type {0} cannot be inserted into a stream |
-| `BCPP-18-3-STATUS-INSERT` | 18.3 | error | only basic::Status can be inserted into a stream |
-| `BCPP-18-5-READ-ARG` | 18.5 | error | a read function takes exactly basic.stdio.in |
+| `BCPP-18-3-STATUS-INSERT` (d) | 18.2 | error | only basic::Status can be inserted into a stream |
+| `BCPP-18-5-READ-ARG` (d) | 18.4 | error | a read function takes exactly basic.stdio.in |
 | `BCPP-18-6-EXTRACT` | 18.6 | error | the extraction operator is not available for {0}; use a read function |
 | `BCPP-18-6-INPUT-GUARD` | 18.6 | error | {0} is used without a guard on the input status |
 | `BCPP-19-2-NO-F-SUFFIX` | 19.2 | error | a float literal must carry the f suffix |
@@ -2097,8 +2101,8 @@ and removes `BCPP-10-2-CONST`.
 | `BCPP-19-2-HEX-FLOAT` | 19.2 | error | hexadecimal float literals are not available |
 | `BCPP-19-2-RANGE` | 19.2 | error | float literal {0} is outside the range of float |
 | `BCPP-19-4-FLOAT-EQ-NOTE` | 19.4 | note | {0} between two float operands compares exactly; the guide's tolerance idiom is the comparison that does not have this problem |
-| `BCPP-20-1-NO-ASSIGN` | 20.1 | error | an array cannot be assigned, copied, compared, returned, or stored in a struct |
-| `BCPP-20-1-NO-REF` | 20.1, 9.4 | error | an array reaches a function only as a basic::array reference parameter |
+| `BCPP-20-1-NO-ASSIGN` (d) | 20.4, 13.2 | error | an array cannot be assigned, copied, compared, returned, or stored in a struct |
+| `BCPP-20-1-NO-REF` (d) | 20.4, 9.4 | error | an array reaches a function only as a basic::array reference parameter |
 | `BCPP-20-2-LENGTH` | 20.2 | error | an array length must be a constant expression of type int |
 | `BCPP-20-2-MAX-LENGTH` | 20.2 | error | an array length must be between 1 and {0} |
 | `BCPP-20-2-INIT-FORM` | 20.2 | error | an array is created with a length and an initial value |
@@ -2113,17 +2117,17 @@ and removes `BCPP-10-2-CONST`.
 | `BCPP-24-4-NO-ASSIGN` | 24.4 | error | a list cannot be assigned, copied, returned, or stored in a struct |
 | `BCPP-24-4-NO-REF` | 24.4, 9.4 | error | a list reaches a function only as a basic::list reference parameter |
 | `BCPP-24-5-STORAGE` (d) | 24.6 | error | the program's lists need {0} bytes; the target supplies {1}{2} |
-| `BCPP-23-1-MEMBER` | 23.1 | error | {0} has no member {1} |
-| `BCPP-23-1-ARGUMENT` | 23.1 | error | {0} has an argument list that is not documented or is out of range |
-| `BCPP-23-2-RESOURCE` | 23.2 | error | basic::Console is a resource and cannot be copied, assigned, returned, stored, or declared |
+| `BCPP-23-1-MEMBER` (d) | 13.1 | error | {0} has no member {1} |
+| `BCPP-23-1-ARGUMENT` (d) | 13.1, 23.3 | error | {0} has an argument list that is not documented or is out of range |
+| `BCPP-23-2-RESOURCE` (d) | 23.1 | error | basic::Console is a resource and cannot be copied, assigned, returned, stored, or declared |
 | `BCPP-25-1-NO-ASSIGN` | 25.1 | error | a file cannot be assigned, copied, returned, or stored in a struct |
-| `BCPP-25-1-MEMBER` | 25.1 | error | {0} has no member {1} |
-| `BCPP-25-1-ARGUMENT` | 25.1 | error | {0} is not documented for that argument list |
+| `BCPP-25-1-MEMBER` (d) | 13.1 | error | {0} has no member {1} |
+| `BCPP-25-1-ARGUMENT` (d) | 13.1 | error | {0} is not documented for that argument list |
 | `BCPP-25-1-NO-REF` | 25.1, 9.4 | error | a file reaches a function only as a basic::File reference parameter |
-| `BCPP-26-1-NO-ASSIGN` | 26.1 | error | a timer cannot be assigned, copied, returned, or stored in a struct |
-| `BCPP-26-1-MEMBER` | 26.1 | error | {0} has no member {1} |
-| `BCPP-26-1-ARGUMENT` | 26.1 | error | {0} is not documented for that argument list |
-| `BCPP-26-1-NO-REF` | 26.1, 9.4 | error | a timer reaches a function only as a basic::time::Timer reference parameter |
+| `BCPP-26-1-NO-ASSIGN` (d) | 26.3 | error | a timer cannot be assigned, copied, returned, or stored in a struct |
+| `BCPP-26-1-MEMBER` (d) | 13.1 | error | {0} has no member {1} |
+| `BCPP-26-1-ARGUMENT` (d) | 13.1 | error | {0} is not documented for that argument list |
+| `BCPP-26-1-NO-REF` (d) | 26.3, 9.4 | error | a timer reaches a function only as a basic::time::Timer reference parameter |
 
 ## References
 
