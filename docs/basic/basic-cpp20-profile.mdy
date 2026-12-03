@@ -77,10 +77,10 @@ deliver the guarantee. A conforming profile program has all of:
 | G5. No free store: no `new`, `delete`, or allocation; pool and stack use proven to fit the target, with a fatal diagnostic when the proof fails | 12, 20.4, 20.5, 24.6, 22.3 |
 | G6. Resource safety: file handles and timers are released at scope end; no handle or pool leak is observable past scope exit | 13.2, 25.1, 26.3 |
 | G7. No dangling: the program language has no pointers and no storable reference; a borrowed resource reference cannot escape its scope | 5.1, 9.4, 13.2 |
-| G8. Fallible operations cannot be ignored: every stored status or result is consumed on every path before it is overwritten or goes out of scope; the result must be known ok at every `value()` call; input-extracted locals require a validating input guard | 14, 18.6, 18.7 |
+| G8. Fallible operations cannot be ignored: every stored status or result is consumed on every path before it is overwritten or goes out of scope; the result must be known ok at every reachable `value()` call; input-extracted locals require a validating input guard | 14, 18.6, 18.7 |
 | G9. Bounded blocking: every delay and wait has a target cap; an over-long wait never blocks | 26.2 |
 | G10. One floating semantics: IEEE 754 binary32 with round-to-nearest-even on every target; the FPU configuration is fixed by the build | 19.4, 22.2 |
-| G11. Determinate termination: every checked runtime error ends with the target's `runtime_error_status` or a trap; output failure ends with `output_error_status` | 16, 18.5 |
+| G11. Determinate termination: every checked runtime error ends with the target's `runtime_error_status` or a trap; failure of `out` at normal termination ends with `output_error_status`, or, on a target that cannot deliver an exit status, is reported by its runner as an output error | 16, 18.5 |
 | G12. No data races: the profile supplies no threads, no atomics, and no asynchronous facility | 12 |
 
 The guarantee list is normative. The rest of this document is the rule set that
@@ -264,10 +264,13 @@ Each token has one spelling. The checker rejects, with `BCPP-03-3-SPELLING`:
   `xor`, `compl`, `and_eq`, `or_eq`, `xor_eq`, and `not_eq`;
 - a backslash immediately followed by a newline (a line splice).
 
-Predefined macro names such as `__LINE__`, `__FILE__`, `__func__`, and
-`__cplusplus` are rejected, and so is every identifier ISO C++20 reserves: one
-that contains `__`, or begins with `_` followed by an uppercase letter, or
-begins with `_` (`BCPP-03-3-RESERVED-NAME`).
+Predefined macro names such as `__LINE__`, `__FILE__`, and `__cplusplus`, and
+the predefined name `__func__`, are rejected. So is every identifier that
+contains `__` or begins with `_` (`BCPP-03-3-RESERVED-NAME`). ISO C++20
+reserves names with `__`, and names beginning with `_` and an uppercase letter;
+it reserves other names beginning with `_` only in the global namespace.
+Rejecting every leading `_`, including a local `_count`, is a basic.cpp choice
+that keeps the rule simple.
 
 The build must not inject application-specific macros. Compiler options that
 implement checked arithmetic, checked floating behavior, or target
@@ -491,6 +494,10 @@ Escapes follow section 6.2. Content characters are ASCII or well-formed UTF-8,
 stored as their bytes; malformed UTF-8 is rejected. A literal is therefore
 always well-formed UTF-8. Adjacent string literals are concatenated, and they
 may be on separate lines; each literal itself is on one line.
+
+The checker and both builds (section 1.3) decode source as UTF-8 and encode
+ordinary narrow literals as UTF-8, so `"é"` is two code units on every target.
+The length rule above counts those bytes.
 
 The checker compares a string literal's length in code units against the
 target's `string_capacity` and rejects a longer literal with
@@ -1065,8 +1072,9 @@ Runtime diagnostics are written through a low-level unbuffered path and must
 not use normal buffered stream insertion or allocate.
 
 `_Exit` runs no destructors. Open files are not closed by the program, and file
-data not yet written may be lost; the operating system reclaims the handles.
-A trap (section 16.2) has the same effect.
+data not yet written may be lost. On a hosted target the operating system
+reclaims the handles; on a target without an operating system they are
+abandoned. A trap (section 16.2) has the same effect.
 
 ### 16.2 Trap mode
 
@@ -1259,8 +1267,8 @@ Insertion is documented for:
 - `basic::StatusCode`: the enumerator name as listed in section 17.3, for
   example `range`;
 - `basic::Status`: the name of its code;
-- core result classes: the value when `ok()`, otherwise the name of the status
-  code;
+- every result class, including `basic::math::FloatResult` when `basic.math`
+  is imported: the value when `ok()`, otherwise the name of the status code;
 - `basic::stdio::endl`: newline and flush.
 
 `basic.math` adds insertion for `float` and `basic::math::FloatResult`.
@@ -1308,16 +1316,16 @@ malformed token returns `format`. A value out of range returns `range`.
 
 On normal termination, after `main` returns, the profile runtime flushes
 `out`. If that flush fails, or if `out` was already failed, the runtime
-flushes `err` ignoring failure, writes an unbuffered output diagnostic, and
-calls `_Exit(basic::output_error_status)`.
+flushes `err` ignoring failure, and writes an unbuffered output diagnostic.
+On a target that delivers exit statuses it then calls
+`_Exit(basic::output_error_status)`. On a target that cannot, its runner
+reports the output failure, as for a trap (section 16.2).
 
 That output-error status replaces whatever status `main` returned. The check
 does not run after a checked runtime error. Failure of `err` itself does not
 alter the status; it is observable only through `status(err)`.
 
-This check applies in both termination modes. A target that cannot deliver
-an exit status reports the output failure through its runner, as for a trap
-(section 16.2).
+This check applies in both termination modes.
 
 ### 18.6 Extraction and input guard
 
@@ -1376,12 +1384,22 @@ or extract into it again and guard that new event.
 End-of-input and device errors are sticky. Once sticky, later reads and
 extraction operations fail until process termination.
 
-Format errors are recoverable. Read functions return a failed result and
-consume the offending token; `read_line` consumes the current line. `>>`
-leaves `in` in a failed state until `basic::stdio::clear_input(in)` clears a
-format error and discards the rest of the current line. `clear_input` returns
-a `basic::Status`; a sticky end-of-input or device error is reported unchanged
-and is not cleared.
+`format`, `range`, and `capacity` failures are recoverable, and in each case
+the offending token is consumed (for `read_line`, the current line):
+
+- A read function that fails recoverably returns a failed result and leaves
+  `in` usable. The next read starts after the consumed token.
+- An extraction that fails recoverably puts `in` into a failed state that
+  records the failure code. While `in` is failed, every read and extraction
+  returns that failure without consuming input (section 18.4).
+
+`basic::stdio::clear_input(in)` returns a `basic::Status`:
+
+- When `in` is in a recoverable failed state, it clears the failure, discards
+  the rest of the current line, and returns `ok`.
+- When `in` is not failed, it discards nothing and returns `ok`.
+- A sticky end-of-input or device error is returned unchanged and is not
+  cleared.
 
 ## 19. Module `basic.math`
 
@@ -1692,7 +1710,10 @@ The application is compiled:
 - with `float` expressions evaluated in binary32, with no excess precision,
   and with subnormal values preserved (no flush-to-zero);
 - preserving nontermination of a `while (true)` loop on paths that never take
-  an exit (section 10.2).
+  an exit (section 10.2);
+- with source decoded as UTF-8 and ordinary narrow literals encoded as UTF-8
+  (section 6.3), for example `-finput-charset=UTF-8 -fexec-charset=UTF-8` for
+  GCC.
 
 For GCC and Clang, the arithmetic, floating-point, and loop requirements
 correspond to these example options:
@@ -1723,8 +1744,8 @@ Required configuration keys are:
 | `target` | text target id |
 | `int_bits` | 32 |
 | `char_bits` | 8 |
-| `exec_charset` | execution character set |
-| `string_encoding` | string encoding |
+| `exec_charset` | `utf-8` (the only accepted value) |
+| `string_encoding` | `utf-8` (the only accepted value) |
 | `string_capacity` | 1 to 1048576 |
 | `termination_mode` | `reporting` or `trap` |
 | `runtime_error_status` | 1 to 255; differs from `output_error_status` |
@@ -2048,7 +2069,8 @@ and returns `already_exists` when the path exists. `exists` returns false for
 a missing path, an over-long path, or a denied path.
 
 - An empty path, or a path containing a zero code unit, returns
-  `invalid_argument`.
+  `invalid_argument` from a fallible path operation, and `false` from
+  `exists`.
 - `open` or `create` on a handle that is already open returns `busy` and
   leaves the handle unchanged.
 - `remove` on a path that is open in this process returns `busy`.
@@ -2085,7 +2107,9 @@ longer than `max_line_length` or does not fit the destination `String`. On any
 failure, the `String&` or `byte&` argument is left unchanged. `read_line` ends
 lines as `basic::stdio::read_line` does (section 18.4), including a last line
 with no `\n`. `write_line` returns `capacity` for text longer than
-`max_line_length`, and `invalid_argument` for text that contains `\n`.
+`max_line_length`, and `invalid_argument` for text that contains `\n` or ends
+with `\r`, because `read_line` would remove that `\r` (section 18.4). A `\r`
+elsewhere in the text is written and read back unchanged.
 
 ### 25.5 Sandbox behavior
 
@@ -2135,13 +2159,14 @@ resource parameter (`basic::time::Timer&`, section 9.4), and use:
 | `is_running()` | `bool` | running state |
 | `wait_ms(int)` | `Status` | wait for the timer or until the limit |
 
-`wait_ms` returns:
+`wait_ms` checks its argument first: a negative limit, or one above
+`max_wait_ms`, returns `invalid_argument` whatever the timer state. With a
+valid limit it returns:
 
-- `timeout` when the wait limit is smaller than the remaining timer time;
-- `ok` when the timer is completed by the wait;
-- `ok` immediately when the timer has completed since its last `start`;
 - `invalid_argument` when the timer has never been started;
-- the matching delay argument failure when the limit is invalid.
+- `ok` immediately when the timer has completed since its last `start`;
+- `ok` when the timer is completed by the wait;
+- `timeout` when the wait limit is smaller than the remaining timer time.
 
 Before the first `start`, `is_running()` is false and `elapsed_ms()` and
 `remaining_ms()` return 0. A timer stops running once its duration has passed,
