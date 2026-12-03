@@ -294,11 +294,11 @@ analysis, attributes, and suppression function are not needed.
 
 | P4418R0 requirement | How this profile meets it |
 |---|---|
-| A pointer is dereferenced only if it points to an existing object | The only things that refer to objects are names and documented resource parameters. A name is usable only inside the scope of its object (section 7.2). A resource parameter binds a named local whose scope strictly contains the call (section 9.4). |
+| A pointer is dereferenced only if it points to an existing object | The only things that refer to objects are names and documented resource parameters. A name is usable only inside the scope of its object (section 7.2). A resource parameter binds a named local whose scope strictly contains the call, directly or through a caller's resource parameter (section 9.4). |
 | No pointer escapes beyond the lifetime of what it points to | No reference can be returned, stored, or copied (sections 9.4 and 13.2). There are no pointers, iterators, or lambdas (sections 5.1 and 12). A struct cannot hold a reference, a pointer, or a resource (section 5.2), and arrays and lists hold only values (sections 19.1 and 20.1), so no "container of pointers" exists to carry one out. |
 | A pointer may leave a scope only if it was passed in, points to something static, or owns a free-store object | Stricter: no reference leaves any scope, by return or by storage. |
-| An invalidating function is not called while a pointer to an element of the container exists | No pointer, reference, or iterator to an element can be formed: elements are read and written by value through `at`, `set`, and `char_at` (sections 17.2, 19.3, and 20.3). A list growth operation can relocate the elements, but nothing refers to them. A list passed to a function by resource parameter is referred to only by name, and the same resource cannot be passed twice to one call (section 13.2). |
-| An owner is deleted exactly once; a non-owner is never deleted | There is no `new` or `delete` (section 12). Every resource is owned by the named local that holds it and released exactly once, at the end of its scope (section 13.2). `File::close()` before scope end is allowed: closing a closed handle returns `ok`, and the destructor closes only an open handle (sections 22.1 and 22.4), so the handle is still released once. |
+| An invalidating function is not called while a pointer to an element of the container exists | No pointer, reference, or iterator to an element can be formed: elements are read and written by value through `at`, `set`, and `char_at` (sections 17.2, 19.3, and 20.3). A list reserves its full capacity at creation and never reallocates (section 20.2); `insert` and `remove` shift elements within that storage, but nothing refers to them. A list passed to a function by resource parameter is referred to only by name, and the same resource cannot be passed twice to one call (section 13.2). |
+| An owner is deleted exactly once; a non-owner is never deleted | There is no `new` or `delete` (section 12). Every resource is owned by the named local that holds it and released exactly once, at the end of its scope (section 13.2), except on abnormal termination (`_Exit` or a trap), which ends the program without running destructors (section 16.1). `File::close()` before scope end is allowed: closing a closed handle returns `ok`, and the destructor closes only an open handle (sections 22.1 and 22.4), so the handle is still released once. |
 | `[[not_invalidating]]` and `[[owner]]` annotations | Not available and not needed: attributes are rejected (section 12), and library functions are fixed by this specification. |
 | `no_dangling()` and profile suppression | Not available: there is no suppression (section 1.5). |
 | Run-time checks for `nullptr`, pointer arithmetic, and out-of-range access belong to a separate profile | There is no `nullptr` and no pointer arithmetic. Out-of-range access is checked (G3, section 1.6). |
@@ -844,7 +844,9 @@ configuration. Level 2 adds the `Float` element classes (section 25.7).
   T&` parameter; no reference to a value type.
 - The reference binds a named resource object at the call site. The object's
   scope must strictly contain the call, and the aliasing rule of section 13.2
-  applies to every call.
+  applies to every call. A resource parameter may itself be passed on as the
+  argument of another resource parameter; it still refers to the original
+  named local, whose scope contains every nested call.
 - A resource parameter is borrowed: it may be used through the documented
   operations of its module, and it must not be returned, stored, copied, or
   assigned.
