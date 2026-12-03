@@ -77,7 +77,7 @@ deliver the guarantee. A conforming profile program has all of:
 | Guarantee | Enforced by |
 |---|---|
 | G1. Type safety: every object is used exclusively according to its definition (section 1.6); no implicit conversion except the two literal conversions of section 8, and no cast | 5, 7, 8, 11 |
-| G2. Guaranteed initialization: no value is read before it is set | 7.1, 14.1, 18.6 |
+| G2. Guaranteed initialization: every object is initialized at its point of definition, before any use, and is initialized and destroyed once only (section 1.7); no value is read before it is set | 1.7, 7.1, 14.1, 18.6 |
 | G3. No unchecked subscripting: out-of-range indexing is rejected statically where provable, and is a checked runtime error otherwise | 15, 19.3, 20.3 |
 | G4. Checked arithmetic: no silent signed overflow, no division by zero; at Level 2 also no silent `float` divide by zero, including through `pow` | 11.1, 15, 25.8 |
 | G5. No free store: no `new`, `delete`, or allocation; pool and stack use proven to fit the target, with a fatal diagnostic when the proof fails | 12, 19.4, 19.5, 20.6, 24.3 |
@@ -230,13 +230,55 @@ depends on. Each is covered here:
 
 | Component profile | Coverage in this profile |
 |---|---|
-| initialization | sections 7.1, 14.1, and 18.6 (see also P4222R3) |
+| initialization | sections 1.7, 7.1, 14.1, and 18.6 |
 | casting | no casts of any kind (section 8) |
 | union | no unions (sections 5.1 and 12) |
 | ranges | checked access only (sections 17.2, 19.3, 20.3, and 20.5) |
 | arithmetic | no implicit narrowing and checked `int` arithmetic (sections 8, 11, and 15), and at Level 2 checked `float` division by zero (section 25.8) |
 | algorithms | there are no iterators; arrays and lists are traversed by index |
 | concurrency | there are no threads, atomics, or asynchronous facilities (G12) |
+
+### 1.7 Initialization profile
+
+P4222R3 defines an initialization profile whose guarantee is that every object
+is initialized before use: "an object can be initialized only once", "every
+object is destroyed before its memory is reused", and every object is
+initialized and destroyed once only. It enforces this entirely at compile
+time, with no run-time tests. This profile provides that guarantee as G2, by
+taking the route the paper calls the simplest way to conform: initialize all
+objects at their point of definition. Because of that, none of the paper's
+mechanisms for uninitialized memory are needed or available.
+
+| P4222R3 requirement | How this profile meets it |
+|---|---|
+| At definition, every object is initialized or explicitly marked not to be | Every declaration has an explicit initializer (section 7.1). There is no way to mark an object uninitialized: attributes are rejected (section 12), so `[[uninit]]`, `[[ref_to_uninit]]`, and `[[must_init]]` do not exist in application source. |
+| An uninitialized object is not read | No uninitialized object exists. A self-referential initializer, which would read the object before its initialization completes, is rejected (section 7.1). |
+| An uninitialized object is not written, except by initialization | No uninitialized object exists, so every write is an assignment to an initialized object. |
+| An object is initialized once only | Initialization happens only in the declaration. There is no `construct_at`, placement `new`, or other way to construct into existing storage (section 12). |
+| An object is destroyed once only, and before its memory is reused | Destruction happens only at the end of the object's scope (section 13.2). There is no `destroy_at` or explicit destructor call. Pool storage is reused only after release in scope order (section 19.4). |
+| Implicit initialization counts as initialization | The empty-brace forms of section 7.1 (a struct's defaults, an empty `basic::String`, an empty `basic::File` or `basic::time::Timer`) are initialization. |
+| Every member of a class without constructors is initialized at definition | A program struct is initialized from its defaults or a designated initializer list, and every omitted field takes its default (section 5.3). Struct fields have no initializers and no uninitialized fields (section 5.2). |
+| Arrays are initialized at definition; delayed element initialization is not verified | An array is created with an initial value for every element (section 19.2). A list initializes an element when `append` or `insert` adds it, and an index at or beyond `size()` is a checked runtime error (section 20.3), so a slot not yet initialized is never accessed. |
+| An argument that must be initialized by the callee is marked `[[must_init]]` | Not needed. The library's out-parameters (`File::read_line(String&)`, `File::read_byte(byte&)`) require an argument that is already initialized and leave it unchanged on failure (section 22.4). Extraction into a local also requires an initialized target (section 18.6). |
+| Every non-local variable with static or thread storage duration has static initialization | Application source has no file-scope, static, or thread-local variables (sections 7.2 and 12). Every module constant, such as `basic::int_max` or `basic::string_capacity`, must be constant-initialized by the implementation, so no static initialization order problem can arise. |
+| Unions are initialized at definition | There are no unions (sections 5.1 and 12). |
+| `now_init()` and profile suppression for unverifiable initialization | Not available: there is no suppression (section 1.5) and no low-level code in application source. |
+| Code that obeys the profile means the same with or without enforcement | Section 1.3 states this for the whole profile. |
+
+P4222R3 limits the analysis to local, simple static analysis: every branch of a
+run-time conditional counts as executed, so a required action must occur on
+every path. Initialization in this profile needs no flow analysis at all,
+because it is syntactic. The flow analyses this profile does use, for pending
+results, result guards, and input validation (sections 14.1, 14.2, and 18.6),
+are path-sensitive but defined by explicit edge and merge rules so that every
+implementation accepts the same programs, as the paper requires. One of them
+is not local: an input event includes a call to an application function that
+can read from `in` (section 18.6), which needs the program's call graph. That
+is sound here because the program is one closed unit (section 1.5).
+
+Input extraction is related but distinct. A target of a failed extraction
+keeps its previous, initialized value; its *validation* (section 18.6) tracks
+whether the value came from successful input, not whether it is initialized.
 
 ## 2. Terms
 
@@ -2510,8 +2552,8 @@ by the constructs, names, or quantities involved.
 - P3984R0, B. Stroustrup: A type-safety profile. 2026-02-22. Its type-safety
   and resource-safety guarantees and their derived requirements are adopted in
   section 1.6.
-- P4222R3, B. Stroustrup: An initialization profile. 2026-10-22. The guaranteed
-  initialization rules of sections 7.1 and 14 follow this profile's aim.
+- P4222R3, B. Stroustrup: An initialization profile. 2026-10-22. Its guarantee
+  and requirements are adopted in section 1.7.
 - P4418R0, B. Stroustrup: An invalidation profile. 2026-10-22. This profile
   excludes the invalidation problem instead of analyzing it: references bind
   only local resources and cannot be stored or returned (sections 9.4, 13.2).
