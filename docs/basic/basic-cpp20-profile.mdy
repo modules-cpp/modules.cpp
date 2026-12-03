@@ -99,11 +99,17 @@ Two builds of one program are compared:
 - the **comparison build**: the original `.bcpp` source compiled as ordinary
   C++20 with named modules, against the same module and runtime
   implementations (including the same start-up and shutdown behavior of
-  section 18.5), without the checked operations unit.
+  section 18.5), under the compilation requirements of section 22.2, without
+  the checked operations unit.
 
 **Equivalence.** For every execution that has no undefined behavior in the
-comparison build and performs no `float` division by zero, the two builds have
-the same observable behavior, including the exit status.
+comparison build and performs no `float` division by zero, every observable
+behavior of the checks build, including the exit status, is one that ISO C++20
+permits for the comparison build. Where ISO C++20 leaves the order of
+evaluation unspecified, for example between the operands of `f(a) + g(a)`, the
+checks build may use a different permitted order than a particular compilation
+of the comparison build. The equivalence is therefore a refinement, not
+identity of two compiled programs.
 
 The rest of this section classifies what the profile adds.
 
@@ -113,6 +119,12 @@ The rest of this section classifies what the profile adds.
   Sections 15 and 16 fix what then happens. An overflowing execution has no
   defined behavior in the comparison build, so the equivalence above is not
   affected.
+- **Added meaning (non-terminating loops).** ISO C++20 lets an implementation
+  assume that a loop which performs no input or output, no volatile access, and
+  no synchronization eventually terminates, so such a loop that never
+  terminates has undefined behavior. A `while (true)` loop (section 10.2) that
+  never takes an exit is given meaning: the program does not terminate
+  (section 22.2).
 - **One deliberate exception.** `float` division by zero has defined results
   (infinity or NaN) on implementations whose floating types follow IEEE 754.
   This profile makes it a checked runtime error (sections 15 and 19.4), so it
@@ -345,10 +357,12 @@ scope before first use. There are no forward declarations.
 A struct must have a name and at least one field. Field names must be unique. A field declaration has no initializer.
 The struct name must be a normal identifier and must not be used as a value.
 
-Allowed field types are scalar types, `basic::String`, `basic::Status`,
-`basic::StatusCode`, `float` when `basic.math` is imported, and structs declared earlier.
+Allowed field types are scalar types, `basic::String`, `basic::StatusCode`,
+`float` when `basic.math` is imported, and structs declared earlier.
 
-Result classes are not allowed as fields. A result class may appear only as a
+`basic::Status` and result classes are not allowed as fields, because pending
+values (section 14.1) are tracked per variable. A struct can carry a
+`basic::StatusCode` instead. A result class may appear only as a
 local, an `if`-initializer variable, or a function return value, under the
 guard rules of sections 14.2 and 17.4.
 
@@ -383,7 +397,7 @@ Struct initialization uses one of:
 
 The defaults are: `0` for `int` and `basic::byte`; `false` for `bool`; the
 character with code 0 for `char`; `0.0f` for `float`; the empty string for
-`basic::String`; an `ok` status for `basic::Status`; `basic::StatusCode::ok` for
+`basic::String`; `basic::StatusCode::ok` for
 `basic::StatusCode`; and the defaults of the
 nested struct for a struct-typed field.
 
@@ -496,6 +510,11 @@ The checker rejects:
 - multiple declarations in one statement;
 - implicit type deduction.
 
+An initializer must not name the variable being declared or any of its
+fields: `int x{x};`, `int y = y + 1;`, and `Point p{.x = p.x};` are rejected
+with `BCPP-14-1-UNINIT-READ`. With explicit initializers and no file-scope
+variables (section 7.2), no local is read before it is set.
+
 Empty braces are accepted only as documented creation shapes for types whose
 library default construction is the creation form, such as a default struct, an
 empty `basic::String`, `basic::File`, or `basic::time::Timer`.
@@ -511,11 +530,18 @@ A local declaration that shadows a visible parameter, local, loop variable, or
 
 ### 7.3 Parameters and constants
 
-Parameters have explicit types and are read-only. Parameters cannot be
-assigned. A resource parameter (section 9.4) is the documented exception to
-read-only: operations that write through the resource act on the argument.
+Parameters have explicit types and are read-only. A parameter, or a field of a
+struct parameter, must not be modified by any operation: it must not be
+assigned, used as the receiver of a modifying library method such as
+`append`, passed as an out-argument of a library function such as
+`File::read_line(String&)` or `File::read_byte(byte&)`, or used as an
+extraction target (section 18.6). A violation is rejected with
+`BCPP-07-3-PARAM-MODIFY`, or `BCPP-07-5-PARAM-FIELD-ASSIGN` for a field. A
+resource parameter (section 9.4) is the documented exception to read-only:
+operations that write through the resource act on the argument.
 
-`const` locals are constants. Reassigning a `const` local is rejected.
+`const` locals are constants. A `const` local must not be modified by any of
+the operations listed above (`BCPP-07-3-CONST-REASSIGN`).
 
 ## 8. Conversions
 
@@ -633,7 +659,7 @@ This is the only way a resource reaches a function; sections 13.2, 20.4, 24.4,
 The permitted statement forms are:
 
 - local declarations;
-- assignment to a mutable local or field;
+- assignment to a mutable local or field, as a statement of its own;
 - expression statements;
 - `if`;
 - `if` with one initializer declaration;
@@ -645,7 +671,8 @@ The permitted statement forms are:
 - `return`.
 
 `switch`, `goto`, labels, range-based `for`, and every other statement form
-are rejected.
+are rejected. Assignment is a statement, never a subexpression: `f(x = 1, x)`
+and `a = b = c` are rejected.
 
 ### 10.2 Conditions
 
@@ -685,7 +712,8 @@ A method call is not itself a bound. A C++ loop re-evaluates `i < limit` on
 every iteration, so the profile requires the snapshot to be written as a
 `const int` local, for example `const int limit{names.size()};`.
 
-The loop variable must not be assigned in the loop body. Loop nesting is
+The loop variable must not be modified in the loop body, by assignment or by
+any other operation listed in section 7.3 (`BCPP-10-1-UPDATE`). Loop nesting is
 limited to three levels.
 
 If the entry value is an out-of-range integer literal, the checker rejects
@@ -860,7 +888,20 @@ assignment) to the next assignment of that variable, a `return`, or the end of
 its scope, the pending value must be consumed. A path that reaches one of those
 points with the value still pending is rejected with `BCPP-14-1-UNCONSUMED`.
 Consuming the value in only one branch of an `if` does not satisfy the paths
-through the other branch.
+through the other branch. A read in the right operand of `&&` or `||`
+consumes only on the paths where that operand is evaluated: in
+`if (a.ok() && b.ok())`, `b` stays pending on the path where `a` failed.
+
+Pending values move with copies and calls:
+
+- Copying a pending value into another variable (`basic::Status s2{s1};`)
+  consumes it in the source and makes the copy pending.
+- Passing a pending `basic::Status` to an application function consumes it in
+  the caller. A `basic::Status` parameter is pending at function entry, and
+  the callee must consume it under the same rule.
+
+Reading a variable before its initialization completes is rejected with
+`BCPP-14-1-UNINIT-READ` (section 7.1).
 
 There is no hidden global last-error model.
 
@@ -869,21 +910,41 @@ There is no hidden global last-error model.
 Every result class has `ok()`, `status()`, and `value()`.
 
 `value()` must appear inside the **guarded region** of a successful `ok()`
-check on the same result variable `V`. The guarded region of `V.ok()` is:
+check on the same result variable `V`.
 
-- the body of `if (V.ok())`, and of `while (V.ok())`;
-- the right operand of `V.ok() && ...` and of `!V.ok() || ...`;
-- the `else` branch of `if (!V.ok())`;
-- the statements that follow `if (!V.ok()) S` in the same block, when `S` has
-  no `else` and every path through `S` ends in `return`, `break`, or
-  `continue` (the early-exit pattern).
+A condition **establishes** `V` when it is `V.ok()` or a chain
+`A1 && A2 && ...` with `V.ok()` as one operand. A condition **refutes** `V`
+when it is `!V.ok()` or a chain `A1 || A2 || ...` with `!V.ok()` as one
+operand. An `if` may have an initializer (section 10.4); only its condition
+counts. The guarded region of `V` is:
+
+- the body of an `if` or `while` whose condition establishes `V`;
+- every operand of an `&&` chain that follows `V.ok()`, and every operand of an
+  `||` chain that follows `!V.ok()`;
+- the `else` branch of an `if` whose condition refutes `V`;
+- the statements that follow `if (D) S` in the same block, when `D` refutes
+  `V`, `S` has no `else`, and `S` cannot complete normally (the early-exit
+  pattern). `S` cannot complete normally when every path through it ends in a
+  `return`, or in a `break` or `continue` that targets a loop enclosing the
+  `if` statement. A `break` or `continue` that targets a loop inside `S` does
+  not end the path.
 
 The region ends at the first assignment to `V` on the path. Guards are not
 merged: after a region ends, `V` is unguarded again, and a `while` loop
 re-establishes its region from the condition at each iteration. `value()` on
 `V` outside its region is rejected with `BCPP-14-2-GUARD`. `value()` inside a
-branch that the check rules out (the `else` of `if (V.ok())`, the body of
-`if (!V.ok())`) is rejected with `BCPP-14-2-DEAD-GUARD`.
+branch that the check rules out (the `else` of an `if` that establishes `V`,
+the body of an `if` that refutes `V`) is rejected with `BCPP-14-2-DEAD-GUARD`,
+unless `V` has been assigned on that path since the check. After such an
+assignment `V` is unguarded, and a new `ok()` check opens a new region. This
+supports the retry pattern:
+
+```cpp
+if (!r.ok()) {
+    r = basic::stdio::read_int(basic::stdio::in);
+    if (r.ok()) { use(r.value()); }
+}
+```
 
 A copy of a result is a new variable and needs its own guard. A call to
 `value()` on a temporary result is never guarded and is rejected
@@ -915,6 +976,8 @@ in trap mode:
 - `float` division by zero when `basic.math` is used;
 - `basic::exit_code` argument outside 0 to 255;
 - `value()` reached on a failed result;
+- `basic::failure(basic::StatusCode::ok)`, or a result constructed from an `ok`
+  status;
 - array or list index outside the documented runtime bound;
 - `basic::time::now_ms()` when the elapsed time would exceed `basic::int_max`;
 - module pool exhaustion;
@@ -1026,7 +1089,11 @@ The enumerator `ok` has the underlying value 0, so aggregate initialization of
 a `basic::StatusCode` field with no value yields `ok`.
 
 `basic::Status` has `ok()` and `code()`. `basic::success()` returns an `ok`
-status. `basic::description(StatusCode)` returns a short description used by
+status. `basic::failure(basic::StatusCode code)` returns a status with `code`.
+`basic::failure(basic::StatusCode::ok)` is a checked runtime error (section
+15), and the checker rejects the literal argument `basic::StatusCode::ok`
+(`BCPP-13-1-ARGUMENT`). An application function reports its own outcome by
+returning `basic::success()` or `basic::failure(code)`. `basic::description(StatusCode)` returns a short description used by
 stream insertion.
 
 ### 17.4 Result classes
@@ -1045,6 +1112,20 @@ Each has:
 | `ok()` | `bool` | true when status is `ok` |
 | `status()` | `basic::Status` | the failure status |
 | `value()` | represented value | guarded use; checked runtime error on failure |
+
+Each result class `R` with represented type `T` has two constructors, so that an
+application function can return its own result:
+
+| Constructor | Meaning |
+|---|---|
+| `R{T value}` | a successful result holding `value` |
+| `R{basic::Status status}` | a failed result; `status` must not be `ok` |
+
+Constructing a result from an `ok` status is a checked runtime error (section
+15), and the checker rejects the literal argument `basic::success()`. For
+example, `return basic::IntResult{basic::failure(basic::StatusCode::range)};`
+reports a range failure, and `return basic::IntResult{r.status()};` passes on
+the failure of `r`.
 
 Result classes are value types but must obey the guard rules of section 14.2.
 
@@ -1414,15 +1495,22 @@ stack(path) = sum of frame_bound(f) for each function f on the path
   selected target. It covers locals (including `basic::String` and struct
   values), by-value parameters, the return slot, temporaries, spills, saved
   registers, and alignment. The build takes it from the compiler's per-function
-  stack-usage report for the optimized program unit, so inlining is accounted
-  for.
+  stack-usage report for the optimized program unit.
+- The proof walks the call graph of the compiled, optimized program unit, not
+  the source call graph. A function inlined into all its callers has no frame
+  of its own and is accounted inside its callers' frames. Outlined parts and
+  clones the compiler generates are functions on the path with their own
+  reports.
 - `runtime_stack_bytes` is the target configuration's bound on the stack used
   by everything that can be live outside the accounted application frames at
   the same time as them. A module called from an application frame, and a
   diagnostic routine (section 16.1) called from that module, can all be live
   together, so the key bounds their sum. It also covers generated helpers
-  (including the checked operations unit), the exit-time flush (section 18.5),
-  and any start-up frame still live under `main`.
+  (including the checked operations unit), compiler support routines the build
+  may call (software floating point and division, block copy and fill), the
+  exit-time flush (section 18.5), and any start-up frame still live under
+  `main`. On a target with interrupts, it also covers the stack that interrupt
+  handlers can use while the program runs.
 - The build must reject a program whose frame report is missing or whose bound
   is unbounded for any function on a path, unless the build has another
   verified upper bound for that function. The rejection uses
@@ -1990,7 +2078,8 @@ by the constructs, names, or quantities involved.
 | `BCPP-07-2-GLOBAL` | 7.2 | error | variables at file scope are not available |
 | `BCPP-07-2-SHADOW` | 7.2 | error | {0} shadows an outer declaration |
 | `BCPP-07-2-UNINIT` | 7.1 | error | {0} is not initialised |
-| `BCPP-07-3-CONST-REASSIGN` | 7.3 | error | {0} is const and cannot be assigned |
+| `BCPP-07-3-CONST-REASSIGN` | 7.3 | error | {0} is const and cannot be modified |
+| `BCPP-07-3-PARAM-MODIFY` | 7.3 | error | {0} is a parameter and cannot be modified; copy it into a local |
 | `BCPP-07-4-USING` | 3.3 | error | using declarations and directives are not available |
 | `BCPP-07-4-STRUCT-NAME` | 5.2 | error | {0} is a struct name and cannot be used as a value |
 | `BCPP-07-5-POSITIONAL-INIT` | 5.3 | error | positional struct initialization is not available; name the fields |
