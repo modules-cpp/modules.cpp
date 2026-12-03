@@ -1982,7 +1982,10 @@ The checker emits these catalogued diagnostic ids. The section column names
 the implemented rule area and is stable even when several ids share one area.
 The id strings are the implemented ones; where an id's number predates a
 section renumbering, the area column carries the current section, and such
-ids are marked (d) below. The aligned revision adds `BCPP-09-4-REF-FORM` and
+ids are marked (d) below. An id with no section
+number in it (`BCPP-00-PARSE`, `BCPP-10-STATEMENT`, `BCPP-11-*`, `BCPP-12-*`) is
+chapter-level: its area may name a subsection of that chapter without a
+(d) marker. The aligned revision adds `BCPP-09-4-REF-FORM` and
 corrects the `*-NO-REF` messages to match section 9.4; those changes await
 implementation. The Tier-1 revision also awaits implementation: it adds
 `BCPP-14-1-UNCONSUMED`, promotes `BCPP-20-5-STACK` from note to error, and
@@ -2055,7 +2058,7 @@ the message changes await implementation.
 | `BCPP-09-2-NO-RETURN` | 9.2 | error | {0} can reach its end without returning (path: {1}) |
 | `BCPP-09-2-CALL-BEFORE` | 9.2 | error | {0} is called before it is defined |
 | `BCPP-09-2-CALL-CYCLE` | 9.2 | error | {0} takes part in a call cycle |
-| `BCPP-09-2-DEFAULT-ARG` | 9.2 | error | default arguments are not available |
+| `BCPP-09-2-DEFAULT-ARG` (d) | 9.1 | error | default arguments are not available |
 | `BCPP-09-3-MAIN-SPELLING` | 9.3 | error | main must be written exactly as auto main() -> int |
 | `BCPP-09-3-MAIN-RETURN` | 9.3 | error | main must return basic::exit_code or an int literal |
 | `BCPP-09-3-MAIN-ARGS` | 9.3 | error | main takes no parameters |
@@ -2091,7 +2094,7 @@ the message changes await implementation.
 | `BCPP-14-2-UNGUARDED-VALUE` | 14.2 | error | {0} is read from a temporary result, which is never guarded |
 | `BCPP-18-1-STREAM-VALUE` | 18.1 | error | a stream cannot be assigned, copied, compared, or stored |
 | `BCPP-18-2-INSERT` | 18.2 | error | type {0} cannot be inserted into a stream |
-| `BCPP-18-3-STATUS-INSERT` (d) | 18.2 | error | only basic::Status can be inserted into a stream |
+| `BCPP-18-3-STATUS-INSERT` (d) | 18.2 | error | {0} cannot be inserted as a status; insert a basic::Status value |
 | `BCPP-18-5-READ-ARG` (d) | 18.4 | error | a read function takes exactly basic.stdio.in |
 | `BCPP-18-6-EXTRACT` | 18.6 | error | the extraction operator is not available for {0}; use a read function |
 | `BCPP-18-6-INPUT-GUARD` | 18.6 | error | {0} is used without a guard on the input status |
