@@ -43,8 +43,8 @@ build, target-configuration, and runtime obligations.
 Normative terms:
 
 - **must** and **must not** state requirements.
-- **rejected** means the checker issues a fatal diagnostic and the program is
-  not built.
+- **rejected** means the checker issues a fatal diagnostic, or for the stack
+  proof of section 20.5 the build does, and the program is not built.
 - **note** means the checker issues a non-fatal diagnostic.
 - A **target configuration** selects the target's numeric limits, character
   set, module set, termination mode, and runtime statuses.
@@ -307,7 +307,7 @@ The target configuration's `modules` list is authoritative for whether an
 import is accepted. A target configuration may omit a standard module;
 importing it is then rejected (section 3.2).
 
-`basic.array::Float` and `basic.list::Float` require `basic.math` to be
+`basic::array::Float` and `basic::list::Float` require `basic.math` to be
 imported.
 
 ### 4.3 Target modules
@@ -354,7 +354,10 @@ Application source may name only:
 | list class | resource | only with `basic.list` |
 | `basic::File` | resource | only with `basic.files` |
 | `basic::time::Timer` | resource | only with `basic.time` |
-| `basic::Console` | resource singleton | only with `basic.console` |
+
+`basic::Console` is not in the catalogue: it is the type of the module-owned
+object `basic::console::console`, which a program uses but whose type it never
+names (section 23.1).
 
 Application source must not define classes, unions, enums, aliases, typedefs,
 template specializations, arrays, pointers, pointer-to-member types, or
@@ -379,7 +382,8 @@ A struct must have a name and at least one field. Field names must be unique. A 
 The struct name must be a normal identifier and must not be used as a value.
 
 Allowed field types are scalar types, `basic::String`, `basic::StatusCode`,
-`float` when `basic.math` is imported, and structs declared earlier.
+`float` when `basic.math` is imported, and structs declared earlier. A field
+of any other type is rejected with `BCPP-05-2-FIELD-TYPE`.
 
 `basic::Status` and result classes are not allowed as fields, because pending
 values (section 14.1) are tracked per variable. A struct can carry a
@@ -459,7 +463,8 @@ and `255U` are rejected.
 
 The checker rejects an integer literal whose value is outside `int` when the
 literal is used in an `int` value or initializer context. A `basic::byte`
-context must additionally be within 0 to 255. The minimum `int` is not written
+context must additionally be within 0 to 255. Both cases are rejected with
+`BCPP-06-1-RANGE`. The minimum `int` is not written
 by negating `2147483648`; use `basic::int_min` or another representable
 expression.
 
@@ -598,8 +603,11 @@ Implicit conversions between different profile types are rejected, including:
 Two implicit conversions are permitted, both from literals:
 
 - a string literal converts to `basic::String`, in an initialization, an
-  assignment, or an argument for a `basic::String` or `const basic::String&`
-  parameter (the length rule of section 6.3 applies);
+  assignment, an argument for a by-value `basic::String` parameter of an
+  application function, or an argument for a `basic::String` or
+  `const basic::String&` parameter of a library function (the length rule of
+  section 6.3 applies). The `const basic::String&` form exists only in library
+  signatures; application source cannot write it (section 9.4);
 - an integer literal in 0 to 255 converts to `basic::byte` in an
   initialization, an assignment, or an argument.
 
@@ -631,7 +639,7 @@ variadic functions.
 Each function has exactly one definition and no separate prototype. A
 function must be defined before it is called. Application function
 overloading is not available: no two functions share a name, and no function
-shares a name with a program struct.
+shares a name with a program struct (`BCPP-09-2-DUPLICATE-NAME`).
 
 A function must be defined before it is called, so the only possible call
 cycle is a function that calls itself. The checker rejects it
@@ -645,7 +653,8 @@ reachable.
 
 ### 9.3 `main`
 
-A program defines exactly one entry point, written exactly:
+A program defines exactly one entry point; a missing or second `main` is
+rejected with `BCPP-09-3-MAIN-COUNT`. It is written exactly:
 
 ```cpp
 auto main() -> int
@@ -771,7 +780,8 @@ Empty ranges are allowed when `start >= limit`.
 An `if` may declare one local in its initializer:
 
 ```cpp
-if (basic::IntResult result{read}; result.ok()) { ... }
+if (basic::IntResult result{basic::stdio::read_int(basic::stdio::in)};
+    result.ok()) { ... }
 ```
 
 The declared name is scoped to the `if` and its optional `else`.
@@ -1063,7 +1073,7 @@ A target configuration selects one termination mode.
 
 In reporting mode, a checked runtime error:
 
-1. flushes `basic.stdio::out` and `basic.stdio::err`, ignoring failures;
+1. flushes `basic::stdio::out` and `basic::stdio::err`, ignoring failures;
 2. writes an unbuffered diagnostic naming the error and source location when
    available;
 3. calls `_Exit(basic::runtime_error_status)`.
@@ -1791,7 +1801,10 @@ cover the `string_capacity` characters plus the length field and padding of
 maximum `string_capacity` of 1048576.
 
 Example values (informative) for a hosted 64-bit target in reporting mode and
-a Cortex-M0+ target in trap mode:
+a Cortex-M0+ target in trap mode. The table is partial: keys whose values
+depend on a target runtime, such as `runtime_stack_bytes`, `pool_alignment`,
+`pool_object_overhead_bytes`, and `files_max_open`, are left out until that
+runtime supplies them.
 
 | Key | Hosted target | Cortex-M0+ target |
 |---|---:|---:|
@@ -1975,7 +1988,9 @@ lengths: an integer literal or a `const int` local initialized from an integer
 literal. The capacity must be at least 1 and at most
 `basic::list::max_length`.
 
-A capacity outside the allowed range is rejected. The optional initial value,
+A capacity that is not such a constant is rejected with
+`BCPP-24-2-CAPACITY-CONST`, and one outside the allowed range with
+`BCPP-24-2-CAPACITY`. The optional initial value,
 when present, has the element type. A list's capacity never changes.
 
 Without an initial value the list is empty (`size()` is 0). With an initial
@@ -2187,7 +2202,8 @@ returns `invalid_argument` instead.
 
 ## Appendix A. Diagnostic identifiers
 
-A conforming checker reports each rejection and note with the identifier
+A conforming checker, or for the stack proof of section 20.5 the build,
+reports each rejection and note with the identifier
 listed here. Identifiers are stable names. The number inside an identifier is
 part of the name and need not match the section that states the rule; the area
 column names that section. In a message, `{0}`, `{1}`, and `{2}` are replaced
@@ -2214,12 +2230,13 @@ by the constructs, names, or quantities involved.
 | `BCPP-03-2-IMPORT-FORM` | 3.2 | error | imports must come first, once each, and include basic and basic.stdio |
 | `BCPP-03-3-SPELLING` | 3.3 | error | {0} is an alternative spelling or line splice and is not available |
 | `BCPP-03-3-RESERVED-NAME` | 3.3 | error | {0} is a reserved or predefined name |
-| `BCPP-04-2-FLOAT-GATE` | 4.4 | error | float is not available on this target; import basic.math |
-| `BCPP-05-1-KEYWORD` | 5.1 | error | {0} is not available in this language |
+| `BCPP-04-2-FLOAT-GATE` | 4.4 | error | float requires import basic.math |
+| `BCPP-05-1-KEYWORD` | 5.1 | error | type {0} is outside the type catalogue |
 | `BCPP-05-2-UNNAMED-STRUCT` | 5.2 | error | unnamed structs are not available |
 | `BCPP-05-2-EMPTY-STRUCT` | 5.2 | error | struct {0} must declare at least one field |
 | `BCPP-05-2-DUP-FIELD` | 5.2 | error | struct {0} declares field {1} twice |
 | `BCPP-05-2-FWD-STRUCT` | 5.2 | error | forward declaration of struct {0} is not available |
+| `BCPP-05-2-FIELD-TYPE` | 5.2 | error | struct field {0} has type {1}, which a field cannot have |
 | `BCPP-05-3-STRUCT-ASSIGN` | 5.3 | error | struct assignment is not available; assign the fields |
 | `BCPP-05-3-STRUCT-COMPARE` | 5.3 | error | struct comparison is not available; compare the fields |
 | `BCPP-05-4-STRUCT-VALUE` | 5.2 | error | struct {0} is not declared before this point |
@@ -2229,7 +2246,7 @@ by the constructs, names, or quantities involved.
 | `BCPP-06-1-DECIMAL-ONLY` | 6.1 | error | decimal literals must not carry a leading zero |
 | `BCPP-06-1-RADIX` | 6.1 | error | radix prefixes are 0b and 0x only; octal literals are not available |
 | `BCPP-06-1-SEPARATOR` | 6.1 | error | a digit separator must be between two digits of the literal |
-| `BCPP-06-1-RANGE` | 6.1 | error | integer literal {0} is outside the range of int |
+| `BCPP-06-1-RANGE` | 6.1 | error | integer literal {0} is outside the range of {1} |
 | `BCPP-06-2-CHAR-FORM` | 6.2 | error | a character literal must be one ASCII character |
 | `BCPP-06-2-STRING-FORM` | 6.3 | error | string literals must be narrow, single-line, unprefixed |
 | `BCPP-06-2-UDL` | 6.3 | error | user-defined literals are not available |
@@ -2239,15 +2256,14 @@ by the constructs, names, or quantities involved.
 | `BCPP-07-1-EMPTY-BRACES` | 7.1 | error | empty braces give a value type no value |
 | `BCPP-07-2-GLOBAL` | 7.2 | error | variables at file scope are not available |
 | `BCPP-07-2-SHADOW` | 7.2 | error | {0} shadows an outer declaration |
-| `BCPP-07-2-UNINIT` | 7.1 | error | {0} is not initialised |
+| `BCPP-07-2-UNINIT` | 7.1 | error | {0} is not initialized |
 | `BCPP-07-3-CONST-REASSIGN` | 7.3 | error | {0} is const and cannot be modified |
 | `BCPP-07-3-PARAM-MODIFY` | 7.3 | error | {0} is a parameter and cannot be modified; copy it into a local |
-| `BCPP-07-4-USING` | 3.3 | error | using declarations and directives are not available |
 | `BCPP-07-4-STRUCT-NAME` | 5.2 | error | {0} is a struct name and cannot be used as a value |
 | `BCPP-07-5-POSITIONAL-INIT` | 5.3 | error | positional struct initialization is not available; name the fields |
 | `BCPP-07-5-DESIGNATOR-ORDER` | 5.3 | error | designated initializers must name the fields in declaration order |
 | `BCPP-07-5-PARAM-FIELD-ASSIGN` | 5.3 | error | a struct parameter's fields cannot be assigned; copy it into a local |
-| `BCPP-08-1-CAST` | 8 | error | casts are not available; use the module functions in spec 17.5 |
+| `BCPP-08-1-CAST` | 8 | error | casts are not available; use the conversion functions of sections 17.5 and 19.3 |
 | `BCPP-08-1-IMPLICIT-CONV` | 8 | error | implicit conversion from {0} to {1} is not available |
 | `BCPP-08-1-NARROWING` | 8 | error | narrowing conversion from {0} to {1} is not available |
 | `BCPP-08-1-STRING-BOOL` | 8 | error | a string literal must never convert to bool |
@@ -2259,9 +2275,11 @@ by the constructs, names, or quantities involved.
 | `BCPP-09-2-CALL-BEFORE` | 9.2 | error | {0} is called before it is defined |
 | `BCPP-09-2-CALL-CYCLE` | 9.2 | error | {0} takes part in a call cycle |
 | `BCPP-09-2-DEFAULT-ARG` | 9.1 | error | default arguments are not available |
+| `BCPP-09-2-DUPLICATE-NAME` | 9.2 | error | {0} is already the name of a function or struct |
 | `BCPP-09-3-MAIN-SPELLING` | 9.3 | error | main must be written exactly as auto main() -> int |
 | `BCPP-09-3-MAIN-RETURN` | 9.3 | error | main must return basic::exit_code or an int literal |
 | `BCPP-09-3-MAIN-ARGS` | 9.3 | error | main takes no parameters |
+| `BCPP-09-3-MAIN-COUNT` | 9.3 | error | a program defines exactly one main |
 | `BCPP-09-4-REF-FORM` | 9.4 | error | the only reference is a documented resource parameter: T& name |
 | `BCPP-10-STATEMENT` | 10 | error | this statement form is not available |
 | `BCPP-10-1-FORM` | 10.3 | error | for must be written for (int i{lo}; i < hi; i = i + 1) |
@@ -2294,7 +2312,7 @@ by the constructs, names, or quantities involved.
 | `BCPP-14-2-UNGUARDED-VALUE` | 14.2 | error | {0} is read from a temporary result, which is never guarded |
 | `BCPP-18-1-STREAM-VALUE` | 18.1 | error | a stream cannot be assigned, copied, compared, or stored |
 | `BCPP-18-2-INSERT` | 18.2 | error | type {0} cannot be inserted into a stream |
-| `BCPP-18-5-READ-ARG` | 18.4 | error | a read function takes exactly basic.stdio.in |
+| `BCPP-18-5-READ-ARG` | 18.4 | error | a read function takes exactly basic::stdio::in |
 | `BCPP-18-6-EXTRACT` | 18.6 | error | the extraction operator is not available for {0}; use a read function |
 | `BCPP-18-6-INPUT-GUARD` | 18.6 | error | {0} is used without a guard on the input status |
 | `BCPP-19-2-NO-F-SUFFIX` | 19.2 | error | a float literal must carry the f suffix |
@@ -2312,16 +2330,17 @@ by the constructs, names, or quantities involved.
 | `BCPP-20-3-INDEX-CONST` | 20.3 | error | a provably out-of-range array index is rejected; index {0} against length {1} |
 | `BCPP-20-5-STORAGE` | 20.4 | error | the program's arrays need {0} bytes; the target supplies {1}{2} |
 | `BCPP-20-5-STACK` | 20.5 | error | the call path needs {0} bytes of stack; the target supplies {1}{2}; or, when no bound can be established: cannot establish a stack bound for {0} |
+| `BCPP-23-1-MEMBER` | 13.1 | error | {0} has no member {1} |
+| `BCPP-23-1-ARGUMENT` | 13.1, 23.3 | error | {0} has an argument list that is not documented or is out of range |
+| `BCPP-23-2-RESOURCE` | 23.1 | error | basic::Console is a resource and cannot be copied, assigned, returned, stored, or declared |
 | `BCPP-24-2-INIT-FORM` | 24.2 | error | a list is created with a capacity and an optional initial value |
 | `BCPP-24-2-CAPACITY` | 24.2 | error | a list capacity must be between 1 and {0} |
+| `BCPP-24-2-CAPACITY-CONST` | 24.2 | error | a list capacity must be an integer literal or a literal-initialized const int |
 | `BCPP-24-3-INDEX` | 24.3 | error | a list index must be an int expression |
 | `BCPP-24-3-INDEX-CONST` | 24.3 | error | a provably out-of-range list index is rejected; index {0} against capacity {1} |
 | `BCPP-24-4-NO-ASSIGN` | 24.4 | error | a list cannot be assigned, copied, returned, or stored in a struct |
 | `BCPP-24-4-NO-REF` | 24.4, 9.4 | error | a list reaches a function only as a basic::list reference parameter |
 | `BCPP-24-5-STORAGE` | 24.6 | error | the program's lists need {0} bytes; the target supplies {1}{2} |
-| `BCPP-23-1-MEMBER` | 13.1 | error | {0} has no member {1} |
-| `BCPP-23-1-ARGUMENT` | 13.1, 23.3 | error | {0} has an argument list that is not documented or is out of range |
-| `BCPP-23-2-RESOURCE` | 23.1 | error | basic::Console is a resource and cannot be copied, assigned, returned, stored, or declared |
 | `BCPP-25-1-NO-ASSIGN` | 25.1 | error | a file cannot be assigned, copied, returned, or stored in a struct |
 | `BCPP-25-1-MEMBER` | 13.1 | error | {0} has no member {1} |
 | `BCPP-25-1-ARGUMENT` | 13.1 | error | {0} is not documented for that argument list |
