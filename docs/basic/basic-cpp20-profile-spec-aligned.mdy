@@ -1,0 +1,1874 @@
+---
+mm: 1.3
+kind: doc
+name: basic.cpp C++20 profile specification, P3704-aligned revision
+file: basic-cpp20-profile-spec-aligned.md
+status: draft
+---
+
+# basic.cpp C++20 profile (P3704-aligned revision)
+
+This document is the aligned revision of `docs/basic-cpp20-profile-spec.md`,
+written against `docs/review-basic-cpp20-profile-spec-vs-p3704r1.md`. Changes
+relative to the reviewed spec:
+
+1. Section 1 now positions the spec as a profile in the sense of P3704R1 and
+   the P3589R3 framework, and states the guarantee set the rules enforce.
+2. Section 1.3 states the meaning-preservation rule precisely, and section
+   22.2 repeats it for the `checks` build mode.
+3. Section 1.4 states the two framework deviations outright: this profile has
+   no suppression mechanism, and its static guarantees are defined over a
+   closed one-unit program.
+4. "Target profile" is renamed **target configuration** (section 2). Driver
+   flag names and `.profile` file extensions are unchanged.
+5. Section 9.4 defines the one reference form application source may write,
+   the documented resource parameter; sections 5.1, 12, 13.2, 20.4, 24.4, 25.1,
+   and 26.3 and the `*-NO-REF` diagnostics are reworded to match. New
+   diagnostic `BCPP-09-4-REF-FORM`.
+6. `basic::String::data()` is removed from the profile-facing catalogue
+   (section 17.2).
+7. Result classes are excluded from struct fields explicitly (section 5.2).
+8. Appendix A fixes the area drift for `BCPP-20-5-*` and `BCPP-24-5-STORAGE`.
+9. A references section cites the profile papers.
+
+## 1. Scope and conformance
+
+### 1.1 Position
+
+This specification describes the currently implemented `basic.cpp` C++20 source
+and library profile. A program written in this profile is valid C++20 and may
+be compiled with a C++20 compiler that supports named modules, but only a
+program that also passes the profile checker is a conforming profile program.
+
+This is a profile in the sense of P3704R1, "What are profiles?": "a set of
+guarantees enforced at compile time and/or run time", implemented "by banning
+language features and libraries that could compromise its guarantees plus a
+set of libraries". The framework that would request and suppress such profiles
+is specified in P3589R3; this profile does not yet participate in it (section
+1.4).
+
+The profile serves the two overlapping aims the paper names: the teaching
+profile and the embedded/real-time profile. It is one profile for one domain;
+it is not proposed for standardization, and it makes no claim of composability
+with other profiles.
+
+The profile is not a translation layer. It does not reinterpret C++20 syntax.
+It is a whitelist enforced by a pre-compilation checker, plus fixed library,
+build, target-configuration, and runtime obligations.
+
+Normative terms:
+
+- **must** and **must not** state requirements.
+- **rejected** means the checker issues a fatal diagnostic and the program is
+  not built.
+- **note** means the checker issues a non-fatal diagnostic.
+- A **target configuration** selects the target's numeric limits, character
+  set, module set, termination mode, and runtime statuses.
+
+A conforming implementation:
+
+- uses a real C++20 front end for parsing, type checking, and module
+  compilation;
+- runs the profile checker before compilation and rejects every construct
+  outside this specification;
+- builds application `.bcpp` source as C++20 with named modules;
+- supplies the core modules required by section 4;
+- supplies exactly the modules named in the selected target configuration;
+- builds every `int` arithmetic operation with checked arithmetic;
+- uses the termination mode named by the target configuration;
+- exposes module limits from the same target configuration read by the checker
+  and the build.
+
+### 1.2 Guarantees
+
+A profile is defined first by what it guarantees, then by the rules that
+deliver the guarantee. A conforming profile program has all of:
+
+| Guarantee | Enforced by |
+|---|---|
+| G1. Type safety: every object is accessed according to its definition; no implicit conversion and no cast | 5, 7, 8, 11 |
+| G2. Guaranteed initialization: no value is read before it is set | 7.1, 14.1, 18.6 |
+| G3. No unchecked subscripting: out-of-range indexing is rejected statically where provable, and is a checked runtime error otherwise | 15, 20.3, 24.3 |
+| G4. Checked arithmetic: no silent signed overflow, no division by zero, no silent `float` divide by zero | 11.1, 11.5, 15, 19.4 |
+| G5. No free store: no `new`, `delete`, or allocation; bounded pool and stack use, proven before the build where possible | 12, 20.4, 24.6, 22.3 |
+| G6. Resource safety: file handles and timers are released at scope end; no handle or pool leak is observable past scope exit | 13.2, 25.1, 26.3 |
+| G7. No dangling: the program language has no pointers and no storable reference; a borrowed resource reference cannot escape its scope | 5.1, 9.4, 13.2 |
+| G8. Fallible operations cannot be ignored: a status or result must be used; an `ok()` guard must dominate every `value()`; input-tainted locals require an input guard | 14, 18.6, 18.7 |
+| G9. Bounded blocking: every delay and wait has a target cap; an over-long wait never blocks | 26.2 |
+| G10. One floating semantics: IEEE 754 binary32 with round-to-nearest-even on every target; the FPU configuration is fixed by the build | 19.4, 22.2 |
+| G11. Determinate termination: every checked runtime error ends with the target's `runtime_error_status` or a trap; output failure ends with `output_error_status` | 16, 18.5 |
+| G12. No data races: the profile supplies no threads, no atomics, and no asynchronous facility | 12 |
+
+The guarantee list is normative. The rest of this document is the rule set that
+delivers it.
+
+### 1.3 Meaning preservation
+
+A profile must not change the meaning of a program except to give meaning to
+behavior that ISO C++20 leaves undefined or erroneous. This profile observes
+that rule exactly:
+
+- Profile application source is an ordinary C++20 translation unit. It compiles
+  unchanged under any C++20 compiler with named modules that supplies the
+  modules of this specification, and its defined behavior is then the defined
+  behavior recorded here.
+- The profile adds meaning only to operations that are undefined or erroneous
+  in ISO C++20: signed `int` overflow, division or remainder by zero,
+  negation of `int` minimum, out-of-range access, reading `value()` on a
+  failed result, reading an unguarded input-tainted local, `float` division by
+  zero, and an out-of-range exit status. Sections 15 and 16 fix what then
+  happens.
+- The checked operations unit of section 22.2 supplies exactly this added
+  meaning. It never changes the defined behavior of the source.
+
+### 1.4 Enforcement limits
+
+Two properties of this profile deviate from the general Profiles framework and
+are stated here so that they are choices, not oversights.
+
+- **No suppression.** The framework provides for suppressing a profile where
+  necessary. This profile offers no suppression mechanism, no exemption
+  annotation, and no escape hatch. A rejected construct stays rejected,
+  because for the profile's teaching users a suppression point is the hole the
+  whole profile exists to close. A program that needs an excluded construct is
+  not a `basic.cpp` program and is written as ordinary C++20 instead.
+- **Closed program scope.** The framework notes that profiles are "not
+  whole-program analysis"; that claim concerns profiles meant to be turned on
+  inside existing codebases. This profile is the opposite design: it requires
+  the whole program to be one application unit (section 3.1) and states its
+  static guarantees over that closed unit. Call-graph order and cycle checks,
+  storage peaks, stack bounds, and guard dominance are whole-unit analyses,
+  sound because the unit is closed. The profile is not intended for gradual
+  adoption into existing source.
+
+Use of the profile remains opt-in in the framework's sense: nothing about
+ordinary C++20 code, tools, or builds changes by the profile's existence.
+
+## 2. Terms
+
+- **Application source**: the single program file, using extension `.bcpp`.
+- **Checker**: the profile checker run by `basicpp` before compilation.
+- **Core module**: a module supplied for every profile program: `basic` and
+  `basic.stdio`.
+- **Standard module**: a profile library module that may be imported without a
+  target capability claim. The implemented standard modules are `basic.math`,
+  `basic.array`, and `basic.list`. The selected target configuration decides
+  whether the module is supplied for a particular target.
+- **Target module**: a module whose presence depends on the selected target
+  and sandbox policy, currently `basic.console`, `basic.files`, and
+  `basic.time`.
+- **Runtime module**: `basic.runtime` is internal profile support. A program
+  may not import it directly unless the selected target configuration
+  explicitly supplies it as program-facing.
+- **Target configuration**: the per-target setting of numeric limits, character
+  set, module set, termination mode, and runtime statuses, read identically by
+  the checker and the build. The driver option is still named `--profile` and
+  configuration files still carry the `.profile` extension; the normative term
+  is *target configuration*, to keep *profile* for the rule set of section 1.
+- **Value type**: a type that may be copied, initialized, assigned when allowed,
+  passed by value, and returned by value.
+- **Resource type**: a type representing a limited program-owned capability or
+  pool allocation, such as `basic::File`, `basic::time::Timer`, array classes,
+  and list classes.
+- **Documented resource parameter**: the only reference form application source
+  may write; see section 9.4.
+- **Library name**: a name under `basic`, `basic::stdio`, `basic::math`,
+  `basic::array`, `basic::list`, `basic::console`, `basic::files`, or
+  `basic::time`.
+
+## 3. Program structure and imports
+
+### 3.1 One application unit
+
+A profile program consists of exactly one application translation unit. The
+file extension is `.bcpp`, and the build treats it as C++20 source. The whole
+program is this one unit; the whole-unit scope is part of the enforcement model
+of section 1.4.
+
+Application source must not declare a named module, export a declaration,
+define a module partition, or split application code across files. The checker
+rejects:
+
+- `module;`
+- `module` sections;
+- `export` declarations;
+- `export *;`
+
+The build treats one positional `.bcpp` source file as the whole program.
+
+### 3.2 Imports
+
+Application source may use only named module imports.
+
+Required and permitted imports are named directly:
+
+```cpp
+import basic;
+import basic.stdio;
+```
+
+The checker rejects:
+
+- `#include` as a preprocessing directive;
+- header-unit imports such as `import <iostream>;`;
+- header-name imports such as `import "local.h";`;
+- `import std;`;
+- `import *;`;
+- imports of modules not supplied by the selected target configuration.
+
+The diagnostic for an unsupplied module names the module and the target.
+
+A program importing only `basic` and `basic.stdio` must build on any target
+that supplies those core modules.
+
+### 3.3 Preprocessing and namespace controls
+
+Application source has no preprocessor directives and no textual headers. The
+checker rejects any `#` token.
+
+The build must not inject application-specific macros. Compiler options that
+implement checked arithmetic, checked floating behavior, or target
+configuration values are build configuration, not application macros.
+
+Application source must not use namespace declarations, namespace definitions,
+inline namespaces, nested namespace definitions, namespace aliases, using
+declarations, using directives, or `using enum`.
+
+## 4. Module supply and feature gates
+
+### 4.1 Core modules
+
+Every conforming program imports the core modules:
+
+| Module | Purpose |
+|---|---|
+| `basic` | core values, result classes, status codes, conversions, exit statuses |
+| `basic.stdio` | standard input, output, error streams, stream status, text/integer/byte/char input |
+
+A program must import these modules before using their names.
+
+### 4.2 Standard modules
+
+The implemented standard modules are:
+
+| Module | Enables | Notes |
+|---|---|---|
+| `basic.math` | `float`, floating literals/operators, float conversions and I/O | required before any `float` spelling |
+| `basic.array` | fixed-length bounded arrays | arrays are resources |
+| `basic.list` | fixed-capacity growable lists | lists are resources |
+
+The target configuration's `modules` list is authoritative for whether an
+import is accepted. A test configuration may omit a module to exercise the
+unsupplied-module rule.
+
+`basic.array::Float` and `basic.list::Float` require `basic.math` to be
+imported.
+
+### 4.3 Target modules
+
+Target modules are present only when the selected target supplies them.
+Current implemented target modules are:
+
+| Module | Capability | Sandbox needed |
+|---|---|---|
+| `basic.console` | interactive terminal control | no |
+| `basic.files` | path access | yes |
+| `basic.time` | clock, delay, timer | no |
+
+A module omitted from a target configuration is rejected at import time. A
+capability module whose operations are denied by the sandbox is still accepted
+at import time; the denial is a runtime status, normally
+`basic::StatusCode::permission`.
+
+### 4.4 `float` gate
+
+The `float` keyword and every floating literal are rejected in a program that
+does not import `basic.math`.
+
+## 5. Types and structs
+
+### 5.1 Type catalogue
+
+Application source may name only:
+
+| Type | Kind | Notes |
+|---|---|---|
+| `void` | type | function result type only |
+| `bool` | value | conditions must be `bool` |
+| `char` | value | 8-bit execution code unit |
+| `int` | value | signed 32-bit |
+| `basic::byte` | value | unsigned 8-bit value, not `std::byte` |
+| `basic::String` | value | bounded UTF-8 text value |
+| `basic::Status` | value | status value |
+| result classes | value | `basic::IntResult`, `basic::ByteResult`, `basic::CharResult`, `basic::StringResult`, `basic::math::FloatResult` |
+| `float` | value | only with `basic.math` |
+| program struct | value | declared by the program |
+| array class | resource | only with `basic.array` |
+| list class | resource | only with `basic.list` |
+| `basic::File` | resource | only with `basic.files` |
+| `basic::time::Timer` | resource | only with `basic.time` |
+| `basic::Console` | resource singleton | only with `basic.console` |
+
+Application source must not define classes, unions, enums, aliases, typedefs,
+template specializations, arrays, pointers, pointer-to-member types, or
+references; the only reference type it may write is the documented resource
+parameter of section 9.4.
+
+The checker rejects:
+
+- `class`, `union`, and `enum` declarations;
+- templates;
+- pointer types and pointer-to-member types;
+- reference types other than documented resource parameters (section 9.4);
+- use of the `std::` namespace;
+- type spellings outside the catalogue.
+
+### 5.2 Struct declarations
+
+A program struct is a data-only value type. Structs are declared at global
+scope before first use. There are no forward declarations.
+
+A struct must have a name and at least one field. Field names must be unique.
+The struct name must be a normal identifier and must not be used as a value.
+
+Allowed field types are scalar types, `basic::String`, `basic::Status`,
+`float` when `basic.math` is imported, and structs declared earlier.
+
+Result classes are not allowed as fields. A result class may appear only as a
+local, an `if`-initializer variable, or a function return value, under the
+guard rules of sections 14.2 and 17.4.
+
+Struct fields must not be:
+
+- resource types;
+- array or list classes;
+- `basic::File`;
+- `basic::time::Timer`;
+- result classes;
+- pointers or references;
+- C arrays;
+- `const`, `static`, `mutable`, or bit-fields.
+
+Structs must not have member functions, constructors, destructors, operators,
+conversion functions, access specifiers, base classes, friends, nested types,
+templates, or static members.
+
+A struct must not contain a value of its own type. A field may name only a
+struct already declared before the field's struct.
+
+### 5.3 Struct values
+
+Struct objects are stack values. They may be locals, `if`-initializer
+variables, parameters, return values, and fields of later structs.
+
+Struct initialization uses one of:
+
+- `Point{}` for the declared defaults;
+- copy initialization from one value of the same struct type;
+- a designated initializer list.
+
+Designated fields may be named in declaration order, each at most once. Omitted
+fields keep their defaults. Nested designated initializer lists follow the same
+rules for the field's struct type.
+
+Positional aggregate initialization is rejected and produces
+`BCPP-07-5-POSITIONAL-INIT`. Out-of-order designated fields are rejected and
+produce `BCPP-07-5-DESIGNATOR-ORDER`. Whole-struct assignment is rejected and
+produces `BCPP-05-3-STRUCT-ASSIGN`. Assign the fields individually.
+
+Field access uses `.`. Data-member access is allowed only on program structs,
+not on predefined library classes.
+
+A struct parameter is read-only. Assigning to a struct parameter or assigning
+to a field of a struct parameter is rejected. To change a struct parameter,
+copy it into a local, assign the local's fields, and return a changed value if
+needed.
+
+Whole-struct comparison is rejected. Compare fields individually.
+
+## 6. Literals
+
+### 6.1 Integer literals
+
+Integer literals may be decimal, binary, or hexadecimal.
+
+Allowed prefixes are `0b`, `0B`, `0x`, and `0X`. Leading-zero octal literals
+are rejected. `0` is the only decimal spelling that starts with zero.
+
+Digit separators are allowed only between two digits of the literal.
+
+No integer suffix is allowed in any spelling, case, or order. Suffix detection
+is radix-based: after reading the longest valid digit run for the radix, any
+remaining letter is a suffix. Thus `0xFF` and `0x1a` are valid, while `0xFFu`
+and `255U` are rejected.
+
+The checker rejects an integer literal whose value is outside `int` when the
+literal is used in an `int` value or initializer context. A `basic::byte`
+context must additionally be within 0 to 255. The minimum `int` is not written
+by negating `2147483648`; use `basic::int_min` or another representable
+expression.
+
+Octal literals are not notes. A leading-zero decimal-looking literal is
+rejected with `BCPP-06-1-DECIMAL-ONLY`, and an unsupported radix prefix such
+as `0o` is rejected with `BCPP-06-1-RADIX`.
+
+### 6.2 Character literals
+
+A character literal must denote exactly one 8-bit execution code unit.
+
+Allowed forms are one ASCII character, a simple escape, or a hex escape.
+Non-ASCII content bytes and multi-character literals are rejected.
+
+The profile assumes an ASCII-compatible execution character set. Simple escape
+characters include `\a`, `\b`, `\f`, `\n`, `\r`, `\t`, `\v`, `\\`, `\'`, `\"`,
+`\?`, and `\0`.
+
+### 6.3 String literals
+
+A string literal is a plain narrow single-line literal. Encoding prefixes
+(`u8`, `u`, `U`, `L`), raw strings, and user-defined literals are rejected.
+
+The checker does not compare a string literal's length against
+`basic::string_capacity`. When a literal initializes or assigns a
+`basic::String`, the implementation stores at most `string_capacity` code
+units. Direct insertion of a literal writes the literal's characters.
+Operations that create a `basic::String` from input or report status return
+`capacity` when a token or line would not fit.
+
+### 6.4 Floating literals
+
+Floating literals are rejected unless `basic.math` is imported. When
+permitted, they follow section 19.2.
+
+## 7. Declarations and initialization
+
+### 7.1 Local declarations
+
+Every scalar or value declaration must name an explicit type and provide an
+explicit initializer.
+
+Accepted forms are:
+
+```cpp
+int count{0};
+int total = 0;
+```
+
+The checker rejects:
+
+- uninitialized variables;
+- empty braces for scalar or ordinary value types;
+- parenthesized initialization;
+- `auto` variables;
+- multiple declarations in one statement;
+- implicit type deduction.
+
+Empty braces are accepted only as documented creation shapes for types whose
+library default construction is the creation form, such as a default struct,
+`basic::File`, or `basic::time::Timer`.
+
+### 7.2 Scope and globals
+
+Application programs have no file-scope variables and no static local
+variables. All non-struct, non-function names are locals, parameters, loop
+variables, or `if`-initializer variables.
+
+A local declaration that shadows a visible parameter, local, loop variable, or
+`if`-initializer variable is rejected.
+
+### 7.3 Parameters and constants
+
+Parameters have explicit types and are read-only. Parameters cannot be
+assigned. A resource parameter (section 9.4) is the documented exception to
+read-only: operations that write through the resource act on the argument.
+
+`const` locals are constants. Reassigning a `const` local is rejected.
+
+## 8. Conversions
+
+Implicit conversions between different profile types are rejected, including:
+
+- `int` to `bool` and `bool` to `int`;
+- `char` to `int`;
+- arithmetic narrowing;
+- `int` to `basic::byte` where the literal or expression is not in range;
+- `float` to `int`;
+- `float` to `basic::byte` or `char`;
+- string literal to `bool`.
+
+Casts are rejected. Use the named conversion functions in sections 17 and 19.
+
+## 9. Functions
+
+### 9.1 Function spelling
+
+Every function, including `main`, must be written in trailing-return form:
+
+```cpp
+auto helper(int x) -> int { ... }
+```
+
+A leading return-type spelling such as `int helper(int x)` is rejected with
+`BCPP-09-1-TRAILING-ONLY`.
+
+`auto` is allowed only as the introducer for a trailing-return function
+definition. Deduced return types and `decltype` are rejected.
+
+Parameter types must be explicit. There are no default arguments and no
+variadic functions.
+
+### 9.2 Definition order and calls
+
+Each function has exactly one definition and no separate prototype. A
+function must be defined before it is called. Application function
+overloading is not available.
+
+Recursion and mutual recursion cycles are rejected. The checker names call
+cycles.
+
+Every path through a non-`void` function must return explicitly. Falling off
+the end of a non-`void` function is rejected.
+
+### 9.3 `main`
+
+A program defines exactly one entry point, written exactly:
+
+```cpp
+auto main() -> int
+```
+
+Any other spelling, including a leading `int main()` form, any parameter list,
+`void main`, or a return type other than `int`, is rejected.
+
+Every return in `main` must be either:
+
+- a bare integer literal in range 0 to 255; or
+- `basic::exit_code(expression)`.
+
+Parenthesized literals, unary minus, literals inside expressions, ordinary
+`int` variables, and `float` expressions are rejected in `main` return
+statements. `basic::exit_code` checks at runtime that its argument is in 0 to
+255.
+
+### 9.4 Documented resource parameters
+
+A function may accept a resource without copying it. The only reference type
+application source may write is the **documented resource parameter**, written
+exactly:
+
+```cpp
+auto fill(basic::array::Int& a) -> void { ... }
+```
+
+That is, the parameter type is `T&`, where `T` is `basic::File`,
+`basic::time::Timer`, or an array or list class supplied by the target
+configuration, and `basic.math` is imported when `T` is a `Float` element
+class.
+
+- No other reference form may be written: no reference locals, fields, return
+  types, parameters, or function types other than the form above; no `const
+  T&` parameter; no reference to a value type.
+- The reference binds a named resource object at the call site. The object's
+  scope must strictly contain the call, and the aliasing rule of section 13.2
+  applies to every call.
+- A resource parameter is borrowed: it may be used through the documented
+  operations of its module, and it must not be returned, stored, copied, or
+  assigned.
+- An ill-formed reference parameter is rejected with `BCPP-09-4-REF-FORM`.
+
+This is the only way a resource reaches a function; sections 13.2, 20.4, 24.4,
+25.1, and 26.3 state the per-module forms.
+
+## 10. Statements
+
+### 10.1 Permitted statements
+
+The permitted statement forms are:
+
+- local declarations;
+- assignment to a mutable local or field;
+- expression statements;
+- `if`;
+- `if` with one initializer declaration;
+- `else`;
+- `while`;
+- one permitted counted `for` loop;
+- `break`;
+- `continue`;
+- `return`.
+
+`switch`, `goto`, labels, range-based `for`, and every other statement form
+are rejected.
+
+### 10.2 Conditions
+
+Conditions in `if` and `while` must be `bool` expressions. A string literal is
+never converted to `bool`.
+
+A `while` condition must not be a constant literal.
+
+### 10.3 Counted `for`
+
+The only permitted `for` form is:
+
+```cpp
+for (int i{start}; i < limit; i = i + 1) { ... }
+```
+
+The loop variable has type `int`, is loop-local, and enters with `start`. The
+step is the literal 1. The form may use either `int i{start}` or
+`int i = start` for the initialization.
+
+`start` and `limit` are evaluated when the loop begins. They must be:
+
+- an integer literal;
+- a `const int` local initialized from an integer literal;
+- an `int` parameter.
+
+The loop variable must not be assigned in the loop body. Loop nesting is
+limited to three levels.
+
+If the entry value is an out-of-range integer literal, the checker rejects
+the program. Empty ranges are allowed when `start >= limit`.
+
+### 10.4 `if` with initializer
+
+An `if` may declare one local in its initializer:
+
+```cpp
+if (basic::IntResult result{read}; result.ok()) { ... }
+```
+
+The declared name is scoped to the `if` and its optional `else`.
+
+## 11. Operators
+
+Both operands of a binary operator must have the same permitted type.
+
+### 11.1 `int`
+
+Permitted:
+
+| Operator group | Operators |
+|---|---|
+| arithmetic | `+ - * / %` |
+| unary | `-` |
+| comparison | `== != < <= > >=` |
+
+All `int` arithmetic is checked as described in section 15.
+
+### 11.2 `basic::byte`
+
+Permitted comparisons are `== != < <= > >=` between two `basic::byte`
+operands. No arithmetic on `basic::byte` is permitted.
+
+### 11.3 `char`
+
+Permitted comparisons are `== !=` between two `char` operands. Arithmetic and
+ordering comparisons on `char` are rejected. Ordering that needs the numeric
+code value uses `basic::char_code`.
+
+### 11.4 `bool`
+
+Permitted:
+
+- `&&`, `||`, and `!`;
+- `== !=` between two `bool` operands.
+
+Other operators on `bool` are rejected.
+
+### 11.5 `float`
+
+When `basic.math` is imported, permitted operators are:
+
+- binary `+ - * /`;
+- unary `-`;
+- `== != < <= > >=`.
+
+`%` is not permitted for `float`. Exact `==` and `!=` between two `float`
+operands produce a non-fatal note.
+
+### 11.6 Library operations
+
+`<<` and `>>` are library operations for streams and documented value types.
+They are not overloads that application code may define. The subscript
+operator, application operator overloading, increment, decrement, compound
+assignment, comma, conditional operator, bitwise operators, `&&`/`||` on
+non-`bool`, and other operators are rejected.
+
+## 12. Excluded C++20 constructs
+
+The checker uses a whitelist. Constructs not described by this specification
+are rejected. In particular:
+
+- exceptions and `try`/`catch`;
+- pointers and pointer-to-member types; references other than documented
+  resource parameters (section 9.4);
+- templates;
+- `new`, `delete`, and allocation;
+- `sizeof`, `alignof`, `alignas`, `noexcept`, `extern`, `static`, `mutable`,
+  `explicit`, `inline`, `constexpr`, `consteval`, `constinit`, `register`,
+  `thread_local`, `asm`, coroutines, and `requires`;
+- namespaces and namespace aliases;
+- attributes;
+- function pointers, callbacks, and callable objects;
+- `switch`;
+- `goto`;
+- `std::` names;
+- structured bindings;
+- range-based `for`;
+- attributes in application code;
+- user-defined literals.
+
+## 13. Library objects and resources
+
+### 13.1 Predefined classes
+
+Predefined library classes expose only documented methods. There is no
+property syntax. Accessing a data member of a predefined class is rejected.
+Calling a method not documented for the receiver, or calling a documented
+method with an argument list not documented, is rejected.
+
+Module-specific argument and member diagnostics include `BCPP-13-1-MEMBER`,
+`BCPP-13-1-ARGUMENT`, `BCPP-23-1-MEMBER`, `BCPP-23-1-ARGUMENT`,
+`BCPP-25-1-MEMBER`, `BCPP-25-1-ARGUMENT`, `BCPP-26-1-MEMBER`, and
+`BCPP-26-1-ARGUMENT`.
+
+### 13.2 Resource rules
+
+`basic::File`, `basic::time::Timer`, `basic::array` classes, and `basic::list`
+classes are resources.
+
+A resource may be declared as a local variable. It must not be:
+
+- global or static;
+- stored in a struct field;
+- returned by value;
+- copied or assigned;
+- passed by value.
+
+A resource may be passed to an application function only in the documented
+resource parameter form of section 9.4. A single call must not pass the same
+resource object to two reference parameters.
+
+A resource's lifetime ends at the end of its local scope. The implementation
+releases pool storage and closes handles as required by its module. A
+reference parameter is valid only while its argument's scope is open, so no
+reference to a resource can outlive the resource; this is how guarantee G7 is
+delivered without an invalidation analysis.
+
+`basic::Console` is different from the declarable resources. The module owns
+its single console object. Application source must not declare, construct,
+copy, assign, return, store, or parameterize an object of type
+`basic::Console`.
+
+Stream objects are also library-owned singletons. They cannot be named as
+variables, assigned, copied, compared, stored, or passed.
+
+## 14. Errors, statuses, and results
+
+### 14.1 Fallible operations
+
+A fallible operation returns either `basic::Status` or one of the result
+classes.
+
+Library fallible calls are marked so that discarding their status or result is
+rejected. A result is used when it is:
+
+- initialized into a local and later checked;
+- checked directly in a condition;
+- returned; or
+- otherwise consumed by a documented profile operation.
+
+There is no hidden global last-error model.
+
+### 14.2 Result guards
+
+Every result class has `ok()`, `status()`, and `value()`.
+
+`value()` must be guarded by a successful `ok()` check on the same result
+variable. The check must dominate the `value()` call, and no path from the
+check to the use may assign the result variable.
+
+A copy of a result is a new variable and needs its own guard. A call to
+`value()` on a temporary result is never guarded and is rejected.
+
+`ok()` in a condition may control a branch; `value()` is guarded only in the
+branch where the check is true. A guard that rules the current path out and is
+then bypassed is diagnosed.
+
+Reaching `value()` on a failed result at runtime is a checked runtime error.
+
+## 15. Checked arithmetic and checked runtime errors
+
+Conformance requires generated checked integer arithmetic. The implementation
+may generate an auxiliary program unit and a checked operations unit, but
+source programs see ordinary profile source, and the generated units supply
+only the added meaning of section 1.3.
+
+The following are checked runtime errors in reporting mode and trap behavior
+in trap mode:
+
+- signed `int` addition overflow;
+- signed `int` subtraction overflow;
+- signed `int` multiplication overflow;
+- `int` division by zero;
+- `int` remainder by zero;
+- `int / -1` when `int` is the minimum signed value;
+- `int % -1` when `int` is the minimum signed value;
+- negation of `int` minimum;
+- `float` division by zero when `basic.math` is used;
+- `basic::exit_code` argument outside 0 to 255;
+- `value()` reached on a failed result;
+- array or list index outside the documented runtime bound;
+- array or list capacity or length outside the target bound when reached at
+  runtime;
+- module pool exhaustion;
+- other internal checked runtime conditions emitted by the runtime.
+
+Checked arithmetic must not be removed by optimization. `trapv` and `ubsan`
+are diagnostic oracles for development and conformance testing; they are not
+the ordinary conformance checked mode described by this profile.
+
+## 16. Termination
+
+A target configuration selects one termination mode.
+
+### 16.1 Reporting mode
+
+In reporting mode, a checked runtime error:
+
+1. flushes `basic.stdio::out` and `basic.stdio::err`, ignoring failures;
+2. writes an unbuffered diagnostic naming the error and source location when
+   available;
+3. calls `_Exit(basic::runtime_error_status)`.
+
+Runtime diagnostics are written through a low-level unbuffered path and must
+not use normal buffered stream insertion or allocate.
+
+### 16.2 Trap mode
+
+In trap mode, a checked runtime error causes an abnormal process trap. The
+profile runtime does not write an in-process diagnostic and does not return an
+in-process status. The runner, emulator, or debugger must report the abnormal
+termination as a profile runtime error.
+
+`err` must be unbuffered on every target. In trap mode, `out` must be
+unbuffered or line-buffered on a terminal so completed lines can survive.
+
+### 16.3 Exit statuses
+
+The target configuration provides:
+
+- `runtime_error_status`: status used after a checked runtime error in
+  reporting mode;
+- `output_error_status`: status used after output failure on normal
+  termination.
+
+Recommended host values are 70 and 74. Current host configurations use 70 and
+74.
+
+## 17. Module `basic`
+
+### 17.1 Constants
+
+| Name | Type | Meaning |
+|---|---|---|
+| `basic::int_min` | `int` | minimum `int` value |
+| `basic::int_max` | `int` | maximum `int` value |
+| `basic::runtime_error_status` | `int` | reporting-mode checked-error status |
+| `basic::output_error_status` | `int` | normal-termination output-error status |
+| `basic::string_capacity` | `int` | maximum stored `basic::String` length in code units |
+
+### 17.2 `basic::String`
+
+`basic::String` is a non-template fixed-capacity UTF-8 text value. It has no
+dynamic allocation.
+
+| Member or function | Result | Meaning |
+|---|---|---|
+| `String()` | constructor | empty string |
+| `String(const char*)` | constructor | initialize from literal; stored length capped by capacity |
+| `operator=(const char*)` | `String&` | assign literal; stored length capped by capacity |
+| `length()` | `int` | current length in code units |
+| `capacity()` | `int` | target capacity |
+| `is_empty()` | `bool` | true when length is zero |
+| `equals(const String&)` | `bool` | compare content |
+| `append(const String&)` | `Status` | append; failure leaves string unchanged |
+| `append(char)` | `Status` | append one code unit; failure leaves string unchanged |
+| `char_at(int)` | `CharResult` | code unit at index; `range` when outside |
+
+`append` failures return `basic::StatusCode::capacity`. Index failures return
+`basic::StatusCode::range`. A capacity failure must not alter the target
+string.
+
+The module keeps an internal buffer view for the stream implementation. That
+view is library-internal, uses a pointer type, and is not part of the
+profile-facing interface; application source cannot name it.
+
+### 17.3 Status
+
+`basic::StatusCode` has exactly these enumerators:
+
+| Enumerator | Meaning |
+|---|---|
+| `ok` | success |
+| `range` | value outside permitted range |
+| `capacity` | value or token too large for storage |
+| `format` | malformed text or input token |
+| `end_of_input` | input ended |
+| `io_error` | device or system failure |
+| `unsupported` | capability absent |
+| `permission` | sandbox or permission denied |
+| `timeout` | operation timed out |
+| `not_found` | named object absent |
+| `already_exists` | creation target already exists |
+| `busy` | resource already held or table exhausted |
+| `invalid_argument` | argument rejected by the module |
+
+`basic::Status` has `ok()` and `code()`. `basic::success()` returns an `ok`
+status. `basic::description(StatusCode)` returns a short description used by
+stream insertion.
+
+### 17.4 Result classes
+
+Core result classes are:
+
+- `basic::IntResult`;
+- `basic::ByteResult`;
+- `basic::CharResult`;
+- `basic::StringResult`.
+
+Each has:
+
+| Member | Result | Meaning |
+|---|---|---|
+| `ok()` | `bool` | true when status is `ok` |
+| `status()` | `basic::Status` | the failure status |
+| `value()` | represented value | guarded use; checked runtime error on failure |
+
+Result classes are value types but must obey the guard rules of section 14.2.
+
+### 17.5 Conversions and classifiers
+
+| Function | Result | Meaning |
+|---|---|---|
+| `basic::to_int(basic::byte)` | `int` | widen byte to int |
+| `basic::to_byte(int)` | `ByteResult` | check 0 to 255 |
+| `basic::char_code(char)` | `int` | 0 to 255 execution code value |
+| `basic::to_char(int)` | `CharResult` | check 0 to 255 |
+| `basic::to_string(int)` | `StringResult` | render decimal `int`; `capacity` only |
+| `basic::parse_int(const String&)` | `IntResult` | parse signed decimal token |
+| `basic::is_digit(char)` | `bool` | ASCII digit only |
+| `basic::is_letter(char)` | `bool` | ASCII letter only |
+| `basic::is_space(char)` | `bool` | ASCII space-like only |
+
+Character classifiers are locale-free. Code values 128 to 255 are never digit,
+letter, or space.
+
+### 17.6 `exit_code`
+
+`basic::exit_code(int)` returns an `int` suitable for `main` return. If its
+argument is outside 0 to 255, reaching it is a checked runtime error.
+
+## 18. Module `basic.stdio`
+
+### 18.1 Streams
+
+`basic.stdio` provides three module-owned singleton streams:
+
+```cpp
+import basic.stdio;
+
+// basic::stdio::out, basic::stdio::err, basic::stdio::in
+```
+
+A program must not name `basic::stdio::Stream`, construct a stream, assign a
+stream, copy a stream, compare a stream, store a stream, or pass a stream to a
+function.
+
+`err` is unbuffered. Each insertion reaches the device before the insertion
+returns. `out` may be buffered; the host implementation buffers it and flushes
+at documented points.
+
+`basic::stdio::endl` writes a newline and flushes.
+
+### 18.2 Insertion
+
+Insertion is documented for:
+
+- `bool`: `true` or `false`;
+- `char`: the code unit;
+- `int`: decimal text;
+- `basic::byte`: decimal text;
+- string literals: the literal characters;
+- `basic::String`: the stored contents;
+- `basic::Status`: the short description of the status code;
+- core result classes: the value when `ok()`, otherwise the status
+  description;
+- `basic::stdio::endl`: newline and flush.
+
+`basic.math` adds insertion for `float`.
+
+Insertion failure is sticky. Once a stream has failed, later insertions on
+that stream are discarded.
+
+### 18.3 Output status
+
+`basic::stdio::status(stream)` returns the stream's `basic::Status`. Output
+failure is never silently ignored. Programs may check output status, but they
+do not change exit status merely by checking.
+
+The section 18.5 exit-time output check is what turns output failure into
+`basic::output_error_status`.
+
+### 18.4 Input functions
+
+The preferred input functions are:
+
+| Function | Result | Skips leading whitespace |
+|---|---|---|
+| `read_int(in)` | `basic::IntResult` | yes |
+| `read_byte(in)` | `basic::ByteResult` | yes |
+| `read_char(in)` | `basic::CharResult` | no |
+| `read_word(in)` | `basic::StringResult` | yes |
+| `read_line(in)` | `basic::StringResult` | no |
+
+`read_int`, `read_byte`, and `read_word` skip leading whitespace. `read_char`
+and `read_line` do not. `read_word` returns the next whitespace-delimited
+token. `read_line` returns the rest of the current line without the newline.
+
+`read_byte` accepts an optional sign followed by decimal digits, and accepts
+the unsigned values 0 to 255. `read_int` accepts an optional sign followed by
+decimal digits. A token too long for `basic::String` returns `capacity`. A
+malformed token returns `format`. A value out of range returns `range`.
+
+### 18.5 Output failure and normal termination
+
+On normal termination, after `main` returns, the profile runtime flushes
+`out`. If that flush fails, or if `out` was already failed, the runtime
+flushes `err` ignoring failure, writes an unbuffered output diagnostic, and
+calls `_Exit(basic::output_error_status)`.
+
+That output-error status replaces whatever status `main` returned. The check
+does not run after a checked runtime error. Failure of `err` itself does not
+alter the status; it is observable only through `status(err)`.
+
+### 18.6 Extraction and input guard
+
+`>>` is documented on `in` for `char`, `int`, `basic::byte`, and
+`basic::String`. `basic.math` adds extraction for `float`. Extraction is
+rejected for any type not documented.
+
+Extraction into an ordinary local taints that local. Using a taint-receiving
+local requires a dominating guard from `basic::stdio::status(in)`. The guard
+is invalidated by:
+
+- assigning the local;
+- another extraction or read on `in`;
+- a call to `clear_input(in)`;
+- another event that clears or changes the input status.
+
+A successful `status(in)` guard must dominate the use and the use must be in
+the region where the guard is true.
+
+### 18.7 Input failure kinds
+
+End-of-input and device errors are sticky. Once sticky, later reads and
+extraction operations fail until process termination.
+
+Format errors are recoverable. Read functions return a failed result and
+consume the offending token; `read_line` consumes the current line. `>>`
+leaves `in` in a failed state until `basic::stdio::clear_input(in)` clears a
+format error and discards the rest of the current line. `clear_input` returns
+a `basic::Status`; a sticky end-of-input or device error is reported unchanged
+and is not cleared.
+
+## 19. Module `basic.math`
+
+### 19.1 Enablement
+
+`basic.math` is the only module that enables `float`. It adds:
+
+- the `float` type;
+- floating literals and operations;
+- `basic::math::FloatResult`;
+- float conversions and I/O;
+- mathematical constants and functions.
+
+### 19.2 Floating literals
+
+A floating literal must have an `f` or `F` suffix. Unsuffixed floating
+literals and `long double` literals are rejected.
+
+A literal containing a point must have at least one digit on each side.
+Hexadecimal floating literals are rejected.
+
+A floating literal whose value overflows `float`, or a nonzero literal that
+rounds to zero, is rejected. Digit separators follow section 6.1.
+
+### 19.3 Conversions and result class
+
+| Function | Result | Meaning |
+|---|---|---|
+| `basic::math::to_float(int)` | `float` | nearest; exact up to 2^24 |
+| `basic::math::truncate_to_int(float)` | `IntResult` | toward zero; `range` for NaN, infinity, or outside `int` |
+| `basic::math::round_to_int(float)` | `IntResult` | nearest, halves away from zero; `range` for NaN, infinity, or outside `int` |
+| `basic::math::to_string(float)` | `StringResult` | render text; `capacity` if too long |
+| `basic::math::parse_float(String)` | `FloatResult` | parse input grammar |
+| `basic::math::read_float(in)` | `FloatResult` | read token from `in` |
+| `basic::math::is_nan(float)` | `bool` | true for NaN |
+| `basic::math::is_finite(float)` | `bool` | false for NaN and infinities |
+
+`FloatResult` follows the result rules of section 17.4 and section 14.2.
+
+### 19.4 Arithmetic
+
+`float` operations use IEEE 754 binary32 semantics with
+round-to-nearest-even. Overflow produces infinities. Invalid arithmetic such
+as `inf - inf` produces NaN. `float` division by zero, either signed zero, is
+a checked runtime error.
+
+Exact `==` and `!=` between two `float` operands produce a non-fatal note.
+
+A `float` must not be used as a loop bound, a `main` return value, or an
+argument to `basic::exit_code`.
+
+### 19.5 Functions and constants
+
+| Name | Meaning |
+|---|---|
+| `pi` | `float` nearest to pi |
+| `abs(float)` | absolute value |
+| `floor(float)` | greatest integral value not greater |
+| `ceil(float)` | least integral value not less |
+| `sqrt(float)` | square root |
+| `pow(base, exponent)` | power |
+| `sin(float)` | sine |
+| `cos(float)` | cosine |
+| `tan(float)` | tangent |
+| `atan2(y, x)` | two-argument arctangent |
+
+These functions return plain `float`. They do not return status or result
+types and they are not checked runtime errors. Domain and range outcomes are
+IEEE values, for example NaN or infinity. They do not set or read
+program-visible errno or floating-point exception flags.
+
+`abs`, `floor`, and `ceil` are exact. `sqrt` is correctly rounded. `pow`,
+`sin`, `cos`, `tan`, and `atan2` may have documented target-specific ULP error;
+a recommended bound is 1 ULP. Current host conformance records the measured
+bound in test data rather than as a profile key.
+
+### 19.6 Floating I/O
+
+Floating output is the shortest decimal text that reads back as the same
+value. Finite output has a decimal point; if `std::to_chars` with no format
+argument produces no point and no exponent, `.0` is appended. Infinities and
+NaN are written as `inf`, `-inf`, and `nan`.
+
+Floating input accepts an optional leading `-`, one or more decimal digits,
+an optional fractional part beginning with `.` followed by one or more decimal
+digits, and an optional exponent with an optional sign. Integer tokens such
+as `42` are accepted as `42.0f`. `inf`,
+`nan`, hexadecimal input, and overflow are format failures. A nonzero token
+that rounds to zero is a `range` failure.
+
+## 20. Module `basic.array`
+
+### 20.1 Array classes
+
+`basic.array` provides fixed-length arrays for:
+
+| Class | Element |
+|---|---|
+| `basic::array::Int` | `int` |
+| `basic::array::Byte` | `basic::byte` |
+| `basic::array::Char` | `char` |
+| `basic::array::Bool` | `bool` |
+| `basic::array::String` | `basic::String` |
+| `basic::array::Float` | `float`, requiring `basic.math` |
+
+| Constant | Type | Meaning |
+|---|---|---|
+| `basic::array::max_length` | `int` | maximum array length accepted by the module |
+| `basic::array::storage_bytes` | `int` | array pool reservation supplied by the target |
+
+No array classes exist for structs, other arrays, lists, status, results, or
+resources.
+
+### 20.2 Creation
+
+An array is created with exactly two values:
+
+```cpp
+basic::array::Int scores{10, 0};
+```
+
+The first value is the length, the second the initial value for every element.
+
+The length must be a compile-time constant: an integer literal or a
+`const int` local initialized from an integer literal. Runtime lengths are
+rejected. The length must be at least 1 and at most
+`basic::array::max_length`.
+
+### 20.3 Access
+
+| Method | Result | Meaning |
+|---|---|---|
+| `length()` | `int` | fixed length |
+| `is_index(int)` | `bool` | true when index is 0 to `length() - 1` |
+| `at(int)` | element | checked read |
+| `set(int, value)` | `void` | checked write |
+| `fill(value)` | `void` | assign all elements |
+
+`at` and `set` check the index at runtime. An index outside the valid range is
+a checked runtime error. If the checker proves an integer literal index
+outside the compile-time length, it rejects the program instead.
+
+There is no subscript operator.
+
+### 20.4 Resources and storage
+
+Arrays are resources and follow section 13.2. They may be passed to
+application functions only as a documented resource parameter
+(`basic::array::T&`, section 9.4). An array must not be returned from a
+function, stored, copied, or assigned.
+
+Array storage comes from the target's module-owned pool. The checker computes
+peak live array storage along the call graph and rejects a program that could
+exceed `basic::array::storage_bytes`. The runtime also checks pool reservation.
+
+The checker may emit a non-fatal stack-use note against `stack_bytes`. A
+storage proof failure is fatal.
+
+## 21. Target module catalogue
+
+The current implemented target module catalogue is:
+
+| Module | Current status |
+|---|---|
+| `basic.console` | supplied by host and test host configurations |
+| `basic.files` | supplied by host and test host configurations; requires sandbox for real use |
+| `basic.time` | supplied by host and test host configurations |
+
+Other capability modules in the broader plan, such as graphics, audio,
+network, and system services, are not currently supplied by the checked
+configurations and are outside the implemented module contract.
+
+## 22. Checker, build, target configuration, and sandbox
+
+### 22.1 Checker duties
+
+The profile checker runs before compilation and at least enforces:
+
+- program structure and imports;
+- preprocessing and namespace exclusions;
+- module supply and the `float` gate;
+- type and literal rules;
+- struct rules;
+- declaration, parameter, and initialization rules;
+- conversion and cast rules;
+- function spelling, call order, and cycles;
+- statement and loop rules;
+- operator rules;
+- excluded C++20 constructs;
+- predefined member and argument tables;
+- result guards and input guards;
+- array, list, storage, and stack proofs;
+- target-configuration numeric bounds.
+
+The C++ compiler remains authoritative for ordinary C++20 syntax and type
+checking, but the checker is what makes the profile a whitelist. The
+whole-unit analyses listed here are sound because the program is one closed
+application unit (sections 1.4 and 3.1).
+
+### 22.2 Driver contract
+
+The current profile driver is `tools/basicpp`.
+
+Common commands:
+
+```sh
+tools/basicpp parse program.bcpp --check --profile profiles/host.linux.x86-64.profile
+tools/basicpp build program.bcpp --profile profiles/host.linux.x86-64.profile --mode checks
+tools/basicpp run program.bcpp --profile profiles/host.linux.x86-64.profile
+```
+
+Application source must have extension `.bcpp`. A normal check produces a
+manifest that the build consumes. The manifest contains at least the program
+unit, checked operations unit, target configuration values needed for build
+behavior, and whether floating precision flags are required.
+
+The normal conformance mode is `checks`. In that mode the build compiles the
+checker-produced program unit and checked operations unit. The program unit
+carries the application's own meaning unchanged; the checked operations unit
+supplies only the added meaning of section 1.3 for operations that are
+undefined or erroneous in ISO C++20. The original `.bcpp` source is a valid
+C++20 translation unit and, given a compiler with named modules and the
+modules of this specification, compiles to the same defined behavior without
+the checker. The modes `trapv` and `ubsan` compile the original source as
+compiler oracles and are not conformance modes.
+
+Fixed application compilation flags include:
+
+```sh
+-std=c++20 -fno-exceptions -fno-rtti -fno-fast-math -ffp-contract=off
+```
+
+and, when the manifest requires it,:
+
+```sh
+-msse2 -mfpmath=sse
+```
+
+The exact optimization level may be selected by the driver, but checked
+arithmetic and floating rules must survive it.
+
+### 22.3 Target configuration file
+
+A target configuration file is a text file with one `key = value` per line and
+`#` comments. Unknown keys, duplicate keys, empty values, and missing required
+keys are configuration-load errors. The driver flag is still `--profile` and
+these files still use the `.profile` extension; only the normative term
+changes (section 2).
+
+Required configuration keys are:
+
+| Key | Valid form or range |
+|---|---|
+| `target` | text target id |
+| `int_bits` | 32 |
+| `char_bits` | 8 |
+| `exec_charset` | execution character set |
+| `string_encoding` | string encoding |
+| `string_capacity` | 1 to 1048576 |
+| `termination_mode` | `reporting` or `trap` |
+| `runtime_error_status` | 0 to 255 |
+| `output_error_status` | 0 to 255 |
+| `array_max_length` | 1 to 1048576 |
+| `array_storage_bytes` | 1 to 2147483647 |
+| `array_elem_int` | 1 to 4096 |
+| `array_elem_byte` | 1 to 4096 |
+| `array_elem_char` | 1 to 4096 |
+| `array_elem_bool` | 1 to 4096 |
+| `array_elem_float` | 1 to 4096 |
+| `array_elem_string` | 1 to 1048576 |
+| `list_max_length` | 1 to 1048576 |
+| `list_storage_bytes` | 1 to 2147483647 |
+| `list_elem_int` | 1 to 4096 |
+| `list_elem_byte` | 1 to 4096 |
+| `list_elem_char` | 1 to 4096 |
+| `list_elem_bool` | 1 to 4096 |
+| `list_elem_float` | 1 to 4096 |
+| `list_elem_string` | 1 to 1048576 |
+| `files_max_path_length` | 1 to 1048576 |
+| `files_max_line_length` | 1 to 1048576 |
+| `time_max_delay_ms` | 1 to 60000 |
+| `time_max_wait_ms` | 1 to 60000 |
+| `stack_bytes` | 1 to 2147483647 |
+| `modules` | comma-separated module names |
+
+Host and ARM test configuration example values:
+
+| Key | Host configuration | ARM test configuration |
+|---|---:|---:|
+| `target` | `host.linux.x86-64` | `arm.cortex-m0plus.trap` |
+| `termination_mode` | `reporting` | `trap` |
+| `string_capacity` | 1024 | 256 |
+| `runtime_error_status` | 70 | 70 |
+| `output_error_status` | 74 | 74 |
+| `array_max_length` | 65536 | 4096 |
+| `array_storage_bytes` | 262144 | 16384 |
+| `list_max_length` | 65536 | 4096 |
+| `list_storage_bytes` | 262144 | 16384 |
+| `array_elem_string` | 1028 | 260 |
+| `list_elem_string` | 1028 | 260 |
+| `files_max_path_length` | 1024 | 256 |
+| `files_max_line_length` | 1024 | 256 |
+| `time_max_delay_ms` | 60000 | 60000 |
+| `time_max_wait_ms` | 60000 | 60000 |
+| `stack_bytes` | 8388608 | 16384 |
+
+The host configuration supplies:
+
+```text
+basic, basic.stdio, basic.array, basic.math, basic.console, basic.list, basic.files, basic.time
+```
+
+The ARM configuration supplies:
+
+```text
+basic, basic.stdio, basic.array, basic.math, basic.list
+```
+
+Test configurations may intentionally omit modules to test import rejection.
+
+### 22.4 Sandbox
+
+Sandboxing is a build-and-run policy, not a checker rule. The runner does not
+branch on imports; the same policy applies to each profile program run with
+sandboxing enabled.
+
+The sandbox policy is machine-readable in `tools/sandbox-policy.tsv`. On
+Linux it uses a `bwrap` policy with:
+
+- a read-only root;
+- the program directory bind-mounted writable;
+- a bounded writable temporary directory;
+- no network;
+- process, user, PID, IPC, UTS, and cgroup namespaces as required by the
+  policy;
+- cleared environment with a fixed small variable set;
+- dropped capabilities;
+- disabled nested user namespaces.
+
+The sandbox does not enforce confidentiality. A denied file operation is
+reported as a status, typically `basic::StatusCode::permission`, and is not a
+checker diagnostic.
+
+`basic.files` depends on the sandbox for safe host execution. `basic.console`
+and `basic.list` do not need the sandbox. `basic.time` is not granted or
+withheld by the sandbox; its availability is a module-supply question.
+
+## 23. Module `basic.console`
+
+### 23.1 Console resource
+
+`basic.console` provides `basic::Console` and one predefined object:
+
+```cpp
+import basic.console;
+
+// basic::console::console
+```
+
+A program must not declare, construct, copy, assign, return, store, or take
+as a parameter an object of type `basic::Console`.
+
+### 23.2 Colour and key constants
+
+Colour constants:
+
+| Constant | Value |
+|---|---:|
+| `basic::console::black` | 0 |
+| `basic::console::red` | 1 |
+| `basic::console::green` | 2 |
+| `basic::console::yellow` | 3 |
+| `basic::console::blue` | 4 |
+| `basic::console::magenta` | 5 |
+| `basic::console::cyan` | 6 |
+| `basic::console::white` | 7 |
+| `basic::console::default_colour` | 8 |
+
+Key constants:
+
+| Constant | Value |
+|---|---:|
+| `basic::console::key_none` | 0 |
+| `basic::console::key_up` | 1 |
+| `basic::console::key_down` | 2 |
+| `basic::console::key_left` | 3 |
+| `basic::console::key_right` | 4 |
+| `basic::console::key_enter` | 5 |
+| `basic::console::key_escape` | 6 |
+| `basic::console::key_backspace` | 7 |
+| `basic::console::key_tab` | 8 |
+
+### 23.3 Methods
+
+| Method | Result | Meaning |
+|---|---|---|
+| `move_to(int row, int col)` | `basic::Status` | move cursor |
+| `clear()` | `basic::Status` | clear screen |
+| `set_colour(int colour)` | `basic::Status` | set colour 0 to 8 |
+| `reset_colour()` | `basic::Status` | reset colour |
+| `show_cursor()` | `basic::Status` | show cursor |
+| `hide_cursor()` | `basic::Status` | hide cursor |
+| `poll_key()` | `int` | return key constant; never waits |
+
+Discarding a `basic::Status` from a fallible console method is rejected.
+
+`poll_key()` returns `basic::console::key_none` when no key is waiting. It is
+not fallible.
+
+Fallible console operations return:
+
+- `range` for a provably invalid row or column literal;
+- `invalid_argument` for a colour outside 0 to 8;
+- `unsupported` when the terminal does not support the operation;
+- `io_error` when the device rejects the write.
+
+### 23.4 Ordering with `basic.stdio`
+
+Console and stdio write to the same terminal. The console implementation
+flushes `out` before each console write so mixed `basic.stdio` and
+`basic.console` output has an observable order.
+
+## 24. Module `basic.list`
+
+### 24.1 List classes
+
+`basic.list` provides fixed-capacity growable lists:
+
+| Class | Element |
+|---|---|
+| `basic::list::Int` | `int` |
+| `basic::list::Byte` | `basic::byte` |
+| `basic::list::Char` | `char` |
+| `basic::list::Bool` | `bool` |
+| `basic::list::String` | `basic::String` |
+| `basic::list::Float` | `float`, requiring `basic.math` |
+
+No list classes exist for structs, other arrays, other lists, status, results,
+or resources.
+
+| Constant | Type | Meaning |
+|---|---|---|
+| `basic::list::max_length` | `int` | maximum list capacity accepted by the module |
+| `basic::list::storage_bytes` | `int` | list pool reservation supplied by the target |
+
+These constants come from the target configuration.
+
+### 24.2 Creation
+
+A list is created with braces, a capacity, and an optional initial value:
+
+```cpp
+basic::list::Int scores{10};
+basic::list::String names{3, "?"};
+```
+
+The capacity must be a compile-time constant in the same style as array
+lengths: an integer literal or a `const int` local initialized from an integer
+literal. The capacity must be at least 1 and at most
+`basic::list::max_length`.
+
+A capacity outside the allowed range is rejected. The optional initial value,
+when present, has the element type. A list's capacity never changes.
+
+### 24.3 Access
+
+| Method | Result | Meaning |
+|---|---|---|
+| `size()` | `int` | current live count |
+| `capacity()` | `int` | creation capacity |
+| `is_index(int)` | `bool` | true for 0 to `size() - 1` |
+| `at(int)` | element | checked read |
+| `set(int, value)` | `void` | checked write |
+
+`at` and `set` check the index against `size()`. An out-of-range index is a
+checked runtime error. A provably out-of-range literal index is rejected by
+the checker.
+
+There is no subscript operator.
+
+### 24.4 Resources
+
+Lists are resources and follow section 13.2. They may be passed to application
+functions only as a documented resource parameter (`basic::list::T&`, section
+9.4). A list must not be returned from a function, stored, copied, or assigned.
+
+### 24.5 Growth
+
+| Method | Result | Mean failure codes |
+|---|---|---|
+| `append(value)` | `basic::Status` | `capacity` when full |
+| `insert(int index, value)` | `basic::Status` | `range` when the index is not 0 to `size()`; `capacity` when full |
+| `remove(int index)` | `basic::Status` | `range` when the index is not 0 to `size() - 1` |
+
+A failed growth operation leaves the list unchanged. Discarding a returned
+`basic::Status` is rejected.
+
+### 24.6 Storage
+
+Lists allocate from the same target pool machinery used by `basic.array`, with
+a separate configuration reservation named by `list_storage_bytes`. The
+checker computes peak list storage along the call graph and rejects a program
+whose lists could exceed the list share. The runtime also checks creation and
+pool exhaustion.
+
+## 25. Module `basic.files`
+
+### 25.1 Files as resources
+
+`basic.files` provides `basic::File`. A program declares a local file handle
+and opens it through `basic::files::open` or `basic::files::create`:
+
+```cpp
+basic::File handle{};
+basic::Status opened{basic::files::open("input.txt", handle)};
+```
+
+A `basic::File` must not be global, static, returned by value, copied,
+assigned, or stored in a struct field. It may be passed to an application
+function only as a documented resource parameter (`basic::File&`, section
+9.4).
+
+The destructor closes an open handle. Because a destructor cannot report
+status, programs that need observable close behavior call `close()`.
+
+### 25.2 Limits
+
+| Constant | Meaning |
+|---|---|
+| `basic::files::max_path_length` | maximum path length accepted by the module |
+| `basic::files::max_line_length` | maximum text-line length accepted by the module |
+
+These values come from the target configuration.
+
+### 25.3 Functions
+
+| Function | Result | Meaning |
+|---|---|---|
+| `basic::files::open(const String&, File&)` | `Status` | open existing path for reading and writing |
+| `basic::files::create(const String&, File&)` | `Status` | create path; fails if it already exists |
+| `basic::files::remove(const String&)` | `Status` | remove a path |
+| `basic::files::exists(const String&)` | `bool` | true only when the module can see the path |
+
+`open` opens read and write. A sandbox denial is reported by `open`, not
+deferred until a write. `create` uses the target's exclusive-create semantics
+and returns `already_exists` when the path exists. `exists` returns false for
+a missing path, an over-long path, or a denied path.
+
+Common file status codes:
+
+| Situation | Status |
+|---|---|
+| path longer than `max_path_length` | `io_error` for fallible path operations, `false` for `exists` |
+| path or file missing | `not_found` |
+| `create` target exists | `already_exists` |
+| permission, read-only filesystem, or sandbox denial | `permission` |
+| path already open in this process, no handle slot available, or file not open | `busy` |
+| line longer than `max_line_length` | `capacity` |
+| end of file before bytes | `end_of_input` |
+| other system failure | `io_error` |
+
+### 25.4 Methods
+
+| Method | Result | Meaning |
+|---|---|---|
+| `is_open()` | `bool` | handle state |
+| `read_line(String&)` | `Status` | read one line without newline |
+| `write_line(const String&)` | `Status` | write text plus newline |
+| `read_byte(byte&)` | `Status` | read one byte |
+| `write_byte(byte)` | `Status` | write one byte |
+| `close()` | `Status` | close handle; closing an already-closed handle returns `ok` |
+
+All fallible file methods must be used; discarding their status is rejected.
+`read_line` restores the file position if the line is too long.
+
+### 25.5 Sandbox behavior
+
+`basic.files` is the capability module for which sandboxing matters. Importing
+it does not grant a path. The runner's sandbox policy decides whether a path
+is writable or readable. A denied path returns `permission`.
+
+## 26. Module `basic.time`
+
+### 26.1 Time values
+
+`basic.time` provides:
+
+| Function | Result | Meaning |
+|---|---|---|
+| `basic::time::now_ms()` | `int` | current time in milliseconds |
+| `basic::time::delay_ms(int)` | `Status` | wait up to a limit |
+| `basic::time::start(Timer&, int)` | `Status` | start a timer for a duration |
+
+It also provides `basic::time::Timer`.
+
+### 26.2 Limits
+
+| Constant | Type | Meaning |
+|---|---|---|
+| `basic::time::max_delay_ms` | `int` | maximum `delay_ms` or timer duration accepted by the module |
+| `basic::time::max_wait_ms` | `int` | maximum `wait_ms` limit accepted by the module |
+
+These constants come from the target configuration. A delay, start duration,
+or wait longer than the matching limit returns `invalid_argument`. A negative
+millisecond argument returns `invalid_argument`.
+
+### 26.3 `Timer`
+
+`basic::time::Timer` is a resource and follows section 13.2. A program may
+declare a local timer, pass it to an application function only as a documented
+resource parameter (`basic::time::Timer&`, section 9.4), and use:
+
+| Method | Result | Meaning |
+|---|---|---|
+| `elapsed_ms()` | `int` | elapsed milliseconds, saturated at the started duration |
+| `remaining_ms()` | `int` | remaining milliseconds, or `0` when not running |
+| `is_running()` | `bool` | running state |
+| `wait_ms(int)` | `Status` | wait for the timer or until the limit |
+
+`wait_ms` returns:
+
+- `timeout` when the wait limit is smaller than the remaining timer time;
+- `ok` when the timer is completed by the wait;
+- `busy` when the timer is not running;
+- the matching delay argument failure when the limit is invalid.
+
+`start` is a free library function and is the only documented way to fill a
+`Timer`. It returns `busy` when the timer is already running. Discarding the
+status of `delay_ms`, `start`, or `wait_ms` is rejected.
+
+A delay longer than the target limit must not perform an unbounded wait; it
+returns `invalid_argument` instead.
+
+## Appendix A. Implemented diagnostic ids
+
+The checker emits these catalogued diagnostic ids. The section column names
+the implemented rule area and is stable even when several ids share one area.
+The id strings are the implemented ones; where an id's number predates a
+section renumbering, the area column carries the current section, and such
+ids are marked (d) below. The aligned revision adds `BCPP-09-4-REF-FORM` and
+corrects the `*-NO-REF` messages to match section 9.4; those changes await
+implementation.
+
+| Id | Spec area | Severity | Message |
+|---|---|---|---|
+| `BCPP-00-PARSE` | 22 | error | parse error: {0} |
+| `BCPP-03-1-HEADER-IMPORT` | 3.1 | error | import declarations must import a module name; #include is not available |
+| `BCPP-03-1-IMPORT-STD` | 3.1 | error | import std; is not available; use the basic.* modules |
+| `BCPP-03-1-NO-MODULE` | 3.1 | error | module {0} is not supplied by target {1} |
+| `BCPP-03-1-NO-WILDCARD` | 3.1 | error | import * is not available |
+| `BCPP-03-2-DIRECTIVE` | 3.2 | error | preprocessing directives are not available |
+| `BCPP-03-2-HEADER-NAME` | 3.2 | error | header names are not available |
+| `BCPP-03-2-HEADER-UNIT` | 3.2 | error | header units are not available |
+| `BCPP-03-2-MODULE-SECTION` | 3.2 | error | module sections are not available; one named module per file |
+| `BCPP-03-2-EXPORT-ALL` | 3.2 | error | export * is not available |
+| `BCPP-03-2-EXPORT-DECL` | 3.2 | error | export declarations are not available; export a module interface unit |
+| `BCPP-03-2-INLINE-NAMESPACE` | 3.2 | error | inline namespaces are not available |
+| `BCPP-03-2-NESTED-NS` | 3.2 | error | nested namespace definitions are not available |
+| `BCPP-03-2-NS-ALIAS` | 3.2 | error | namespace aliases are not available |
+| `BCPP-03-2-USING-DECL` | 3.2 | error | using declarations are not available |
+| `BCPP-03-2-USING-DIRECTIVE` | 3.2 | error | using directives are not available |
+| `BCPP-04-2-FLOAT-GATE` | 4.2 | error | float is not available on this target; import basic.math |
+| `BCPP-05-1-KEYWORD` | 5.1 | error | {0} is not available in this language |
+| `BCPP-05-2-UNNAMED-STRUCT` | 5.2 | error | unnamed structs are not available |
+| `BCPP-05-2-EMPTY-STRUCT` | 5.2 | error | struct {0} must declare at least one field |
+| `BCPP-05-2-DUP-FIELD` | 5.2 | error | struct {0} declares field {1} twice |
+| `BCPP-05-2-FWD-STRUCT` | 5.2 | error | forward declaration of struct {0} is not available |
+| `BCPP-05-3-STRUCT-ASSIGN` | 5.3 | error | struct assignment is not available; assign the fields |
+| `BCPP-05-3-STRUCT-COMPARE` | 5.3 | error | struct comparison is not available; compare the fields |
+| `BCPP-05-4-STRUCT-VALUE` | 5.4 | error | struct {0} is not declared before this point |
+| `BCPP-05-5-STRUCT-SELF` | 5.5 | error | struct {0} cannot contain a value of its own type |
+| `BCPP-05-6-STRUCT-FWD` | 5.6 | error | struct {0} is not declared before struct {1} uses it |
+| `BCPP-06-1-SUFFIX` | 6.1 | error | integer literals must not carry a suffix |
+| `BCPP-06-1-DECIMAL-ONLY` | 6.1 | error | decimal literals must not carry a leading zero |
+| `BCPP-06-1-RADIX` | 6.1 | error | radix prefixes are 0b and 0x only; octal literals are not available |
+| `BCPP-06-1-SEPARATOR` | 6.1 | error | a digit separator must be between two digits of the literal |
+| `BCPP-06-1-RANGE` | 6.1 | error | integer literal {0} is outside the range of int |
+| `BCPP-06-2-CHAR-FORM` | 6.2 | error | a character literal must be one ASCII character |
+| `BCPP-06-2-STRING-FORM` | 6.2 | error | string literals must be narrow, single-line, unprefixed |
+| `BCPP-06-2-UDL` | 6.2 | error | user-defined literals are not available |
+| `BCPP-07-1-AUTO` | 7.1 | error | auto is not available for variables |
+| `BCPP-07-1-DECL-SYNTAX` | 7.1 | error | declaration syntax is type name { value }; |
+| `BCPP-07-1-EMPTY-BRACES` | 7.1 | error | empty braces give a value type no value |
+| `BCPP-07-2-GLOBAL` | 7.2 | error | variables at file scope are not available |
+| `BCPP-07-2-SHADOW` | 7.2 | error | {0} shadows an outer declaration |
+| `BCPP-07-2-UNINIT` | 7.2 | error | {0} is not initialised |
+| `BCPP-07-3-CONST-REASSIGN` | 7.3 | error | {0} is const and cannot be assigned |
+| `BCPP-07-4-USING` | 7.4 | error | using declarations and directives are not available |
+| `BCPP-07-4-STRUCT-NAME` | 7.4 | error | {0} is a struct name and cannot be used as a value |
+| `BCPP-07-5-POSITIONAL-INIT` | 7.5 | error | positional struct initialization is not available; name the fields |
+| `BCPP-07-5-DESIGNATOR-ORDER` | 7.5 | error | designated initializers must name the fields in declaration order |
+| `BCPP-07-5-PARAM-FIELD-ASSIGN` | 7.5 | error | a struct parameter's fields cannot be assigned; copy it into a local |
+| `BCPP-08-1-CAST` | 8.1 | error | casts are not available; use the module functions in spec 17.5 |
+| `BCPP-08-1-IMPLICIT-CONV` | 8.1 | error | implicit conversion from {0} to {1} is not available |
+| `BCPP-08-1-NARROWING` | 8.1 | error | narrowing conversion from {0} to {1} is not available |
+| `BCPP-08-1-STRING-BOOL` | 8.1 | error | a string literal must never convert to bool |
+| `BCPP-09-1-AUTO-DEDUCED` | 9.1 | error | auto return type deduction is not available; write the result type |
+| `BCPP-09-1-DECLTYPE` | 9.1 | error | decltype is not available |
+| `BCPP-09-1-TRAILING-ONLY` | 9.1 | error | a function must be declared in trailing form |
+| `BCPP-09-2-PROTOTYPE` | 9.2 | error | function prototypes are not available; define the function |
+| `BCPP-09-2-NO-RETURN` | 9.2 | error | {0} can reach its end without returning (path: {1}) |
+| `BCPP-09-2-CALL-BEFORE` | 9.2 | error | {0} is called before it is defined |
+| `BCPP-09-2-CALL-CYCLE` | 9.2 | error | {0} takes part in a call cycle |
+| `BCPP-09-2-DEFAULT-ARG` | 9.2 | error | default arguments are not available |
+| `BCPP-09-3-MAIN-SPELLING` | 9.3 | error | main must be written exactly as auto main() -> int |
+| `BCPP-09-3-MAIN-RETURN` | 9.3 | error | main must return basic::exit_code or an int literal |
+| `BCPP-09-3-MAIN-ARGS` | 9.3 | error | main takes no parameters |
+| `BCPP-09-4-REF-FORM` | 9.4 | error | the only reference is a documented resource parameter: T& name |
+| `BCPP-10-STATEMENT` | 10 | error | this statement form is not available |
+| `BCPP-10-1-FORM` | 10.1 | error | for must be written for (int i{lo}; i < hi; i = i + 1) |
+| `BCPP-10-1-BOUND` | 10.1 | error | a loop bound must be an integer literal, a const int, or an int parameter |
+| `BCPP-10-1-STEP` | 10.1 | error | a loop step must be the literal 1 |
+| `BCPP-10-1-UPDATE` | 10.1 | error | a loop variable may be updated only by the loop itself |
+| `BCPP-10-1-NESTING` | 10.1 | error | nested loops must be at most three deep |
+| `BCPP-10-1-OUT-OF-RANGE` | 10.1 | error | the loop variable is out of range at entry |
+| `BCPP-10-2-CONDITION` | 10.2 | error | a condition must be a bool expression |
+| `BCPP-10-2-CONST` | 10.2 | error | a while condition must not be a constant |
+| `BCPP-11-OPERATOR` | 11 | error | operator {0} is not available for type {1} |
+| `BCPP-11-SUBSCRIPT` | 11 | error | the subscript operator is not available; use basic::array operators |
+| `BCPP-11-NO-OVERLOAD` | 11 | error | operator overloading is not available |
+| `BCPP-12-EXCEPTIONS` | 12 | error | exceptions are not available; use a result class |
+| `BCPP-12-POINTERS` | 12 | error | pointers and pointer-to-member are not available; a reference is available only as a documented resource parameter |
+| `BCPP-12-EXCLUDED` | 12 | error | {0} is not available in this language |
+| `BCPP-12-STD` | 12 | error | the std namespace is not available |
+| `BCPP-12-NAMESPACE` | 12 | error | namespace declarations are not available |
+| `BCPP-12-TEMPLATE` | 12 | error | templates are not available |
+| `BCPP-12-ATTRIBUTE` | 12 | error | attributes are not available |
+| `BCPP-12-SWITCH` | 12 | error | switch is not available; use if and else if |
+| `BCPP-12-GOTO` | 12 | error | goto is not available |
+| `BCPP-13-1-MEMBER` | 13.1 | error | {0} has no member {1} |
+| `BCPP-13-1-ARGUMENT` | 13.1 | error | {0} is not documented for that argument list |
+| `BCPP-13-2-ALIASING` | 13.2 | error | {0} is passed to two reference parameters of one call |
+| `BCPP-14-1-DISCARD` | 14.1 | error | a returned status or result must be used |
+| `BCPP-14-1-UNINIT-READ` | 14.1 | error | {0} is read before it is set |
+| `BCPP-14-2-GUARD` | 14.2 | error | {0} is used without a guard on its status |
+| `BCPP-14-2-DEAD-GUARD` | 14.2 | error | {0} is used after a guard that rules this path out |
+| `BCPP-14-2-UNGUARDED-VALUE` | 14.2 | error | {0} is read from a temporary result, which is never guarded |
+| `BCPP-18-1-STREAM-VALUE` | 18.1 | error | a stream cannot be assigned, copied, compared, or stored |
+| `BCPP-18-2-INSERT` | 18.2 | error | type {0} cannot be inserted into a stream |
+| `BCPP-18-3-STATUS-INSERT` | 18.3 | error | only basic::Status can be inserted into a stream |
+| `BCPP-18-5-READ-ARG` | 18.5 | error | a read function takes exactly basic.stdio.in |
+| `BCPP-18-6-EXTRACT` | 18.6 | error | the extraction operator is not available for {0}; use a read function |
+| `BCPP-18-6-INPUT-GUARD` | 18.6 | error | {0} is used without a guard on the input status |
+| `BCPP-19-2-NO-F-SUFFIX` | 19.2 | error | a float literal must carry the f suffix |
+| `BCPP-19-2-LONG-DOUBLE` | 19.2 | error | long double is not available |
+| `BCPP-19-2-LITERAL-FORM` | 19.2 | error | a float literal must have a digit on each side of the point |
+| `BCPP-19-2-HEX-FLOAT` | 19.2 | error | hexadecimal float literals are not available |
+| `BCPP-19-2-RANGE` | 19.2 | error | float literal {0} is outside the range of float |
+| `BCPP-19-4-FLOAT-EQ-NOTE` | 19.4 | note | {0} between two float operands compares exactly; the guide's tolerance idiom is the comparison that does not have this problem |
+| `BCPP-20-1-NO-ASSIGN` | 20.1 | error | an array cannot be assigned, copied, compared, returned, or stored in a struct |
+| `BCPP-20-1-NO-REF` | 20.1, 9.4 | error | an array reaches a function only as a basic::array reference parameter |
+| `BCPP-20-2-LENGTH` | 20.2 | error | an array length must be a constant expression of type int |
+| `BCPP-20-2-MAX-LENGTH` | 20.2 | error | an array length must be between 1 and {0} |
+| `BCPP-20-2-INIT-FORM` | 20.2 | error | an array is created with a length and an initial value |
+| `BCPP-20-3-INDEX` | 20.3 | error | an array index must be an int expression |
+| `BCPP-20-3-INDEX-CONST` | 20.3 | error | a provably out-of-range array index is rejected; index {0} against length {1} |
+| `BCPP-20-5-STORAGE` (d) | 20.4 | error | the program's arrays need {0} bytes; the target supplies {1}{2} |
+| `BCPP-20-5-STACK` (d) | 20.4 | note | the call path needs {0} bytes of stack; the target supplies {1}{2} |
+| `BCPP-24-2-INIT-FORM` | 24.2 | error | a list is created with a capacity and an optional initial value |
+| `BCPP-24-2-CAPACITY` | 24.2 | error | a list capacity must be between 1 and {0} |
+| `BCPP-24-3-INDEX` | 24.3 | error | a list index must be an int expression |
+| `BCPP-24-3-INDEX-CONST` | 24.3 | error | a provably out-of-range list index is rejected; index {0} against capacity {1} |
+| `BCPP-24-4-NO-ASSIGN` | 24.4 | error | a list cannot be assigned, copied, returned, or stored in a struct |
+| `BCPP-24-4-NO-REF` | 24.4, 9.4 | error | a list reaches a function only as a basic::list reference parameter |
+| `BCPP-24-5-STORAGE` (d) | 24.6 | error | the program's lists need {0} bytes; the target supplies {1}{2} |
+| `BCPP-23-1-MEMBER` | 23.1 | error | {0} has no member {1} |
+| `BCPP-23-1-ARGUMENT` | 23.1 | error | {0} has an argument list that is not documented or is out of range |
+| `BCPP-23-2-RESOURCE` | 23.2 | error | basic::Console is a resource and cannot be copied, assigned, returned, stored, or declared |
+| `BCPP-25-1-NO-ASSIGN` | 25.1 | error | a file cannot be assigned, copied, returned, or stored in a struct |
+| `BCPP-25-1-MEMBER` | 25.1 | error | {0} has no member {1} |
+| `BCPP-25-1-ARGUMENT` | 25.1 | error | {0} is not documented for that argument list |
+| `BCPP-25-1-NO-REF` | 25.1, 9.4 | error | a file reaches a function only as a basic::File reference parameter |
+| `BCPP-26-1-NO-ASSIGN` | 26.1 | error | a timer cannot be assigned, copied, returned, or stored in a struct |
+| `BCPP-26-1-MEMBER` | 26.1 | error | {0} has no member {1} |
+| `BCPP-26-1-ARGUMENT` | 26.1 | error | {0} is not documented for that argument list |
+| `BCPP-26-1-NO-REF` | 26.1, 9.4 | error | a timer reaches a function only as a basic::time::Timer reference parameter |
+
+## References
+
+- P3704R1, B. Stroustrup: What are profiles? 2026-10-22. In
+  `pdf/p3704r1.md`.
+- P3589R3, G. Dos Reis: C++ Profiles: The Framework. 2025-12-01.
+- P4222R3, B. Stroustrup: Initialization Profile. 2026-10-22. The guaranteed
+  initialization rules of sections 7.1 and 14 follow this profile's aim.
+- P4418R0, B. Stroustrup: Invalidation Profile. 2026-10-22. This profile
+  excludes the invalidation problem instead of analyzing it: references bind
+  only local resources and cannot be stored or returned (sections 9.4, 13.2).
+- `docs/review-basic-cpp20-profile-spec-vs-p3704r1.md` — the review this
+  revision implements.
