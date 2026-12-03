@@ -77,7 +77,7 @@ deliver the guarantee. A conforming profile program has all of:
 | G5. No free store: no `new`, `delete`, or allocation; pool and stack use proven to fit the target, with a fatal diagnostic when the proof fails | 12, 20.4, 20.5, 24.6, 22.3 |
 | G6. Resource safety: file handles and timers are released at scope end; no handle or pool leak is observable past scope exit | 13.2, 25.1, 26.3 |
 | G7. No dangling: the program language has no pointers and no storable reference; a borrowed resource reference cannot escape its scope | 5.1, 9.4, 13.2 |
-| G8. Fallible operations cannot be ignored: every stored status or result is consumed on every path before it is overwritten or goes out of scope; an `ok()` guard region must contain every `value()`; input-extracted locals require a validating input guard | 14, 18.6, 18.7 |
+| G8. Fallible operations cannot be ignored: every stored status or result is consumed on every path before it is overwritten or goes out of scope; the result must be known ok at every `value()` call; input-extracted locals require a validating input guard | 14, 18.6, 18.7 |
 | G9. Bounded blocking: every delay and wait has a target cap; an over-long wait never blocks | 26.2 |
 | G10. One floating semantics: IEEE 754 binary32 with round-to-nearest-even on every target; the FPU configuration is fixed by the build | 19.4, 22.2 |
 | G11. Determinate termination: every checked runtime error ends with the target's `runtime_error_status` or a trap; output failure ends with `output_error_status` | 16, 18.5 |
@@ -930,7 +930,11 @@ counts. Leaving a condition sets the state of `V` as follows:
 Inside a chain, every operand that follows `V.ok()` in an `&&` chain, or
 follows `!V.ok()` in an `||` chain, is evaluated with `V` known ok. At a point
 where paths merge, `V` is known ok (or known failed) only if it is so on every
-incoming path; otherwise it is unknown. A loop head merges the entry with
+incoming path; otherwise it is unknown. An edge whose state contradicts the
+state on entry to the condition (the false edge of `V.ok()` when `V` is already
+known ok, or its true edge when `V` is known failed) is unreachable: it
+contributes nothing to a merge, and code reached only through it is not
+checked for guards. A loop head merges the entry with
 every back edge.
 
 `value()` on `V` is accepted only where `V` is known ok. Where `V` is known
