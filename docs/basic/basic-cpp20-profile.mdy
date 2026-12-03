@@ -81,7 +81,7 @@ deliver the guarantee. A conforming profile program has all of:
 | G3. No unchecked subscripting: out-of-range indexing is rejected statically where provable, and is a checked runtime error otherwise | 15, 19.3, 20.3 |
 | G4. Checked arithmetic: no silent signed overflow, no division by zero; at Level 2 also no silent `float` divide by zero, including through `pow` | 11.1, 15, 25.8 |
 | G5. No free store: no `new`, `delete`, or allocation; pool and stack use proven to fit the target, with a fatal diagnostic when the proof fails | 12, 19.4, 19.5, 20.6, 24.3 |
-| G6. Resource safety: no resource is leaked (section 1.6); file handles, timers, and pool storage are released at scope end, and no handle or pool leak is observable past scope exit | 13.2, 19.4, 22.1, 23.3 |
+| G6. Resource safety: no resource is leaked (section 1.6); file handles, timers, and pool storage are released at scope end, and no handle or pool leak is observable past scope exit | 13.2, 19.4, 20.6, 22.1, 23.3 |
 | G7. No dangling: the program language has no pointers and no storable reference; a borrowed resource reference cannot escape its scope | 5.1, 9.4, 13.2 |
 | G8. Fallible operations cannot be ignored: every stored status or result is consumed on every path before it is overwritten or goes out of scope; the result must be known ok at every reachable `value()` call; input-extracted locals require a validating input guard | 14, 18.6, 18.7 |
 | G9. Bounded blocking: every delay and wait has a target cap; an over-long wait never blocks | 23.2 |
@@ -209,14 +209,14 @@ requirement the paper derives from them is met as follows.
 |---|---|
 | No access to memory before its initialization completes | Every declaration has an initializer (section 7.1), a self-referential initializer is rejected (section 7.1), and an input target is unusable until validated (section 18.6). |
 | No access to an object after its destruction has started | There are no pointers. A reference exists only as a documented resource parameter bound to a named local whose scope strictly contains the call (section 9.4), so no reference outlives its object (section 13.2). |
-| No range errors | Arrays, lists, and strings are accessed only through checked operations (sections 17.2, 19.3, and 20.3); a provably out-of-range literal index is rejected. |
+| No range errors | Arrays, lists, and strings are accessed only through checked operations (sections 17.2, 19.3, 20.3, and 20.5); a provably out-of-range literal index is rejected. |
 | No access through `nullptr` | There are no pointers and no `nullptr` (sections 5.1 and 12). |
 | No pointer arithmetic, no subscripting of raw pointers | There are no pointers, and the subscript operator is rejected (section 11.6). |
-| No access through an invalidated pointer | No reference or iterator into an array, list, or string can be formed: elements are read and written by value through `at` and `set`. A growth operation on a list therefore invalidates nothing. Resource references cannot be stored, returned, or passed twice to one call (sections 9.4 and 13.2). |
-| A resource is an entity with a constructor/destructor pair that manages it | Every resource is a library class whose destructor releases it (section 13.2); application source cannot define classes, constructors, or destructors (section 5.2). |
-| Constructors and destructors are correct | Only library constructors and destructors exist; they are part of the trusted module implementation. |
-| Copies and moves are handled like construction and destruction | Resources cannot be copied, moved, assigned, or returned (section 13.2); value types copy only through library-defined copies. |
-| Errors when releasing a resource in a destructor | A destructor cannot report status, so programs that need to observe release call `close()` (section 22.1). |
+| No access through an invalidated pointer | No reference or iterator into an array, list, or string can be formed: elements are read and written by value through `at`, `set`, and `char_at`. A growth operation on a list therefore invalidates nothing. Resource references cannot be stored, returned, or passed twice to one call (sections 9.4 and 13.2). |
+| A resource is an entity with a constructor/destructor pair that manages it | Every resource is a library class whose destructor releases it (section 13.2); application source cannot define classes, constructors, or destructors (section 5.2). Arrays and lists acquire their storage in their constructors. Because there are no exceptions, `basic::File` and `basic::time::Timer` are constructed empty and acquire through the fallible functions `open`, `create`, and `start`; their destructors still release at scope end. |
+| Constructors and destructors are correct | No application-defined constructors, destructors, copy operations, or move operations exist. Library ones are part of the trusted module implementation. |
+| Copies and moves are handled like construction and destruction | Resources cannot be copied, moved, assigned, or returned (section 13.2). Value types copy through built-in operations, compiler-generated memberwise copies of program structs (section 5.2), or trusted library operations. |
+| Errors when releasing a resource in a destructor | A destructor cannot report status, so programs that need to observe release call `close()` (section 22.1). Abnormal termination (`_Exit` or a trap) ends the program at once without running destructors (section 16.1). |
 
 The paper asks that analyses whose outcome depends on run-time conditions be
 defined precisely enough that every implementation rejects the same programs.
@@ -230,11 +230,11 @@ depends on. Each is covered here:
 
 | Component profile | Coverage in this profile |
 |---|---|
-| initialization | sections 7.1 and 14.1 (see also P4222R3) |
+| initialization | sections 7.1, 14.1, and 18.6 (see also P4222R3) |
 | casting | no casts of any kind (section 8) |
 | union | no unions (sections 5.1 and 12) |
-| ranges | checked access only (sections 17.2, 19.3, and 20.3) |
-| arithmetic | no implicit narrowing and checked `int` arithmetic (sections 8, 11, and 15) |
+| ranges | checked access only (sections 17.2, 19.3, 20.3, and 20.5) |
+| arithmetic | no implicit narrowing and checked `int` arithmetic (sections 8, 11, and 15), and at Level 2 checked `float` division by zero (section 25.8) |
 | algorithms | there are no iterators; arrays and lists are traversed by index |
 | concurrency | there are no threads, atomics, or asynchronous facilities (G12) |
 
