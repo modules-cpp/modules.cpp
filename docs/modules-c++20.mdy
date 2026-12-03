@@ -155,6 +155,18 @@ and only for the entries listed here.
   anywhere else, is still an error, and no other module MAY add either on the
   strength of this entry. ./check.sh --strict reports them as violations and
   fails, which is what the tree would face with this entry removed.
+- basic::String in modules/basic/basic/basic.cppm declares one constructor
+  template, template <std::size_t N> String(const char (&text)[N]). The
+  basic.cpp profile requires a string literal to keep its full extent,
+  interior zeros included, and to convert to basic::String implicitly
+  (docs/basic/basic-cpp20-profile.mdy, sections 6.3 and 8). No non-template
+  parameter does both: a const char* or std::string_view loses the extent at
+  the first zero, and a std::span parameter needs a second user-defined
+  conversion, which implicit conversion does not allow. The template also
+  rejects an over-capacity literal at compile time. tools/check excepts this
+  one name in this one file and lists it as an exception; any other template
+  there, or anywhere else, is still an error, and no other module MAY add one
+  on the strength of this entry.
 - modules/mm/ino/src/guard.cpp includes POSIX <fcntl.h> and <unistd.h> and
   invokes openat, write, close, renameat, and unlinkat. This narrow exception
   to standard-library-only includes is required for the source guard: ISO C++20

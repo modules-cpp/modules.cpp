@@ -50,8 +50,17 @@ EXCEPT_TEMPLATES = {
 # mm.sketch's Arduino-compatibility surface, excepted by name rather than by
 # file, so a new template or unscoped enum in the same file is still reported.
 SKETCH_INTERFACE = 'modules/mm/sketch/sketch.cppm'
+# basic::String's literal constructor, which keeps a literal's full extent
+# (docs/basic/basic-cpp20-profile.mdy, section 6.3); excepted by name, so any
+# other template in the same file is still reported.
+BASIC_INTERFACE = 'modules/basic/basic/basic.cppm'
 EXCEPT_TEMPLATE_NAMES = {
     SKETCH_INTERFACE: {'SketchNumber', 'sq', 'constrain', 'map'},
+    BASIC_INTERFACE: {'String'},
+}
+EXCEPT_TEMPLATE_REASONS = {
+    SKETCH_INTERFACE: "mm.sketch's Arduino-compatibility surface",
+    BASIC_INTERFACE: "basic::String's literal constructor",
 }
 EXCEPT_ENUM_NAMES = {
     SKETCH_INTERFACE: {'Mode', 'Level', 'BitOrder'},
@@ -206,10 +215,12 @@ def check_template(tok):
         return
     name = template_declared_name(tok)
     if name is not None and excepted_name(tok, name, EXCEPT_TEMPLATE_NAMES):
+        reason = next(text for path, text in EXCEPT_TEMPLATE_REASONS.items()
+                      if matches_known_path(tok, {path}))
         report_exception(
             tok,
-            'template %s is mm.sketch\'s Arduino-compatibility surface, permitted '
-            'by docs/modules-c++20.mdy, "Known non-conformance".' % name,
+            'template %s is %s, permitted by docs/modules-c++20.mdy, '
+            '"Known non-conformance".' % (name, reason),
             'noNewTemplate',
         )
         return

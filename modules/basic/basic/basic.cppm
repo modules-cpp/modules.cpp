@@ -97,22 +97,17 @@ public:
   String() = default;
 
   // Spec 6.3: a literal keeps its full extent, interior zeros included, and
-  // must fit string_capacity.  N counts the terminator.
+  // must fit string_capacity.  N counts the terminator.  This is the one
+  // template in the basic modules: no non-template parameter keeps a
+  // literal's extent and still converts from a literal implicitly.  It is
+  // recorded in docs/modules-c++20.mdy, "Known non-conformance".  Assigning
+  // a literal converts it through this constructor and copies.
   template <std::size_t N>
   String(const char (&text)[N]) {
     static_assert(N >= 1, "a string literal has a terminator");
     static_assert(N - 1 <= static_cast<std::size_t>(string_capacity),
                   "string literal exceeds basic::string_capacity");
     assign(text, static_cast<int>(N - 1));
-  }
-
-  template <std::size_t N>
-  String& operator=(const char (&text)[N]) {
-    static_assert(N >= 1, "a string literal has a terminator");
-    static_assert(N - 1 <= static_cast<std::size_t>(string_capacity),
-                  "string literal exceeds basic::string_capacity");
-    assign(text, static_cast<int>(N - 1));
-    return *this;
   }
 
   int length() const { return length_; }
