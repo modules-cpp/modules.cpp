@@ -398,6 +398,7 @@ Struct fields must not be:
 - array or list classes;
 - `basic::File`;
 - `basic::time::Timer`;
+- `basic::Status`;
 - result classes;
 - pointers or references;
 - C arrays;
@@ -439,8 +440,8 @@ produces `BCPP-05-3-STRUCT-ASSIGN`. Assign the fields individually.
 Field access uses `.`. Data-member access is allowed only on program structs,
 not on predefined library classes.
 
-A struct parameter is read-only. Assigning to a struct parameter or assigning
-to a field of a struct parameter is rejected. To change a struct parameter,
+A struct parameter is read-only. Modifying a struct parameter or a field of a
+struct parameter, by any operation listed in section 7.3, is rejected. To change a struct parameter,
 copy it into a local, assign the local's fields, and return a changed value if
 needed.
 
@@ -587,7 +588,10 @@ resource parameter (section 9.4) is the documented exception to read-only:
 operations that write through the resource act on the argument.
 
 `const` locals are constants. A `const` local must not be modified by any of
-the operations listed above (`BCPP-07-3-CONST-REASSIGN`).
+the operations listed above (`BCPP-07-3-CONST-REASSIGN`). A resource local is
+never `const`: `const basic::File f{};` is rejected with
+`BCPP-07-3-CONST-REASSIGN`, because every use of a resource goes through its
+modifying operations.
 
 ## 8. Conversions
 
@@ -650,8 +654,9 @@ cycle is a function that calls itself. The checker rejects it
 Every path that can reach the end of a non-`void` function must end in an
 explicit `return`. Falling off the end of a non-`void` function is rejected. A
 `while` loop whose condition is the literal `true` and whose body contains no
-`break` is never left by falling through, so the code after it is not
-reachable.
+`break` targeting that loop is never left by falling through, so the code after
+it is not reachable. A `break` that targets a loop nested inside the body does
+not leave it. Section 14.2 uses the same definition.
 
 ### 9.3 `main`
 
@@ -838,7 +843,10 @@ operands produce a non-fatal note.
 ### 11.6 Library operations
 
 `<<` and `>>` are library operations for streams and documented value types.
-They are not overloads that application code may define. The subscript
+They are not overloads that application code may define. An insertion chain
+`out << a << b` is a whole expression statement; `<<` on a stream inside a
+larger expression, such as `status(out << x)`, is rejected (`BCPP-18-2-INSERT`),
+as `>>` is (section 18.6). The subscript
 operator, application operator overloading, increment, decrement, compound
 assignment, comma, conditional operator, bitwise operators, `&&`/`||` on
 non-`bool`, and other operators are rejected.
@@ -940,6 +948,9 @@ or is consumed by a documented profile operation.
 
 A `basic::Status` or result-class value stored in a variable is a **pending
 value** from the variable's initialization or assignment until it is consumed.
+A value taken directly from a call to `basic::success()` is not pending: it
+carries no failure to ignore, so `basic::Status s{basic::success()};` can serve
+as a placeholder that a later `s = work();` overwrites.
 On a path, a pending value is consumed when the variable is:
 
 - read by `ok()`, `status()`, or `code()` and the call's result is not
@@ -959,8 +970,10 @@ consumes only on the paths where that operand is evaluated: in
 
 Pending values move with copies and calls:
 
-- Copying a pending value into another variable (`basic::Status s2{s1};`)
-  consumes it in the source and makes the copy pending.
+- Copying a pending value into another variable, by initialization
+  (`basic::Status s2{s1};`) or by assignment (`s2 = s1;`), consumes it in the
+  source and makes the copy pending. An assignment also ends the target's
+  previous value, which must already be consumed.
 - Passing a `basic::Status` to an application function, whether a pending
   local or a temporary such as `handle(work());`, consumes the argument in the
   caller. A `basic::Status` parameter is pending at function entry, and
@@ -991,6 +1004,9 @@ counts. Leaving a condition sets the state of `V` as follows:
 | refutes `V` | exactly `!V.ok()`: known failed; a longer chain: unchanged | known ok |
 | anything else | unchanged | unchanged |
 
+Parentheses do not change a chain: `(V.ok()) && ready` and
+`a && (b && V.ok())` are `&&` chains with `V.ok()` as an operand.
+
 Inside a chain, every operand that follows `V.ok()` in an `&&` chain, or
 follows `!V.ok()` in an `||` chain, is evaluated with `V` known ok. At a point
 where paths merge, `V` is known ok (or known failed) only if it is so on every
@@ -998,13 +1014,15 @@ incoming path; otherwise it is unknown. An edge whose state contradicts the
 state on entry to the condition (the false edge of `V.ok()` when `V` is already
 known ok, or its true edge when `V` is known failed) is unreachable: it
 contributes nothing to a merge, and code reached only through it is not
-checked for guards. A loop head merges the entry with
+checked for guards for any variable. No path reaches that code, so the
+pending-value rules of section 14.1 have nothing to check there either. A loop head merges the entry with
 every back edge.
 
 `value()` on `V` is accepted only where `V` is known ok. Where `V` is known
 failed it is rejected with `BCPP-14-2-DEAD-GUARD`; where `V` is unknown it is
-rejected with `BCPP-14-2-GUARD`. A new `ok()` check anywhere, including inside
-a branch that an earlier check ruled out, updates the state. In
+rejected with `BCPP-14-2-GUARD`. A new `ok()` check anywhere `V` is unknown,
+including inside a branch where an earlier compound check left `V` unknown,
+updates the state. In
 `if (r.ok() && ready) { ... } else { if (r.ok()) { use(r.value()); } }` the
 outer `else` leaves `r` unknown, and the inner check makes it known ok.
 
@@ -1366,7 +1384,9 @@ of an extraction) is rejected with
 - Assigning a local replaces its value, so it becomes validated.
 - Validation happens on the edge where a `basic::stdio::status(in).ok()`
   check is known to have succeeded, by the edge rules of section 14.2 applied
-  to that check. At that instant, the check validates exactly the targets of
+  to that check, including inside a chain: in
+  `status(in).ok() && a > 0`, the right operand already sees the targets
+  validated. At that instant, the check validates exactly the targets of
   the most recent event on `in`, and only if that event is an extraction
   event. If the most recent event is a read function or `clear_input(in)`, it
   validates nothing. Only a direct `basic::stdio::status(in).ok()` validates:
@@ -1629,8 +1649,8 @@ stack(path) = sum of frame_bound(f) for each function f on the path
 
 - `frame_bound(f)` is an upper bound on the frame of `f` as generated for the
   selected target. It covers locals (including `basic::String` and struct
-  values), by-value parameters, the return slot, temporaries, spills, saved
-  registers, and alignment. The build takes it from the compiler's per-function
+  values), by-value parameters, the return slot, the call's return address,
+  temporaries, spills, saved registers, and alignment. The build takes it from the compiler's per-function
   stack-usage report for the optimized program unit.
 - The proof walks the call graph of the compiled, optimized program unit, not
   the source call graph. A function inlined into all its callers has no frame
@@ -1769,7 +1789,7 @@ Required configuration keys are:
 | `runtime_error_status` | 1 to 255; differs from `output_error_status` |
 | `output_error_status` | 1 to 255; differs from `runtime_error_status` |
 | `array_max_length` | 1 to 1048576 |
-| `array_storage_bytes` | 1 to 2147483647 |
+| `array_storage_bytes` | 1 to 2147483647; multiple of `pool_alignment` |
 | `array_elem_int` | 1 to 4096 |
 | `array_elem_byte` | 1 to 4096 |
 | `array_elem_char` | 1 to 4096 |
@@ -1777,7 +1797,7 @@ Required configuration keys are:
 | `array_elem_float` | 1 to 4096 |
 | `array_elem_string` | 1 to 1048592 |
 | `list_max_length` | 1 to 1048576 |
-| `list_storage_bytes` | 1 to 2147483647 |
+| `list_storage_bytes` | 1 to 2147483647; multiple of `pool_alignment` |
 | `list_elem_int` | 1 to 4096 |
 | `list_elem_byte` | 1 to 4096 |
 | `list_elem_char` | 1 to 4096 |
@@ -2014,8 +2034,9 @@ reserves storage for its full capacity at creation, even while `size()` is 0.
 | `set(int, value)` | `void` | checked write |
 
 `at` and `set` check the index against `size()`. An out-of-range index is a
-checked runtime error. A provably out-of-range literal index is rejected by
-the checker.
+checked runtime error. The checker rejects a literal index that is negative or
+at least the list's capacity, since such an index can never be valid
+(`BCPP-24-3-INDEX-CONST`).
 
 There is no subscript operator.
 
@@ -2132,7 +2153,10 @@ lines as `basic::stdio::read_line` does (section 18.4), including a last line
 with no `\n`. `write_line` returns `capacity` for text longer than
 `max_line_length`, and `invalid_argument` for text that contains `\n` or ends
 with `\r`, because `read_line` would remove that `\r` (section 18.4). A `\r`
-elsewhere in the text is written and read back unchanged.
+elsewhere in the text is written and read back unchanged. When several apply,
+`write_line` reports the first in this order: a handle that is not open
+(`invalid_argument`), text with `\n` or a trailing `\r` (`invalid_argument`),
+then text longer than `max_line_length` (`capacity`).
 
 ### 25.5 Sandbox behavior
 
@@ -2266,7 +2290,7 @@ by the constructs, names, or quantities involved.
 | `BCPP-07-4-STRUCT-NAME` | 5.2 | error | {0} is a struct name and cannot be used as a value |
 | `BCPP-07-5-POSITIONAL-INIT` | 5.3 | error | positional struct initialization is not available; name the fields |
 | `BCPP-07-5-DESIGNATOR-ORDER` | 5.3 | error | designated initializers must name the fields in declaration order |
-| `BCPP-07-5-PARAM-FIELD-ASSIGN` | 5.3 | error | a struct parameter's fields cannot be assigned; copy it into a local |
+| `BCPP-07-5-PARAM-FIELD-ASSIGN` | 5.3 | error | a struct parameter's fields cannot be modified; copy it into a local |
 | `BCPP-08-1-CAST` | 8 | error | casts are not available; use the conversion functions of sections 17.5 and 19.3 |
 | `BCPP-08-1-IMPLICIT-CONV` | 8 | error | implicit conversion from {0} to {1} is not available |
 | `BCPP-08-1-NARROWING` | 8 | error | narrowing conversion from {0} to {1} is not available |
@@ -2327,7 +2351,7 @@ by the constructs, names, or quantities involved.
 | `BCPP-19-4-FLOAT-EQ-NOTE` | 19.4 | note | {0} between two float operands compares exactly; compare the difference against a tolerance instead |
 | `BCPP-20-1-NO-ASSIGN` | 20.4, 13.2 | error | an array cannot be assigned, copied, compared, returned, or stored in a struct |
 | `BCPP-20-1-NO-REF` | 20.4, 9.4 | error | an array reaches a function only as a basic::array reference parameter |
-| `BCPP-20-2-LENGTH` | 20.2 | error | an array length must be a constant expression of type int |
+| `BCPP-20-2-LENGTH` | 20.2 | error | an array length must be an integer literal or a literal-initialized const int |
 | `BCPP-20-2-MAX-LENGTH` | 20.2 | error | an array length must be between 1 and {0} |
 | `BCPP-20-2-INIT-FORM` | 20.2 | error | an array is created with a length and an initial value |
 | `BCPP-20-3-INDEX` | 20.3 | error | an array index must be an int expression |
