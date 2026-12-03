@@ -243,13 +243,31 @@ The checker rejects:
 
 The diagnostic for an unsupplied module names the module and the target.
 
+Every program imports `basic` and `basic.stdio`. All imports come before any
+other declaration, and each module is imported at most once. A missing core
+import, a repeated import, or an import after another declaration is rejected
+with `BCPP-03-2-IMPORT-FORM`.
+
 A program importing only `basic` and `basic.stdio` must build on any target
 that supplies those core modules.
 
 ### 3.3 Preprocessing and namespace controls
 
 Application source has no preprocessor directives and no textual headers. The
-checker rejects any `#` token.
+checker rejects any `#` or `##` token, including the digraph spellings `%:` and
+`%:%:` (`BCPP-03-2-DIRECTIVE`).
+
+Each token has one spelling. The checker rejects, with `BCPP-03-3-SPELLING`:
+
+- the digraphs `<:`, `:>`, `<%`, and `%>`;
+- the alternative operator spellings `and`, `or`, `not`, `bitand`, `bitor`,
+  `xor`, `compl`, `and_eq`, `or_eq`, `xor_eq`, and `not_eq`;
+- a backslash immediately followed by a newline (a line splice).
+
+Predefined macro names such as `__LINE__`, `__FILE__`, `__func__`, and
+`__cplusplus` are rejected, and so is every identifier ISO C++20 reserves: one
+that contains `__`, or begins with `_` followed by an uppercase letter, or
+begins with `_` (`BCPP-03-3-RESERVED-NAME`).
 
 The build must not inject application-specific macros. Compiler options that
 implement checked arithmetic, checked floating behavior, or target
@@ -450,17 +468,29 @@ as `0o` is rejected with `BCPP-06-1-RADIX`.
 
 A character literal must denote exactly one 8-bit execution code unit.
 
-Allowed forms are one ASCII character, a simple escape, or a hex escape.
-Non-ASCII content bytes and multi-character literals are rejected.
+Allowed forms are one ASCII character, a simple escape, the null escape, or a
+hex escape. Non-ASCII content bytes and multi-character literals are rejected.
 
-The profile assumes an ASCII-compatible execution character set. Simple escape
-characters include `\a`, `\b`, `\f`, `\n`, `\r`, `\t`, `\v`, `\\`, `\'`, `\"`,
-`\?`, and `\0`.
+The profile assumes an ASCII-compatible execution character set.
+
+- The simple escapes are `\a`, `\b`, `\f`, `\n`, `\r`, `\t`, `\v`, `\\`, `\'`,
+  `\"`, and `\?`.
+- The null escape is `\0`, not followed by another octal digit. It is the only
+  octal escape; every other octal escape is rejected.
+- A hex escape is `\x` followed by one or two hex digits with a value from
+  `0x00` to `0x7F`. A code value from 128 to 255 is written with
+  `basic::to_char` (section 17.5), so its meaning does not depend on whether
+  `char` is signed.
+- Universal character names (`\u`, `\U`, `\N{...}`) are rejected.
 
 ### 6.3 String literals
 
 A string literal is a plain narrow single-line literal. Encoding prefixes
 (`u8`, `u`, `U`, `L`), raw strings, and user-defined literals are rejected.
+Escapes follow section 6.2. Content characters are ASCII or well-formed UTF-8,
+stored as their bytes; malformed UTF-8 is rejected. A literal is therefore
+always well-formed UTF-8. Adjacent string literals are concatenated, and they
+may be on separate lines; each literal itself is on one line.
 
 The checker compares a string literal's length in code units against the
 target's `string_capacity` and rejects a longer literal with
@@ -515,9 +545,10 @@ fields: `int x{x};`, `int y = y + 1;`, and `Point p{.x = p.x};` are rejected
 with `BCPP-14-1-UNINIT-READ`. With explicit initializers and no file-scope
 variables (section 7.2), no local is read before it is set.
 
-Empty braces are accepted only as documented creation shapes for types whose
-library default construction is the creation form, such as a default struct, an
-empty `basic::String`, `basic::File`, or `basic::time::Timer`.
+Empty braces are accepted only for a program struct (its defaults, section
+5.3), `basic::String` (the empty string), `basic::File`, and
+`basic::time::Timer`. They are rejected for every other type, including
+scalars, `basic::Status`, `basic::StatusCode`, and result classes.
 
 ### 7.2 Scope and globals
 
@@ -530,7 +561,9 @@ A local declaration that shadows a visible parameter, local, loop variable, or
 
 ### 7.3 Parameters and constants
 
-Parameters have explicit types and are read-only. A parameter, or a field of a
+Parameters have explicit types and are read-only. A parameter is not declared
+`const`; that would add nothing to a value parameter and is not allowed on a
+resource parameter (section 9.4). A parameter, or a field of a
 struct parameter, must not be modified by any operation: it must not be
 assigned, used as the receiver of a modifying library method such as
 `append`, passed as an out-argument of a library function such as
@@ -590,7 +623,8 @@ variadic functions.
 
 Each function has exactly one definition and no separate prototype. A
 function must be defined before it is called. Application function
-overloading is not available.
+overloading is not available: no two functions share a name, and no function
+shares a name with a program struct.
 
 A function must be defined before it is called, so the only possible call
 cycle is a function that calls itself. The checker rejects it
@@ -670,6 +704,13 @@ The permitted statement forms are:
 - `continue`;
 - `return`.
 
+A compound statement `{ ... }` may also appear on its own; it opens a scope,
+which ends the lifetime of the resources declared in it (section 13.2).
+
+The body of `if`, `else`, `while`, and `for` must be a compound statement.
+`else` directly followed by an `if` statement is allowed, which gives
+`else if`. The empty statement `;` is rejected.
+
 `switch`, `goto`, labels, range-based `for`, and every other statement form
 are rejected. Assignment is a statement, never a subexpression: `f(x = 1, x)`
 and `a = b = c` are rejected.
@@ -705,7 +746,7 @@ step is the literal 1. The form may use either `int i{start}` or
 - an integer literal;
 - a `const int` local initialized from an integer literal;
 - a `const int` local initialized from a call to `length()`, `size()`, or
-  `capacity()` on an array or list;
+  `capacity()` on an array or list, or to `length()` on a `basic::String`;
 - an `int` parameter.
 
 A method call is not itself a bound. A C++ loop re-evaluates `i < limit` on
@@ -713,11 +754,10 @@ every iteration, so the profile requires the snapshot to be written as a
 `const int` local, for example `const int limit{names.size()};`.
 
 The loop variable must not be modified in the loop body, by assignment or by
-any other operation listed in section 7.3 (`BCPP-10-1-UPDATE`). Loop nesting is
-limited to three levels.
+any other operation listed in section 7.3 (`BCPP-10-1-UPDATE`). Within one
+function, `for` and `while` loops together nest at most three levels deep.
 
-If the entry value is an out-of-range integer literal, the checker rejects
-the program. Empty ranges are allowed when `start >= limit`.
+Empty ranges are allowed when `start >= limit`.
 
 ### 10.4 `if` with initializer
 
@@ -839,6 +879,11 @@ A resource may be declared as a local variable. It must not be:
 - returned by value;
 - copied or assigned;
 - passed by value.
+
+A resource exists only as a named local created by a declaration statement.
+An expression that creates an unnamed resource, such as
+`basic::array::Int{100, 0}.at(0)`, is rejected with `BCPP-13-2-TEMPORARY`.
+Pool objects are therefore created and released in scope order (section 20.4).
 
 A resource may be passed to an application function only in the documented
 resource parameter form of section 9.4. A single call must not pass the same
@@ -1019,6 +1064,10 @@ In reporting mode, a checked runtime error:
 Runtime diagnostics are written through a low-level unbuffered path and must
 not use normal buffered stream insertion or allocate.
 
+`_Exit` runs no destructors. Open files are not closed by the program, and file
+data not yet written may be lost; the operating system reclaims the handles.
+A trap (section 16.2) has the same effect.
+
 ### 16.2 Trap mode
 
 In trap mode, a checked runtime error causes an abnormal process trap. The
@@ -1109,8 +1158,7 @@ status. `basic::failure(basic::StatusCode code)` returns a status with `code`.
 `basic::failure(basic::StatusCode::ok)` is a checked runtime error (section
 15), and the checker rejects the literal argument `basic::StatusCode::ok`
 (`BCPP-13-1-ARGUMENT`). An application function reports its own outcome by
-returning `basic::success()` or `basic::failure(code)`. `basic::description(StatusCode)` returns a short description used by
-stream insertion.
+returning `basic::success()` or `basic::failure(code)`. Inserting a status writes the name of its code (section 18.2).
 
 ### 17.4 Result classes
 
@@ -1162,7 +1210,12 @@ Result classes are value types but must obey the guard rules of section 14.2.
 | `basic::is_space(char)` | `bool` | ASCII space-like only |
 
 Character classifiers are locale-free. Code values 128 to 255 are never digit,
-letter, or space.
+letter, or space. **Whitespace** means exactly the characters for which
+`is_space` is true: space, `\t`, `\n`, `\v`, `\f`, and `\r`.
+
+`parse_int` and `basic::math::parse_float` parse the whole string as one token:
+leading or trailing whitespace, or any other extra character, is a `format`
+failure.
 
 ### 17.6 `exit_code`
 
@@ -1203,12 +1256,14 @@ Insertion is documented for:
 - `basic::byte`: decimal text;
 - string literals: the literal characters;
 - `basic::String`: the stored contents;
-- `basic::Status`: the short description of the status code;
-- core result classes: the value when `ok()`, otherwise the status
-  description;
+- `basic::StatusCode`: the enumerator name as listed in section 17.3, for
+  example `range`;
+- `basic::Status`: the name of its code;
+- core result classes: the value when `ok()`, otherwise the name of the status
+  code;
 - `basic::stdio::endl`: newline and flush.
 
-`basic.math` adds insertion for `float`.
+`basic.math` adds insertion for `float` and `basic::math::FloatResult`.
 
 Insertion failure is sticky. Once a stream has failed, later insertions on
 that stream are discarded.
@@ -1234,6 +1289,12 @@ The preferred input functions are:
 | `read_word(in)` | `basic::StringResult` | yes |
 | `read_line(in)` | `basic::StringResult` | no |
 
+Whitespace is defined in section 17.5. `read_line` ends a line at `\n`, and
+removes a `\r` immediately before it. A last line with no `\n` is returned as
+a line; when no characters remain, the result is `end_of_input`. While `in` is
+in a failed state (section 18.7), every read function returns that failure
+without consuming input.
+
 `read_int`, `read_byte`, and `read_word` skip leading whitespace. `read_char`
 and `read_line` do not. `read_word` returns the next whitespace-delimited
 token. `read_line` returns the rest of the current line without the newline.
@@ -1254,6 +1315,10 @@ That output-error status replaces whatever status `main` returned. The check
 does not run after a checked runtime error. Failure of `err` itself does not
 alter the status; it is observable only through `status(err)`.
 
+This check applies in both termination modes. A target that cannot deliver
+an exit status reports the output failure through its runner, as for a trap
+(section 16.2).
+
 ### 18.6 Extraction and input guard
 
 `>>` is documented on `in` for `char`, `int`, `basic::byte`, and
@@ -1263,7 +1328,10 @@ rejected for any type not documented.
 An **extraction event** is one statement `in >> t1 >> ... >> tn;`, where each
 `ti` is a local. Extractions run left to right. `char` extraction behaves as
 `read_char`, `basic::String` extraction as `read_word`, and `int` and
-`basic::byte` extraction as `read_int` and `read_byte`. The first failure sets
+`basic::byte` extraction as `read_int` and `read_byte`. Extraction from `in`
+appears only as the whole expression of an extraction event: `>>` on `in`
+inside a larger expression, such as `status(in >> x)`, is rejected with
+`BCPP-18-6-EXTRACT`. The first failure sets
 the stream status, and every later extraction in the chain is not performed. A
 target whose extraction failed or was not performed keeps its previous value,
 so every local always holds an initialized value (G2).
@@ -1273,23 +1341,30 @@ unvalidated local (any use other than assigning it or naming it as the target
 of an extraction) is rejected with
 `BCPP-18-6-INPUT-GUARD`. Validation is tracked per variable, per path:
 
-- Assigning a local makes it validated.
+- Assigning a local replaces its value, so it becomes validated.
 - Validation happens on the edge where a `basic::stdio::status(in).ok()`
   check is known to have succeeded, by the edge rules of section 14.2 applied
   to that check. At that instant, the check validates exactly the targets of
   the most recent event on `in`, and only if that event is an extraction
   event. If the most recent event is a read function or `clear_input(in)`, it
-  validates nothing. Validation is not re-applied later on that path:
+  validates nothing. Only a direct `basic::stdio::status(in).ok()` validates:
+  a status stored first, as in
+  `basic::Status st{basic::stdio::status(in)}; if (st.ok())`, validates
+  nothing. Validation is not re-applied later on that path:
   if `a` is extracted and checked, and `b` is then extracted inside the
   successful branch, `a` stays validated and `b` needs a fresh check.
 - Events on `in` are: an extraction event, a call to any `read_*` function on
   `in`, a call to `clear_input(in)`, and a call to an application function that
   can perform any of these.
-- A validated local stays validated until it is assigned or becomes the target
-  of a new extraction event. A later event on `in` does not revoke the
+- A validated local stays validated until it becomes the target of a new
+  extraction event. A later event on `in` does not revoke the
   validation of locals that are already validated.
 - At a merge point, a local is validated only if it is validated on every
   incoming path.
+- The most recent event on `in` is tracked per path. Where incoming paths
+  disagree on it, as when `clear_input(in)` runs on only one branch after
+  `in >> a`, it is unknown after the merge, and a status check there validates
+  nothing.
 
 After a failed extraction event the targets stay unvalidated. `clear_input(in)`
 is itself an event, so a status check made before it cannot validate them and
@@ -1339,7 +1414,7 @@ rounds to zero, is rejected. Digit separators follow section 6.1.
 | `basic::math::truncate_to_int(float)` | `IntResult` | toward zero; `range` for NaN, infinity, or outside `int` |
 | `basic::math::round_to_int(float)` | `IntResult` | nearest, halves away from zero; `range` for NaN, infinity, or outside `int` |
 | `basic::math::to_string(float)` | `StringResult` | render text; `capacity` if too long |
-| `basic::math::parse_float(String)` | `FloatResult` | parse input grammar |
+| `basic::math::parse_float(const String&)` | `FloatResult` | parse input grammar |
 | `basic::math::read_float(in)` | `FloatResult` | read token from `in` |
 | `basic::math::is_nan(float)` | `bool` | true for NaN |
 | `basic::math::is_finite(float)` | `bool` | false for NaN and infinities |
@@ -1351,7 +1426,8 @@ rounds to zero, is rejected. Digit separators follow section 6.1.
 `float` operations use IEEE 754 binary32 semantics with
 round-to-nearest-even. Overflow produces infinities. Invalid arithmetic such
 as `inf - inf` produces NaN. `float` division by zero, either signed zero, is
-a checked runtime error.
+a checked runtime error. Subnormal values are preserved: neither the build nor
+the runtime flushes subnormal operands or results to zero.
 
 Exact `==` and `!=` between two `float` operands produce a non-fatal note.
 
@@ -1362,16 +1438,16 @@ argument to `basic::exit_code`.
 
 | Name | Meaning |
 |---|---|
-| `pi` | `float` nearest to pi |
-| `abs(float)` | absolute value |
-| `floor(float)` | greatest integral value not greater |
-| `ceil(float)` | least integral value not less |
-| `sqrt(float)` | square root |
-| `pow(base, exponent)` | power |
-| `sin(float)` | sine |
-| `cos(float)` | cosine |
-| `tan(float)` | tangent |
-| `atan2(y, x)` | two-argument arctangent |
+| `basic::math::pi` | `float` constant nearest to pi |
+| `basic::math::abs(float)` | absolute value |
+| `basic::math::floor(float)` | greatest integral value not greater |
+| `basic::math::ceil(float)` | least integral value not less |
+| `basic::math::sqrt(float)` | square root |
+| `basic::math::pow(float base, float exponent)` | power |
+| `basic::math::sin(float)` | sine |
+| `basic::math::cos(float)` | cosine |
+| `basic::math::tan(float)` | tangent |
+| `basic::math::atan2(float y, float x)` | two-argument arctangent |
 
 These functions return plain `float`. They do not return status or result
 types and they are not checked runtime errors. Domain and range outcomes are
@@ -1395,6 +1471,7 @@ the decimal exponent of `d1`, so the magnitude is `d1.d2...dn x 10^e`.
   starts with `0.`.
 - Otherwise write `d1`, a point, `d2...dn` (or `0` when `n` is 1), then `e`, a
   sign `+` or `-`, and at least two exponent digits.
+- Zero is written `0.0`, and negative zero `-0.0`.
 - A negative value, including negative zero, starts with `-`.
 - Infinities and NaN are written as `inf`, `-inf`, and `nan`.
 
@@ -1406,9 +1483,10 @@ produces this text.
 Floating input accepts an optional leading `+` or `-`, one or more decimal
 digits, an optional fractional part beginning with `.` followed by one or more
 decimal digits, and an optional exponent (`e` or `E`, then an optional sign and
-digits). Integer tokens such as `42` are accepted as `42.0f`. `inf`,
-`nan`, hexadecimal input, and overflow are format failures. A nonzero token
-that rounds to zero is a `range` failure.
+one or more decimal digits). Integer tokens such as `42` are accepted as
+`42.0f`. `inf`, `nan`, and hexadecimal input are `format` failures. A token
+whose value overflows `float`, or a nonzero token that rounds to zero, is a
+`range` failure.
 
 ## 20. Module `basic.array`
 
@@ -1495,7 +1573,12 @@ A storage proof failure is fatal. Stack use is governed by section 20.5.
   formula.
 - An object is live from its declaration to the end of its scope, including in
   callees along the call path. An object declared in a loop body is counted
-  once.
+  once. Only functions reachable from `main` are counted.
+- Charges and their sums are computed in exact integer arithmetic. A product
+  `n * array_elem_C` can exceed 32 bits, so the checker must not compute it in
+  `int`.
+- `array_storage_bytes` and `list_storage_bytes` are multiples of
+  `pool_alignment`; the configuration loader rejects one that is not.
 
 ### 20.5 Stack bound
 
@@ -1606,7 +1689,8 @@ The application is compiled:
 - without exceptions and without run-time type information;
 - without value-changing floating-point optimizations and without contraction
   of floating expressions;
-- with `float` expressions evaluated in binary32, with no excess precision;
+- with `float` expressions evaluated in binary32, with no excess precision,
+  and with subnormal values preserved (no flush-to-zero);
 - preserving nontermination of a `while (true)` loop on paths that never take
   an exit (section 10.2).
 
@@ -1808,6 +1892,11 @@ Discarding a `basic::Status` from a fallible console method is rejected.
 `poll_key()` returns `basic::console::key_none` when no key is waiting. It is
 not fallible.
 
+Rows and columns are 0-based: row 0, column 0 is the top-left cell. `clear()`
+leaves the cursor at row 0, column 0. `set_colour` sets the foreground colour.
+`poll_key()` reads the terminal directly and does not consume input from
+`basic::stdio::in`.
+
 Fallible console operations return:
 
 - `range` for a row or column that is negative or outside the terminal (the
@@ -1900,7 +1989,9 @@ functions only as a documented resource parameter (`basic::list::T&`, section
 | `insert(int index, value)` | `basic::Status` | `range` when the index is not 0 to `size()`; `capacity` when full |
 | `remove(int index)` | `basic::Status` | `range` when the index is not 0 to `size() - 1` |
 
-A failed growth operation leaves the list unchanged. Discarding a returned
+`insert` checks the index first: an index outside 0 to `size()` returns `range`
+even when the list is also full. A failed growth operation leaves the list
+unchanged. Discarding a returned
 `basic::Status` is rejected.
 
 ### 24.6 Storage
@@ -1938,6 +2029,7 @@ status, programs that need observable close behavior call `close()`.
 |---|---|
 | `basic::files::max_path_length` | maximum path length accepted by the module |
 | `basic::files::max_line_length` | maximum text-line length accepted by the module |
+| `basic::files::max_open` | maximum number of open handles (`files_max_open`) |
 
 These values come from the target configuration.
 
@@ -1954,6 +2046,13 @@ These values come from the target configuration.
 deferred until a write. `create` uses the target's exclusive-create semantics
 and returns `already_exists` when the path exists. `exists` returns false for
 a missing path, an over-long path, or a denied path.
+
+- An empty path, or a path containing a zero code unit, returns
+  `invalid_argument`.
+- `open` or `create` on a handle that is already open returns `busy` and
+  leaves the handle unchanged.
+- `remove` on a path that is open in this process returns `busy`.
+- An opened handle starts at offset 0. Reads and writes share one position.
 
 Common file status codes:
 
@@ -1983,7 +2082,10 @@ Common file status codes:
 All fallible file methods must be used; discarding their status is rejected.
 `read_line` restores the file position and returns `capacity` if the line is
 longer than `max_line_length` or does not fit the destination `String`. On any
-failure, the `String&` or `byte&` argument is left unchanged.
+failure, the `String&` or `byte&` argument is left unchanged. `read_line` ends
+lines as `basic::stdio::read_line` does (section 18.4), including a last line
+with no `\n`. `write_line` returns `capacity` for text longer than
+`max_line_length`, and `invalid_argument` for text that contains `\n`.
 
 ### 25.5 Sandbox behavior
 
@@ -2037,8 +2139,15 @@ resource parameter (`basic::time::Timer&`, section 9.4), and use:
 
 - `timeout` when the wait limit is smaller than the remaining timer time;
 - `ok` when the timer is completed by the wait;
-- `invalid_argument` when the timer is not running;
+- `ok` immediately when the timer has completed since its last `start`;
+- `invalid_argument` when the timer has never been started;
 - the matching delay argument failure when the limit is invalid.
+
+Before the first `start`, `is_running()` is false and `elapsed_ms()` and
+`remaining_ms()` return 0. A timer stops running once its duration has passed,
+whether or not `wait_ms` was called. It may then be started again, and `start`
+resets its elapsed time. A timer measures from its own start, so the limit of
+`now_ms()` (section 26.1) does not affect it.
 
 `start` is a free library function and is the only documented way to fill a
 `Timer`. It returns `busy` when the timer is already running. Discarding the
@@ -2073,6 +2182,9 @@ by the constructs, names, or quantities involved.
 | `BCPP-03-2-NS-ALIAS` | 3.3 | error | namespace aliases are not available |
 | `BCPP-03-2-USING-DECL` | 3.3 | error | using declarations are not available |
 | `BCPP-03-2-USING-DIRECTIVE` | 3.3 | error | using directives are not available |
+| `BCPP-03-2-IMPORT-FORM` | 3.2 | error | imports must come first, once each, and include basic and basic.stdio |
+| `BCPP-03-3-SPELLING` | 3.3 | error | {0} is an alternative spelling or line splice and is not available |
+| `BCPP-03-3-RESERVED-NAME` | 3.3 | error | {0} is a reserved or predefined name |
 | `BCPP-04-2-FLOAT-GATE` | 4.4 | error | float is not available on this target; import basic.math |
 | `BCPP-05-1-KEYWORD` | 5.1 | error | {0} is not available in this language |
 | `BCPP-05-2-UNNAMED-STRUCT` | 5.2 | error | unnamed structs are not available |
@@ -2128,7 +2240,6 @@ by the constructs, names, or quantities involved.
 | `BCPP-10-1-STEP` | 10.3 | error | a loop step must be the literal 1 |
 | `BCPP-10-1-UPDATE` | 10.3 | error | a loop variable may be updated only by the loop itself |
 | `BCPP-10-1-NESTING` | 10.3 | error | nested loops must be at most three deep |
-| `BCPP-10-1-OUT-OF-RANGE` | 10.3 | error | the loop variable is out of range at entry |
 | `BCPP-10-2-CONDITION` | 10.2 | error | a condition must be a bool expression |
 | `BCPP-11-OPERATOR` | 11 | error | operator {0} is not available for type {1} |
 | `BCPP-11-SUBSCRIPT` | 11.6 | error | the subscript operator is not available; use at and set |
@@ -2145,6 +2256,7 @@ by the constructs, names, or quantities involved.
 | `BCPP-13-1-MEMBER` | 13.1 | error | {0} has no member {1} |
 | `BCPP-13-1-ARGUMENT` | 13.1 | error | {0} is not documented for that argument list |
 | `BCPP-13-2-ALIASING` | 13.2 | error | {0} is passed to two reference parameters of one call |
+| `BCPP-13-2-TEMPORARY` | 13.2 | error | a resource must be a named local; this expression creates an unnamed {0} |
 | `BCPP-14-1-DISCARD` | 14.1 | error | a returned status or result must be used |
 | `BCPP-14-1-UNINIT-READ` | 14.1 | error | {0} is read before it is set |
 | `BCPP-14-1-UNCONSUMED` | 14.1 | error | the status or result in {0} is overwritten, returned past, or goes out of scope without being checked (path: {1}) |
