@@ -12,7 +12,7 @@ This document specifies `basic.cpp`, a profile of ISO C++20 in the sense of
 P3704R1: a set of guarantees, the rules that deliver them, and the libraries a
 program may use. A program conforms for a given target configuration when it
 is valid C++20, passes the profile checker, and passes the build-time proofs
-(section 20.5) for that target.
+(section 19.5) for that target.
 
 ## 1. Scope and conformance
 
@@ -22,14 +22,14 @@ This specification defines the `basic.cpp` C++20 source and library profile.
 A program written in this profile is valid C++20 and may
 be compiled with a C++20 compiler that supports named modules, but it is a
 conforming profile program for a target configuration only if it also passes
-the profile checker and the build-time proofs of section 20.5 for that target.
+the profile checker and the build-time proofs of section 19.5 for that target.
 
 This is a profile in the sense of P3704R1, "What are profiles?": "a set of
 guarantees enforced at compile time and/or run time", implemented "by banning
 language features and libraries that could compromise its guarantees plus a
 set of libraries". The framework that would request and suppress such profiles
 is specified in P3589R3; this profile does not participate in it (section
-1.4).
+1.5).
 
 The profile is a teaching profile first. Its programs also run on small
 embedded targets: storage is fixed and proven before the build, there is no
@@ -50,7 +50,7 @@ Normative terms:
 
 - **must** and **must not** state requirements.
 - **rejected** means the checker issues a fatal diagnostic, or for the stack
-  proof of section 20.5 the build does, and the program is not built.
+  proof of section 19.5 the build does, and the program is not built.
 - **note** means the checker issues a non-fatal diagnostic.
 - A **target configuration** selects the target's numeric limits, character
   set, module set, termination mode, and runtime statuses.
@@ -78,14 +78,14 @@ deliver the guarantee. A conforming profile program has all of:
 |---|---|
 | G1. Type safety: every object is accessed according to its definition; no implicit conversion except the two literal conversions of section 8, and no cast | 5, 7, 8, 11 |
 | G2. Guaranteed initialization: no value is read before it is set | 7.1, 14.1, 18.6 |
-| G3. No unchecked subscripting: out-of-range indexing is rejected statically where provable, and is a checked runtime error otherwise | 15, 20.3, 21.3 |
-| G4. Checked arithmetic: no silent signed overflow, no division by zero, no silent `float` divide by zero, including through `pow` | 11.1, 11.5, 15, 19.4, 19.5 |
-| G5. No free store: no `new`, `delete`, or allocation; pool and stack use proven to fit the target, with a fatal diagnostic when the proof fails | 12, 20.4, 20.5, 21.6, 25.3 |
-| G6. Resource safety: file handles and timers are released at scope end; no handle or pool leak is observable past scope exit | 13.2, 23.1, 24.3 |
+| G3. No unchecked subscripting: out-of-range indexing is rejected statically where provable, and is a checked runtime error otherwise | 15, 19.3, 20.3 |
+| G4. Checked arithmetic: no silent signed overflow, no division by zero; at Level 2 also no silent `float` divide by zero, including through `pow` | 11.1, 15, 25.8 |
+| G5. No free store: no `new`, `delete`, or allocation; pool and stack use proven to fit the target, with a fatal diagnostic when the proof fails | 12, 19.4, 19.5, 20.6, 24.3 |
+| G6. Resource safety: file handles and timers are released at scope end; no handle or pool leak is observable past scope exit | 13.2, 22.1, 23.3 |
 | G7. No dangling: the program language has no pointers and no storable reference; a borrowed resource reference cannot escape its scope | 5.1, 9.4, 13.2 |
 | G8. Fallible operations cannot be ignored: every stored status or result is consumed on every path before it is overwritten or goes out of scope; the result must be known ok at every reachable `value()` call; input-extracted locals require a validating input guard | 14, 18.6, 18.7 |
-| G9. Bounded blocking: every delay and wait has a target cap; an over-long wait never blocks | 24.2 |
-| G10. One floating semantics: IEEE 754 binary32 with round-to-nearest-even on every target; the FPU configuration is fixed by the build | 19.4, 25.2 |
+| G9. Bounded blocking: every delay and wait has a target cap; an over-long wait never blocks | 23.2 |
+| G10. Level 2 only. One floating semantics: IEEE 754 binary32 with round-to-nearest-even on every target; the FPU configuration is fixed by the build | 25.4, 25.9 |
 | G11. Determinate termination: every checked runtime error ends with the target's `runtime_error_status` or a trap; failure of `out` at normal termination ends with `output_error_status`, or, on a target that cannot deliver an exit status, is reported by its runner as an output error | 16, 18.5 |
 | G12. No data races: the profile supplies no threads, no atomics, and no asynchronous facility | 12 |
 
@@ -100,16 +100,17 @@ that rule in the following form.
 
 Two builds of one program are compared:
 
-- the **checks build** of section 25.2: the checker-produced program unit plus
+- the **checks build** of section 24.2: the checker-produced program unit plus
   the checked operations unit, with the modules and runtime of the target;
 - the **comparison build**: the original `.bcpp` source compiled as ordinary
   C++20 with named modules, against the same module and runtime
   implementations (including the same start-up and shutdown behavior of
-  section 18.5), under the compilation requirements of section 25.2, without
+  section 18.5), under the compilation requirements of section 24.2, without
   the checked operations unit.
 
 **Equivalence.** For every execution that has no undefined behavior in the
-comparison build and performs no `float` division by zero, every observable
+comparison build and, at Level 2, performs no `float` division by zero
+(section 25.8), every observable
 behavior of the checks build, including the exit status, is one that ISO C++20
 permits for the comparison build. Where ISO C++20 leaves the order of
 evaluation unspecified, for example between the operands of `f(a) + g(a)`, the
@@ -130,16 +131,12 @@ The rest of this section classifies what the profile adds.
   no synchronization eventually terminates, so such a loop that never
   terminates has undefined behavior. A `while (true)` loop (section 10.2) that
   never takes an exit is given meaning by the compilation requirements of
-  section 25.2, which both builds share: the program does not terminate.
-- **One deliberate exception.** `float` division by zero has defined results
-  (infinity or NaN) on implementations whose floating types follow IEEE 754.
-  This profile makes it a checked runtime error (sections 15 and 19.4), so it
-  changes defined behavior. Executions that divide a `float` by zero are
-  excluded from the equivalence.
+  section 24.2, which both builds share: the program does not terminate.
+- **Level 2 exception.** Level 2 adds one deliberate change to defined
+  behavior: `float` division by zero (section 25.8).
 - **Library contracts (not ISO undefined behavior).** `value()` on a failed
   result, an out-of-range `at` or `set`, `basic::exit_code` outside 0 to 255,
-  `basic::math::pow` with a zero base and a negative exponent, and pool
-  exhaustion are defined by the library as checked runtime errors in
+  and pool exhaustion are defined by the library as checked runtime errors in
   both builds. They are part of the library contract, not added meaning.
 - **Exit status.** `main` may return only an integer literal in 0 to 255 or
   `basic::exit_code(expression)` (section 9.3). In ordinary C++, `return 256`
@@ -155,7 +152,23 @@ The rest of this section classifies what the profile adds.
   unvalidated input local, and every other checker rejection remove programs
   from the profile. They give no meaning to any execution.
 
-### 1.4 Enforcement limits
+### 1.4 Conformance levels
+
+The profile has two levels.
+
+- **Level 1** is integer only. It consists of sections 1 to 24. A Level 1
+  program has no `float` type, no floating literals, and no `basic.math`
+  module.
+- **Level 2** is Level 1 plus floating point. Section 25 adds the
+  `basic.math` module, the `float` type, and every rule that concerns them.
+  Every Level 1 rule holds unchanged at Level 2.
+
+A target configuration states its level (section 24.3), and `basic.math` is
+supplied exactly when the level is 2. A program that imports `basic.math` is a
+Level 2 program; on a Level 1 target that import is rejected as an unsupplied
+module (section 3.2). A Level 1 program conforms at both levels.
+
+### 1.5 Enforcement limits
 
 Two properties of this profile deviate from the general Profiles framework and
 are stated here so that they are choices, not oversights.
@@ -181,12 +194,12 @@ ordinary C++20 code, tools, or builds changes by the profile's existence.
 ## 2. Terms
 
 - **Application source**: the single program file, using extension `.bcpp`.
-- **Checker**: the profile checker, run before compilation (section 25.1).
+- **Checker**: the profile checker, run before compilation (section 24.1).
 - **Core module**: a module supplied for every profile program: `basic` and
   `basic.stdio`.
 - **Standard module**: a profile library module that may be imported without a
-  target capability claim. The standard modules are `basic.math`,
-  `basic.array`, and `basic.list`. The selected target configuration decides
+  target capability claim. The Level 1 standard modules are `basic.array` and
+  `basic.list`; Level 2 adds `basic.math` (section 25). The selected target configuration decides
   whether the module is supplied for a particular target.
 - **Target module**: a module whose presence depends on the selected target
   and sandbox policy: `basic.console`, `basic.files`, and `basic.time`.
@@ -215,7 +228,7 @@ ordinary C++20 code, tools, or builds changes by the profile's existence.
 A profile program consists of exactly one application translation unit. The
 file extension is `.bcpp`, and the build treats it as C++20 source. The whole
 program is this one unit; the whole-unit scope is part of the enforcement model
-of section 1.4.
+of section 1.5.
 
 Application source must not declare a named module, export a declaration,
 define a module partition, or split application code across files. The checker
@@ -307,7 +320,6 @@ The standard modules are:
 
 | Module | Enables | Notes |
 |---|---|---|
-| `basic.math` | `float`, floating literals/operators, float conversions and I/O | required before any `float` spelling |
 | `basic.array` | fixed-length bounded arrays | arrays are resources |
 | `basic.list` | fixed-capacity growable lists | lists are resources |
 
@@ -315,8 +327,7 @@ The target configuration's `modules` list is authoritative for whether an
 import is accepted. A target configuration may omit a standard module;
 importing it is then rejected (section 3.2).
 
-`basic::array::Float` and `basic::list::Float` require `basic.math` to be
-imported.
+Level 2 adds the standard module `basic.math` (section 25).
 
 ### 4.3 Target modules
 
@@ -325,9 +336,9 @@ The target modules are:
 
 | Module | Capability | Sandbox needed | Specified in |
 |---|---|---|---|
-| `basic.console` | interactive terminal control | no | section 22 |
-| `basic.files` | path access | yes (section 25.4) | section 23 |
-| `basic.time` | clock, delay, timer | no | section 24 |
+| `basic.console` | interactive terminal control | no | section 21 |
+| `basic.files` | path access | yes (section 24.4) | section 22 |
+| `basic.time` | clock, delay, timer | no | section 23 |
 
 A target supplies any subset of them. No other target module is defined by
 this specification.
@@ -336,11 +347,6 @@ A module omitted from a target configuration is rejected at import time. A
 capability module whose operations are denied by the sandbox is still accepted
 at import time; the denial is a runtime status, normally
 `basic::StatusCode::permission`.
-
-### 4.4 `float` gate
-
-The `float` keyword and every floating literal are rejected in a program that
-does not import `basic.math`.
 
 ## 5. Types and structs
 
@@ -358,8 +364,7 @@ Application source may name only:
 | `basic::String` | value | bounded byte string (section 17.2) |
 | `basic::Status` | value | status value |
 | `basic::StatusCode` | value | the enumerators of section 17.3; compared only with `==` and `!=` (section 11.7) |
-| result classes | value | `basic::IntResult`, `basic::ByteResult`, `basic::CharResult`, `basic::StringResult`, `basic::math::FloatResult` |
-| `float` | value | only with `basic.math` |
+| result classes | value | `basic::IntResult`, `basic::ByteResult`, `basic::CharResult`, `basic::StringResult` |
 | program struct | value | declared by the program |
 | array class | resource | only with `basic.array` |
 | list class | resource | only with `basic.list` |
@@ -368,7 +373,10 @@ Application source may name only:
 
 `basic::Console` is not in the catalogue: it is the type of the module-owned
 object `basic::console::console`, which a program uses but whose type it never
-names (section 22.1).
+names (section 21.1).
+
+Level 2 adds `float` and `basic::math::FloatResult` to the catalogue (section
+25.7).
 
 Application source must not define classes, unions, enums, aliases, typedefs,
 template specializations, arrays, pointers, pointer-to-member types, or
@@ -393,7 +401,7 @@ A struct must have a name and at least one field. Field names must be unique. A 
 The struct name must be a normal identifier and must not be used as a value.
 
 Allowed field types are scalar types, `basic::String`, `basic::StatusCode`,
-`float` when `basic.math` is imported, and structs declared earlier. A field
+and structs declared earlier; Level 2 adds `float` (section 25.7). A field
 of any other type is rejected with `BCPP-05-2-FIELD-TYPE`.
 
 `basic::Status` and result classes are not allowed as fields, because pending
@@ -433,7 +441,8 @@ Struct initialization uses one of:
 - a designated initializer list.
 
 The defaults are: `0` for `int` and `basic::byte`; `false` for `bool`; the
-character with code 0 for `char`; `0.0f` for `float`; the empty string for
+character with code 0 for `char`; `0.0f` for a Level 2 `float` field; the
+empty string for
 `basic::String`; `basic::StatusCode::ok` for
 `basic::StatusCode`; and the defaults of the
 nested struct for a struct-typed field.
@@ -534,8 +543,9 @@ token or line would not fit.
 
 ### 6.4 Floating literals
 
-Floating literals are rejected unless `basic.math` is imported. When
-permitted, they follow section 19.2.
+Floating literals are Level 2 (section 25.2). In a program that does not
+import `basic.math`, the `float` keyword and every floating literal are
+rejected with `BCPP-04-2-FLOAT-GATE`.
 
 ### 6.5 Boolean literals
 
@@ -611,8 +621,6 @@ Implicit conversions between different profile types are rejected, including:
 - `char` to `int`;
 - arithmetic narrowing;
 - `int` to `basic::byte`, except for an integer literal in 0 to 255;
-- `float` to `int`;
-- `float` to `basic::byte` or `char`;
 - string literal to `bool`.
 
 Two implicit conversions are permitted, both from literals:
@@ -628,7 +636,7 @@ Two implicit conversions are permitted, both from literals:
 
 No other implicit conversion exists.
 
-Casts are rejected. Use the named conversion functions in sections 17 and 19.
+Casts are rejected. Use the named conversion functions in sections 17 and 25.
 
 ## 9. Functions
 
@@ -686,7 +694,7 @@ Every return in `main` must be either:
 - `basic::exit_code(expression)`.
 
 Parenthesized literals, unary minus, literals inside expressions, ordinary
-`int` variables, and `float` expressions are rejected in `main` return
+and `int` variables are rejected in `main` return
 statements. `basic::exit_code` checks at runtime that its argument is in 0 to
 255.
 
@@ -702,8 +710,7 @@ auto fill(basic::array::Int& a) -> void { ... }
 
 That is, the parameter type is `T&`, where `T` is `basic::File`,
 `basic::time::Timer`, or an array or list class supplied by the target
-configuration, and `basic.math` is imported when `T` is a `Float` element
-class.
+configuration. Level 2 adds the `Float` element classes (section 25.7).
 
 - No other reference form may be written: no reference locals, fields, return
   types, parameters, or function types other than the form above; no `const
@@ -716,8 +723,8 @@ class.
   assigned.
 - An ill-formed reference parameter is rejected with `BCPP-09-4-REF-FORM`.
 
-This is the only way a resource reaches a function; sections 13.2, 20.4, 21.4,
-23.1, and 24.3 state the per-module forms.
+This is the only way a resource reaches a function; sections 13.2, 19.4, 20.4,
+22.1, and 23.3 state the per-module forms.
 
 ## 10. Statements
 
@@ -841,14 +848,8 @@ Other operators on `bool` are rejected.
 
 ### 11.5 `float`
 
-When `basic.math` is imported, permitted operators are:
-
-- binary `+ - * /`;
-- unary `-`;
-- `== != < <= > >=`.
-
-`%` is not permitted for `float`. Exact `==` and `!=` between two `float`
-operands produce a non-fatal note.
+Level 1 has no `float`. The `float` operators are Level 2 (section
+25.7).
 
 ### 11.6 Library operations
 
@@ -920,7 +921,7 @@ A resource may be declared as a local variable. It must not be:
 A resource exists only as a named local created by a declaration statement.
 An expression that creates an unnamed resource, such as
 `basic::array::Int{100, 0}.at(0)`, is rejected with `BCPP-13-2-TEMPORARY`.
-Pool objects are therefore created and released in scope order (section 20.4).
+Pool objects are therefore created and released in scope order (section 19.4).
 
 A resource may be passed to an application function only in the documented
 resource parameter form of section 9.4. A single call must not pass the same
@@ -1068,8 +1069,7 @@ Conformance requires generated checked integer arithmetic. The implementation
 may generate an auxiliary program unit and a checked operations unit, but
 source programs see ordinary profile source, and the generated units supply
 the added meaning of section 1.3: meaning for the ISO-undefined integer
-operations, and the one deliberate `float` division-by-zero exception stated
-there.
+operations, and at Level 2 the `float` exception of section 25.8.
 
 The following are checked runtime errors in reporting mode and trap behavior
 in trap mode:
@@ -1082,8 +1082,6 @@ in trap mode:
 - `int / -1` when `int` is the minimum signed value;
 - `int % -1` when `int` is the minimum signed value;
 - negation of `int` minimum;
-- `float` division by zero when `basic.math` is used, and
-  `basic::math::pow` with a zero base and a negative exponent;
 - `basic::exit_code` argument outside 0 to 255;
 - `value()` reached on a failed result;
 - `basic::failure(basic::StatusCode::ok)`, or a result constructed from an `ok`
@@ -1092,6 +1090,8 @@ in trap mode:
 - `basic::time::now_ms()` when the elapsed time would exceed `basic::int_max`;
 - module pool exhaustion;
 - other checked runtime conditions this specification assigns to the runtime.
+
+Level 2 adds two checked runtime errors (section 25.8).
 
 Checked arithmetic must not be removed by optimization. Compiler-provided
 overflow trapping and sanitizers are development aids, not a conforming
@@ -1263,7 +1263,8 @@ Character classifiers are locale-free. Code values 128 to 255 are never digit,
 letter, or space. **Whitespace** means exactly the characters for which
 `is_space` is true: space, `\t`, `\n`, `\v`, `\f`, and `\r`.
 
-`parse_int` and `basic::math::parse_float` parse the whole string as one token:
+`parse_int` (and, at Level 2, `basic::math::parse_float`) parses the whole
+string as one token:
 leading or trailing whitespace, or any other extra character, is a `format`
 failure.
 
@@ -1290,7 +1291,7 @@ function.
 
 `err` is unbuffered. Each insertion reaches the device before the insertion
 returns. `out` may be buffered. It is flushed by `basic::stdio::endl`, before each
-console write (section 22.4), at normal termination (section 18.5), and, in
+console write (section 21.4), at normal termination (section 18.5), and, in
 reporting mode, before a checked-runtime-error diagnostic (section 16.1),
 where flush failures are ignored.
 
@@ -1309,11 +1310,12 @@ Insertion is documented for:
 - `basic::StatusCode`: the enumerator name as listed in section 17.3, for
   example `range`;
 - `basic::Status`: the name of its code;
-- every result class, including `basic::math::FloatResult` when `basic.math`
-  is imported: the value when `ok()`, otherwise the name of the status code;
+- every result class: the value when `ok()`, otherwise the name of the status
+  code;
 - `basic::stdio::endl`: newline and flush.
 
-`basic.math` adds insertion for `float` and `basic::math::FloatResult`.
+Level 2 adds insertion for `float` and `basic::math::FloatResult` (section
+25.6).
 
 Insertion failure is sticky. Once a stream has failed, later insertions on
 that stream are discarded.
@@ -1374,7 +1376,8 @@ This check applies in both termination modes.
 ### 18.6 Extraction and input guard
 
 `>>` is documented on `in` for `char`, `int`, `basic::byte`, and
-`basic::String`. `basic.math` adds extraction for `float`. Extraction is
+`basic::String`. Level 2 adds extraction for `float` (section 25.6).
+Extraction is
 rejected for any type not documented.
 
 An **extraction event** is one statement `in >> t1 >> ... >> tn;`, where each
@@ -1449,117 +1452,9 @@ the offending token is consumed (for `read_line`, the current line):
 - A sticky end-of-input or device error is returned unchanged and is not
   cleared.
 
-## 19. Module `basic.math`
+## 19. Module `basic.array`
 
-### 19.1 Enablement
-
-`basic.math` is the only module that enables `float`. It adds:
-
-- the `float` type;
-- floating literals and operations;
-- `basic::math::FloatResult`;
-- float conversions and I/O;
-- mathematical constants and functions.
-
-### 19.2 Floating literals
-
-A floating literal must have an `f` or `F` suffix. Unsuffixed floating
-literals and `long double` literals are rejected.
-
-A literal containing a point must have at least one digit on each side.
-Hexadecimal floating literals are rejected.
-
-A floating literal whose value overflows `float`, or a nonzero literal that
-rounds to zero, is rejected. Digit separators follow section 6.1.
-
-### 19.3 Conversions and result class
-
-| Function | Result | Meaning |
-|---|---|---|
-| `basic::math::to_float(int)` | `float` | nearest; exact up to 2^24 |
-| `basic::math::truncate_to_int(float)` | `IntResult` | toward zero; `range` for NaN, infinity, or outside `int` |
-| `basic::math::round_to_int(float)` | `IntResult` | nearest, halves away from zero; `range` for NaN, infinity, or outside `int` |
-| `basic::math::to_string(float)` | `StringResult` | render text; `capacity` if too long |
-| `basic::math::parse_float(const String&)` | `FloatResult` | parse input grammar |
-| `basic::math::read_float(in)` | `FloatResult` | read token from `in` |
-| `basic::math::is_nan(float)` | `bool` | true for NaN |
-| `basic::math::is_finite(float)` | `bool` | false for NaN and infinities |
-
-`FloatResult` follows the result rules of section 17.4 and section 14.2.
-
-### 19.4 Arithmetic
-
-`float` operations use IEEE 754 binary32 semantics with
-round-to-nearest-even. Overflow produces infinities. Invalid arithmetic such
-as `inf - inf` produces NaN. `float` division by zero, either signed zero, is
-a checked runtime error. Subnormal values are preserved: neither the build nor
-the runtime flushes subnormal operands or results to zero.
-
-Exact `==` and `!=` between two `float` operands produce a non-fatal note.
-
-A `float` must not be used as a loop bound, a `main` return value, or an
-argument to `basic::exit_code`.
-
-### 19.5 Functions and constants
-
-| Name | Meaning |
-|---|---|
-| `basic::math::pi` | `float` constant nearest to pi |
-| `basic::math::abs(float)` | absolute value |
-| `basic::math::floor(float)` | greatest integral value not greater |
-| `basic::math::ceil(float)` | least integral value not less |
-| `basic::math::sqrt(float)` | square root |
-| `basic::math::pow(float base, float exponent)` | power |
-| `basic::math::sin(float)` | sine |
-| `basic::math::cos(float)` | cosine |
-| `basic::math::tan(float)` | tangent |
-| `basic::math::atan2(float y, float x)` | two-argument arctangent |
-
-These functions return plain `float`. They do not return status or result
-types. Domain and range outcomes are IEEE values, for example NaN or infinity,
-with one exception: `basic::math::pow` with a zero base (either sign) and a
-negative exponent is a checked runtime error (section 15). That case is a
-division by zero, and it follows `float` division by zero (section 19.4)
-instead of silently returning an infinity. `pow(0.0f, 0.0f)` is `1.0f`. They do not set or read
-program-visible errno or floating-point exception flags.
-
-`abs`, `floor`, and `ceil` are exact. `sqrt` is correctly rounded. `pow`,
-`sin`, `cos`, `tan`, and `atan2` may have documented target-specific ULP error;
-a recommended bound is 1 ULP.
-
-### 19.6 Floating I/O
-
-Floating output is defined as follows, independently of any library function.
-Take the shortest digit string `d1 d2 ... dn` that reads back as the same
-`float` (if several exist, the one closest to the exact value, and if two are equally close, the one whose
-last digit is even), and let `e` be
-the decimal exponent of `d1`, so the magnitude is `d1.d2...dn x 10^e`.
-
-- If `-5 <= e <= 15`, write fixed notation with at least one digit on each side
-  of the point: `.0` is appended to an integral value, and a value below 1
-  starts with `0.`.
-- Otherwise write `d1`, a point, `d2...dn` (or `0` when `n` is 1), then `e`, a
-  sign `+` or `-`, and at least two exponent digits.
-- Zero is written `0.0`, and negative zero `-0.0`.
-- A negative value, including negative zero, starts with `-`.
-- Infinities and NaN are written as `inf`, `-inf`, and `nan`.
-
-Examples: `1.0`, `0.1`, `100000.0`, `-0.0`, `1.0e+20`, `1.5e-07`. Every finite
-output therefore contains a decimal point. An implementation may use
-`std::to_chars` only if its result is identical. `basic::math::to_string(float)`
-produces this text.
-
-Floating input accepts an optional leading `+` or `-`, one or more decimal
-digits, an optional fractional part beginning with `.` followed by one or more
-decimal digits, and an optional exponent (`e` or `E`, then an optional sign and
-one or more decimal digits). Integer tokens such as `42` are accepted as
-`42.0f`. `inf`, `nan`, and hexadecimal input are `format` failures. A token
-whose value overflows `float`, or a nonzero token that rounds to zero, is a
-`range` failure.
-
-## 20. Module `basic.array`
-
-### 20.1 Array classes
+### 19.1 Array classes
 
 `basic.array` provides fixed-length arrays for:
 
@@ -1570,7 +1465,6 @@ whose value overflows `float`, or a nonzero token that rounds to zero, is a
 | `basic::array::Char` | `char` |
 | `basic::array::Bool` | `bool` |
 | `basic::array::String` | `basic::String` |
-| `basic::array::Float` | `float`, requiring `basic.math` |
 
 | Constant | Type | Meaning |
 |---|---|---|
@@ -1580,7 +1474,7 @@ whose value overflows `float`, or a nonzero token that rounds to zero, is a
 No array classes exist for structs, other arrays, lists, status, results, or
 resources.
 
-### 20.2 Creation
+### 19.2 Creation
 
 An array is created with exactly two values:
 
@@ -1595,7 +1489,7 @@ The length must be a compile-time constant: an integer literal or a
 rejected. The length must be at least 1 and at most
 `basic::array::max_length`.
 
-### 20.3 Access
+### 19.3 Access
 
 | Method | Result | Meaning |
 |---|---|---|
@@ -1611,7 +1505,7 @@ outside the compile-time length, it rejects the program instead.
 
 There is no subscript operator.
 
-### 20.4 Resources and storage
+### 19.4 Resources and storage
 
 Arrays are resources and follow section 13.2. They may be passed to
 application functions only as a documented resource parameter
@@ -1621,10 +1515,10 @@ function, stored, copied, or assigned.
 Array storage comes from the target's module-owned pool. The checker computes
 peak live array storage along the call graph and rejects a program that could
 exceed `basic::array::storage_bytes`. The runtime also checks pool reservation.
-A storage proof failure is fatal. Stack use is governed by section 20.5.
+A storage proof failure is fatal. Stack use is governed by section 19.5.
 
 **Pool accounting contract.** This contract applies to arrays and, with the
-`list_*` keys, to lists (section 21.6).
+`list_*` keys, to lists (section 20.6).
 
 - The charge for one object of element class `C` and length `n` is
   `round_up(pool_object_overhead_bytes + n * array_elem_C, pool_alignment)`.
@@ -1649,7 +1543,7 @@ A storage proof failure is fatal. Stack use is governed by section 20.5.
 - `array_storage_bytes` and `list_storage_bytes` are multiples of
   `pool_alignment`; the configuration loader rejects one that is not.
 
-### 20.5 Stack bound
+### 19.5 Stack bound
 
 The program's stack use must be proven to fit `stack_bytes`. A failed proof is
 fatal (`BCPP-20-5-STACK`).
@@ -1692,9 +1586,9 @@ stack(path) = sum of frame_bound(f) for each function f on the path
   The proof is complete only in the build, after frame sizes are known. A
   program is not built if the bound exceeds `stack_bytes`.
 
-## 21. Module `basic.list`
+## 20. Module `basic.list`
 
-### 21.1 List classes
+### 20.1 List classes
 
 `basic.list` provides fixed-capacity growable lists:
 
@@ -1705,7 +1599,6 @@ stack(path) = sum of frame_bound(f) for each function f on the path
 | `basic::list::Char` | `char` |
 | `basic::list::Bool` | `bool` |
 | `basic::list::String` | `basic::String` |
-| `basic::list::Float` | `float`, requiring `basic.math` |
 
 No list classes exist for structs, other arrays, other lists, status, results,
 or resources.
@@ -1717,7 +1610,7 @@ or resources.
 
 These constants come from the target configuration.
 
-### 21.2 Creation
+### 20.2 Creation
 
 A list is created with braces, a capacity, and an optional initial value:
 
@@ -1739,10 +1632,10 @@ when present, has the element type. A list's capacity never changes.
 Without an initial value the list is empty (`size()` is 0). With an initial
 value, `size()` equals the capacity and every element has that value.
 
-The creation capacity is the `n` of the pool charge (section 20.4). A list
+The creation capacity is the `n` of the pool charge (section 19.4). A list
 reserves storage for its full capacity at creation, even while `size()` is 0.
 
-### 21.3 Access
+### 20.3 Access
 
 | Method | Result | Meaning |
 |---|---|---|
@@ -1759,13 +1652,13 @@ at least the list's capacity, since such an index can never be valid
 
 There is no subscript operator.
 
-### 21.4 Resources
+### 20.4 Resources
 
 Lists are resources and follow section 13.2. They may be passed to application
 functions only as a documented resource parameter (`basic::list::T&`, section
 9.4). A list must not be returned from a function, stored, copied, or assigned.
 
-### 21.5 Growth
+### 20.5 Growth
 
 | Method | Result | Failure codes |
 |---|---|---|
@@ -1778,18 +1671,18 @@ even when the list is also full. A failed growth operation leaves the list
 unchanged. Discarding a returned
 `basic::Status` is rejected.
 
-### 21.6 Storage
+### 20.6 Storage
 
 Lists allocate from the same target pool machinery used by `basic.array`, with
 a separate configuration reservation named by `list_storage_bytes`. The pool
-accounting contract of section 20.4 applies unchanged, using the `list_elem_*`
+accounting contract of section 19.4 applies unchanged, using the `list_elem_*`
 keys. The checker computes peak list storage along the call graph and rejects a program
 whose lists could exceed the list share. The runtime also checks creation and
 pool exhaustion.
 
-## 22. Module `basic.console`
+## 21. Module `basic.console`
 
-### 22.1 Console resource
+### 21.1 Console resource
 
 `basic.console` provides `basic::Console` and one predefined object:
 
@@ -1802,7 +1695,7 @@ import basic.console;
 A program must not declare, construct, copy, assign, return, store, or take
 as a parameter an object of type `basic::Console`.
 
-### 22.2 Colour and key constants
+### 21.2 Colour and key constants
 
 Colour constants:
 
@@ -1832,7 +1725,7 @@ Key constants:
 | `basic::console::key_backspace` | 7 |
 | `basic::console::key_tab` | 8 |
 
-### 22.3 Methods
+### 21.3 Methods
 
 | Method | Result | Meaning |
 |---|---|---|
@@ -1862,15 +1755,15 @@ Fallible console operations return:
 - `unsupported` when the terminal does not support the operation;
 - `io_error` when the device rejects the write.
 
-### 22.4 Ordering with `basic.stdio`
+### 21.4 Ordering with `basic.stdio`
 
 Console and stdio write to the same terminal. The console implementation
 flushes `out` before each console write so mixed `basic.stdio` and
 `basic.console` output has an observable order.
 
-## 23. Module `basic.files`
+## 22. Module `basic.files`
 
-### 23.1 Files as resources
+### 22.1 Files as resources
 
 `basic.files` provides `basic::File`. A program declares a local file handle
 and opens it through `basic::files::open` or `basic::files::create`:
@@ -1888,7 +1781,7 @@ function only as a documented resource parameter (`basic::File&`, section
 The destructor closes an open handle. Because a destructor cannot report
 status, programs that need observable close behavior call `close()`.
 
-### 23.2 Limits
+### 22.2 Limits
 
 | Constant | Meaning |
 |---|---|
@@ -1898,7 +1791,7 @@ status, programs that need observable close behavior call `close()`.
 
 These values come from the target configuration.
 
-### 23.3 Functions
+### 22.3 Functions
 
 | Function | Result | Meaning |
 |---|---|---|
@@ -1934,7 +1827,7 @@ Common file status codes:
 | end of file before bytes | `end_of_input` |
 | other system failure | `io_error` |
 
-### 23.4 Methods
+### 22.4 Methods
 
 | Method | Result | Meaning |
 |---|---|---|
@@ -1958,15 +1851,15 @@ elsewhere in the text is written and read back unchanged. When several apply,
 (`invalid_argument`), text with `\n` or a trailing `\r` (`invalid_argument`),
 then text longer than `max_line_length` (`capacity`).
 
-### 23.5 Sandbox behavior
+### 22.5 Sandbox behavior
 
 `basic.files` is the capability module for which sandboxing matters. Importing
 it does not grant a path. The sandbox policy decides whether a path is
 writable or readable. A denied path returns `permission`.
 
-## 24. Module `basic.time`
+## 23. Module `basic.time`
 
-### 24.1 Time values
+### 23.1 Time values
 
 `basic.time` provides:
 
@@ -1982,7 +1875,7 @@ It also provides `basic::time::Timer`.
 `basic::int_max` (after about 24.86 days), reaching the call is a checked
 runtime error (section 15).
 
-### 24.2 Limits
+### 23.2 Limits
 
 | Constant | Type | Meaning |
 |---|---|---|
@@ -1993,7 +1886,7 @@ These constants come from the target configuration. A delay, start duration,
 or wait longer than the matching limit returns `invalid_argument`. A negative
 millisecond argument returns `invalid_argument`.
 
-### 24.3 `Timer`
+### 23.3 `Timer`
 
 `basic::time::Timer` is a resource and follows section 13.2. A program may
 declare a local timer, pass it to an application function only as a documented
@@ -2019,7 +1912,7 @@ Before the first `start`, `is_running()` is false and `elapsed_ms()` and
 `remaining_ms()` return 0. A timer stops running once its duration has passed,
 whether or not `wait_ms` was called. It may then be started again, and `start`
 resets its elapsed time. A timer measures from its own start, so the limit of
-`now_ms()` (section 24.1) does not affect it.
+`now_ms()` (section 23.1) does not affect it.
 
 `start` is a free library function and is the only documented way to fill a
 `Timer`. It returns `busy` when the timer is already running. Discarding the
@@ -2028,15 +1921,15 @@ status of `delay_ms`, `start`, or `wait_ms` is rejected.
 A delay longer than the target limit must not perform an unbounded wait; it
 returns `invalid_argument` instead.
 
-## 25. Checker, build, target configuration, and sandbox
+## 24. Checker, build, target configuration, and sandbox
 
-### 25.1 Checker duties
+### 24.1 Checker duties
 
 The profile checker runs before compilation and at least enforces:
 
 - program structure and imports;
 - preprocessing and namespace exclusions;
-- module supply and the `float` gate;
+- module supply, and at Level 2 the `float` gate;
 - type and literal rules;
 - struct rules;
 - declaration, parameter, and initialization rules;
@@ -2048,15 +1941,15 @@ The profile checker runs before compilation and at least enforces:
 - predefined member and argument tables;
 - result guards and input guards;
 - array, list, and storage proofs, and the early stack estimate (the stack
-  proof completes in the build, section 20.5);
+  proof completes in the build, section 19.5);
 - target-configuration numeric bounds.
 
 The C++ compiler remains authoritative for ordinary C++20 syntax and type
 checking, but the checker is what makes the profile a whitelist. The
 whole-unit analyses listed here are sound because the program is one closed
-application unit (sections 1.4 and 3.1).
+application unit (sections 1.5 and 3.1).
 
-### 25.2 Build contract
+### 24.2 Build contract
 
 Application source has the extension `.bcpp` and is compiled as C++20.
 
@@ -2066,8 +1959,8 @@ the selected target. The checker passes the build the program unit, the
 checked operations unit, and the target configuration values the build needs.
 The program unit carries the application's own meaning unchanged. The checked
 operations unit supplies the added meaning of section 1.3: meaning for
-operations that are undefined in ISO C++20, plus the checked `float` division
-by zero, the one deliberate exception stated there. The original `.bcpp`
+operations that are undefined in ISO C++20, plus, at Level 2, the checked
+`float` division by zero of section 25.8. The original `.bcpp`
 source, compiled as the comparison build of section 1.3 (same modules and
 runtime, no checked operations unit), is related to the checks build by the
 refinement of section 1.3: on every execution covered there, each observable
@@ -2081,33 +1974,30 @@ The application is compiled:
 
 - as C++20 with named modules;
 - without exceptions and without run-time type information;
-- without value-changing floating-point optimizations and without contraction
-  of floating expressions;
-- with `float` expressions evaluated in binary32, with no excess precision,
-  and with subnormal values preserved (no flush-to-zero);
 - preserving nontermination of a `while (true)` loop on paths that never take
   an exit (section 10.2);
 - with source decoded as UTF-8 and ordinary narrow literals encoded as UTF-8
   (section 6.3), for example `-finput-charset=UTF-8 -fexec-charset=UTF-8` for
   GCC.
 
-For GCC and Clang, the arithmetic, floating-point, and loop requirements
-correspond to these example options:
+Level 2 adds floating-point requirements (section 25.9).
+
+For GCC and Clang, the arithmetic and loop requirements correspond to these
+example options:
 
 ```sh
--std=c++20 -fno-exceptions -fno-rtti -fno-fast-math -ffp-contract=off
--fno-finite-loops
+-std=c++20 -fno-exceptions -fno-rtti -fno-finite-loops
 ```
 
-and, on 32-bit x86, `-msse2 -mfpmath=sse`. Compiling named modules also
+Compiling named modules also
 requires the toolchain's module options, for example `-fmodules-ts` for GCC. Without `-fno-finite-loops`, those
 compilers may assume that a loop with a reachable exit eventually takes it,
 and remove the loop at `-O2`.
 
-The optimization level is an implementation choice, but checked arithmetic
-and the floating rules must survive it.
+The optimization level is an implementation choice, but checked arithmetic,
+and at Level 2 the floating rules, must survive it.
 
-### 25.3 Target configuration file
+### 24.3 Target configuration file
 
 A target configuration file is a text file with one `key = value` per line and
 `#` comments. Unknown keys, duplicate keys, empty values, and missing required
@@ -2118,6 +2008,7 @@ Required configuration keys are:
 | Key | Valid form or range |
 |---|---|
 | `target` | text target id |
+| `level` | `1` or `2` (section 1.4) |
 | `int_bits` | 32 |
 | `char_bits` | 8 |
 | `exec_charset` | `utf-8` (the only accepted value) |
@@ -2132,7 +2023,7 @@ Required configuration keys are:
 | `array_elem_byte` | 1 to 4096 |
 | `array_elem_char` | 1 to 4096 |
 | `array_elem_bool` | 1 to 4096 |
-| `array_elem_float` | 1 to 4096 |
+| `array_elem_float` | 1 to 4096; Level 2 only |
 | `array_elem_string` | 1 to 1048592 |
 | `list_max_length` | 1 to 1048576 |
 | `list_storage_bytes` | 1 to 2147483647; multiple of `pool_alignment` |
@@ -2140,7 +2031,7 @@ Required configuration keys are:
 | `list_elem_byte` | 1 to 4096 |
 | `list_elem_char` | 1 to 4096 |
 | `list_elem_bool` | 1 to 4096 |
-| `list_elem_float` | 1 to 4096 |
+| `list_elem_float` | 1 to 4096; Level 2 only |
 | `list_elem_string` | 1 to 1048592 |
 | `files_max_path_length` | 1 to 1048576 |
 | `files_max_line_length` | 1 to 1048576 |
@@ -2151,12 +2042,12 @@ Required configuration keys are:
 | `runtime_stack_bytes` | 0 to 2147483647; at most `stack_bytes` |
 | `pool_alignment` | power of two, 1 to 4096 |
 | `pool_object_overhead_bytes` | 0 to 4096 |
-| `modules` | comma-separated module names |
+| `modules` | comma-separated module names; includes `basic.math` exactly at Level 2 |
 
 The `array_elem_*`, `list_elem_*`, `pool_alignment`,
 `pool_object_overhead_bytes`, and `runtime_stack_bytes` values are not free
 choices. Each must be at least what the runtime for that target actually uses
-(sections 20.4 and 20.5), and the loader rejects a configuration that
+(sections 19.4 and 19.5), and the loader rejects a configuration that
 understates one. The `array_elem_string` and `list_elem_string` values must
 cover the `string_capacity` characters plus the length field and padding of
 `basic::String`. Their upper bound, 1048592, leaves room for that at the
@@ -2186,19 +2077,19 @@ runtime supplies them.
 | `time_max_wait_ms` | 60000 | 60000 |
 | `stack_bytes` | 8388608 | 16384 |
 
-The hosted example supplies:
+The hosted example is Level 2 and supplies:
 
 ```text
 basic, basic.stdio, basic.array, basic.math, basic.console, basic.list, basic.files, basic.time
 ```
 
-The Cortex-M0+ example supplies:
+The Cortex-M0+ example is Level 1 and supplies:
 
 ```text
-basic, basic.stdio, basic.array, basic.math, basic.list
+basic, basic.stdio, basic.array, basic.list
 ```
 
-### 25.4 Sandbox
+### 24.4 Sandbox
 
 Sandboxing is a run policy, not a checker rule. It does not depend on the
 program's imports; the same policy applies to every profile program run under
@@ -2230,9 +2121,176 @@ that provides at least the protections listed above. An implementation with no s
 and `basic.list` do not need the sandbox. `basic.time` is not granted or
 withheld by the sandbox; its availability is a module-supply question.
 
+## 25. Level 2: floating point
+
+This section is Level 2 (section 1.4). It extends every Level 1 rule; a
+Level 1 implementation omits it.
+
+### 25.1 Enablement
+
+`basic.math` is the only module that enables `float`, and a target supplies it
+exactly at Level 2. In a program that does not import it, the `float` keyword
+and every floating literal are rejected (`BCPP-04-2-FLOAT-GATE`). It adds:
+
+- the `float` type;
+- floating literals and operations;
+- `basic::math::FloatResult`;
+- float conversions and I/O;
+- mathematical constants and functions.
+
+### 25.2 Floating literals
+
+A floating literal must have an `f` or `F` suffix. Unsuffixed floating
+literals and `long double` literals are rejected.
+
+A literal containing a point must have at least one digit on each side.
+Hexadecimal floating literals are rejected.
+
+A floating literal whose value overflows `float`, or a nonzero literal that
+rounds to zero, is rejected. Digit separators follow section 6.1.
+
+### 25.3 Conversions and result class
+
+| Function | Result | Meaning |
+|---|---|---|
+| `basic::math::to_float(int)` | `float` | nearest; exact up to 2^24 |
+| `basic::math::truncate_to_int(float)` | `IntResult` | toward zero; `range` for NaN, infinity, or outside `int` |
+| `basic::math::round_to_int(float)` | `IntResult` | nearest, halves away from zero; `range` for NaN, infinity, or outside `int` |
+| `basic::math::to_string(float)` | `StringResult` | render text; `capacity` if too long |
+| `basic::math::parse_float(const String&)` | `FloatResult` | parse input grammar |
+| `basic::math::read_float(in)` | `FloatResult` | read token from `in` |
+| `basic::math::is_nan(float)` | `bool` | true for NaN |
+| `basic::math::is_finite(float)` | `bool` | false for NaN and infinities |
+
+`FloatResult` follows the result rules of section 17.4 and section 14.2.
+
+### 25.4 Arithmetic
+
+`float` operations use IEEE 754 binary32 semantics with
+round-to-nearest-even. Overflow produces infinities. Invalid arithmetic such
+as `inf - inf` produces NaN. `float` division by zero, either signed zero, is
+a checked runtime error (section 25.8). Subnormal values are preserved: neither the build nor
+the runtime flushes subnormal operands or results to zero.
+
+Exact `==` and `!=` between two `float` operands produce a non-fatal note.
+
+A `float` must not be used as a loop bound, a `main` return value, or an
+argument to `basic::exit_code`.
+
+### 25.5 Functions and constants
+
+| Name | Meaning |
+|---|---|
+| `basic::math::pi` | `float` constant nearest to pi |
+| `basic::math::abs(float)` | absolute value |
+| `basic::math::floor(float)` | greatest integral value not greater |
+| `basic::math::ceil(float)` | least integral value not less |
+| `basic::math::sqrt(float)` | square root |
+| `basic::math::pow(float base, float exponent)` | power |
+| `basic::math::sin(float)` | sine |
+| `basic::math::cos(float)` | cosine |
+| `basic::math::tan(float)` | tangent |
+| `basic::math::atan2(float y, float x)` | two-argument arctangent |
+
+These functions return plain `float`. They do not return status or result
+types. Domain and range outcomes are IEEE values, for example NaN or infinity,
+with one exception: `basic::math::pow` with a zero base (either sign) and a
+negative exponent is a checked runtime error (section 25.8). That case is a
+division by zero, and it follows `float` division by zero (section 25.4)
+instead of silently returning an infinity. `pow(0.0f, 0.0f)` is `1.0f`. They do not set or read
+program-visible errno or floating-point exception flags.
+
+`abs`, `floor`, and `ceil` are exact. `sqrt` is correctly rounded. `pow`,
+`sin`, `cos`, `tan`, and `atan2` may have documented target-specific ULP error;
+a recommended bound is 1 ULP.
+
+### 25.6 Floating I/O
+
+Floating output is defined as follows, independently of any library function.
+Take the shortest digit string `d1 d2 ... dn` that reads back as the same
+`float` (if several exist, the one closest to the exact value, and if two are equally close, the one whose
+last digit is even), and let `e` be
+the decimal exponent of `d1`, so the magnitude is `d1.d2...dn x 10^e`.
+
+- If `-5 <= e <= 15`, write fixed notation with at least one digit on each side
+  of the point: `.0` is appended to an integral value, and a value below 1
+  starts with `0.`.
+- Otherwise write `d1`, a point, `d2...dn` (or `0` when `n` is 1), then `e`, a
+  sign `+` or `-`, and at least two exponent digits.
+- Zero is written `0.0`, and negative zero `-0.0`.
+- A negative value, including negative zero, starts with `-`.
+- Infinities and NaN are written as `inf`, `-inf`, and `nan`.
+
+Examples: `1.0`, `0.1`, `100000.0`, `-0.0`, `1.0e+20`, `1.5e-07`. Every finite
+output therefore contains a decimal point. An implementation may use
+`std::to_chars` only if its result is identical. `basic::math::to_string(float)`
+produces this text.
+
+Floating input accepts an optional leading `+` or `-`, one or more decimal
+digits, an optional fractional part beginning with `.` followed by one or more
+decimal digits, and an optional exponent (`e` or `E`, then an optional sign and
+one or more decimal digits). Integer tokens such as `42` are accepted as
+`42.0f`. `inf`, `nan`, and hexadecimal input are `format` failures. A token
+whose value overflows `float`, or a nonzero token that rounds to zero, is a
+`range` failure.
+
+### 25.7 The `float` type in the core rules
+
+Level 2 adds `float` to the Level 1 rules as follows.
+
+- **Types (section 5.1).** `float` is a value type, and
+  `basic::math::FloatResult` is a result class.
+- **Struct fields (sections 5.2 and 5.3).** `float` is an allowed field type,
+  with the default `0.0f`.
+- **Conversions (section 8).** There is no implicit conversion from `float` to
+  `int`, `basic::byte`, or `char`, nor from any of them to `float`; use the
+  functions of section 25.3.
+- **Operators (section 11).** Permitted on two `float` operands: binary
+  `+ - * /`, unary `-`, and `== != < <= > >=`. `%` is not permitted. Exact
+  `==` and `!=` produce a non-fatal note (`BCPP-19-4-FLOAT-EQ-NOTE`).
+- **`main` (section 9.3).** A `float` expression is rejected in a `main` return
+  statement and as the argument of `basic::exit_code`.
+- **Arrays and lists (sections 19 and 20).** `basic::array::Float` and
+  `basic::list::Float` hold `float` elements. Their pool charge uses
+  `array_elem_float` and `list_elem_float`. A `Float` class may be a
+  documented resource parameter (section 9.4).
+- **Results (section 17.4).** `basic::math::FloatResult` has the members and
+  constructors of every result class.
+- **Streams (section 18).** `float` and `FloatResult` can be inserted; `float`
+  can be extracted, with the input grammar of section 25.6.
+- **Parsing (section 17.5).** `parse_float` parses the whole string as one
+  token, as `parse_int` does.
+
+### 25.8 Meaning preservation and checked errors
+
+`float` division by zero has defined results (infinity or NaN) on
+implementations whose floating types follow IEEE 754. Level 2 makes it a
+checked runtime error, so it changes defined behavior; this is the one
+deliberate exception to section 1.3, and executions that divide a `float` by
+zero are excluded from the equivalence stated there.
+
+Level 2 adds these checked runtime errors to section 15:
+
+- `float` division by zero, by either signed zero;
+- `basic::math::pow` with a zero base and a negative exponent. This one is a
+  library contract, like `value()` on a failed result.
+
+### 25.9 Build requirements
+
+In addition to section 24.2, a Level 2 program is compiled:
+
+- without value-changing floating-point optimizations and without contraction
+  of floating expressions;
+- with `float` expressions evaluated in binary32, with no excess precision,
+  and with subnormal values preserved (no flush-to-zero).
+
+The comparison build of section 1.3 uses the same requirements. For GCC and
+Clang they correspond to `-fno-fast-math -ffp-contract=off`, and on 32-bit
+x86 also `-msse2 -mfpmath=sse`.
+
 ## Appendix A. Diagnostic identifiers
 
-A conforming checker, or for the stack proof of section 20.5 the build,
+A conforming checker, or for the stack proof of section 19.5 the build,
 reports each rejection and note with the identifier
 listed here. Identifiers are stable names. The number inside an identifier is
 part of the name and need not match the section that states the rule; the area
@@ -2241,7 +2299,7 @@ by the constructs, names, or quantities involved.
 
 | Id | Spec area | Severity | Message |
 |---|---|---|---|
-| `BCPP-00-PARSE` | 25 | error | parse error: {0} |
+| `BCPP-00-PARSE` | 24 | error | parse error: {0} |
 | `BCPP-03-1-HEADER-IMPORT` | 3.2 | error | import declarations must import a module name; #include is not available |
 | `BCPP-03-1-IMPORT-STD` | 3.2 | error | import std; is not available; use the basic.* modules |
 | `BCPP-03-1-NO-MODULE` | 3.2 | error | module {0} is not supplied by target {1} |
@@ -2260,7 +2318,7 @@ by the constructs, names, or quantities involved.
 | `BCPP-03-2-IMPORT-FORM` | 3.2 | error | imports must come first, once each, and include basic and basic.stdio |
 | `BCPP-03-3-SPELLING` | 3.3 | error | {0} is an alternative spelling or line splice and is not available |
 | `BCPP-03-3-RESERVED-NAME` | 3.3 | error | {0} is a reserved or predefined name |
-| `BCPP-04-2-FLOAT-GATE` | 4.4 | error | float requires import basic.math |
+| `BCPP-04-2-FLOAT-GATE` | 25.1 | error | float requires import basic.math |
 | `BCPP-05-1-KEYWORD` | 5.1 | error | type {0} is outside the type catalogue |
 | `BCPP-05-2-UNNAMED-STRUCT` | 5.2 | error | unnamed structs are not available |
 | `BCPP-05-2-EMPTY-STRUCT` | 5.2 | error | struct {0} must declare at least one field |
@@ -2294,7 +2352,7 @@ by the constructs, names, or quantities involved.
 | `BCPP-07-5-POSITIONAL-INIT` | 5.3 | error | positional struct initialization is not available; name the fields |
 | `BCPP-07-5-DESIGNATOR-ORDER` | 5.3 | error | designated initializers must name the fields in declaration order |
 | `BCPP-07-5-PARAM-FIELD-ASSIGN` | 5.3 | error | a struct parameter's fields cannot be modified; copy it into a local |
-| `BCPP-08-1-CAST` | 8 | error | casts are not available; use the conversion functions of sections 17.5 and 19.3 |
+| `BCPP-08-1-CAST` | 8 | error | casts are not available; use the conversion functions of sections 17.5 and 25.3 |
 | `BCPP-08-1-IMPLICIT-CONV` | 8 | error | implicit conversion from {0} to {1} is not available |
 | `BCPP-08-1-NARROWING` | 8 | error | narrowing conversion from {0} to {1} is not available |
 | `BCPP-08-1-STRING-BOOL` | 8 | error | a string literal must never convert to bool |
@@ -2347,40 +2405,40 @@ by the constructs, names, or quantities involved.
 | `BCPP-18-5-READ-ARG` | 18.4 | error | a read function takes exactly basic::stdio::in |
 | `BCPP-18-6-EXTRACT` | 18.6 | error | the extraction operator is not available for {0}; use a read function |
 | `BCPP-18-6-INPUT-GUARD` | 18.6 | error | {0} is used without a guard on the input status |
-| `BCPP-19-2-NO-F-SUFFIX` | 19.2 | error | a float literal must carry the f suffix |
-| `BCPP-19-2-LONG-DOUBLE` | 19.2 | error | long double is not available |
-| `BCPP-19-2-LITERAL-FORM` | 19.2 | error | a float literal must have a digit on each side of the point |
-| `BCPP-19-2-HEX-FLOAT` | 19.2 | error | hexadecimal float literals are not available |
-| `BCPP-19-2-RANGE` | 19.2 | error | float literal {0} is outside the range of float |
-| `BCPP-19-4-FLOAT-EQ-NOTE` | 19.4 | note | {0} between two float operands compares exactly; compare the difference against a tolerance instead |
-| `BCPP-20-1-NO-ASSIGN` | 20.4, 13.2 | error | an array cannot be assigned, copied, compared, returned, or stored in a struct |
-| `BCPP-20-1-NO-REF` | 20.4, 9.4 | error | an array reaches a function only as a basic::array reference parameter |
-| `BCPP-20-2-LENGTH` | 20.2 | error | an array length must be an integer literal or a literal-initialized const int |
-| `BCPP-20-2-MAX-LENGTH` | 20.2 | error | an array length must be between 1 and {0} |
-| `BCPP-20-2-INIT-FORM` | 20.2 | error | an array is created with a length and an initial value |
-| `BCPP-20-3-INDEX` | 20.3 | error | an array index must be an int expression |
-| `BCPP-20-3-INDEX-CONST` | 20.3 | error | a provably out-of-range array index is rejected; index {0} against length {1} |
-| `BCPP-20-5-STORAGE` | 20.4 | error | the program's arrays need {0} bytes; the target supplies {1}{2} |
-| `BCPP-20-5-STACK` | 20.5 | error | the call path needs {0} bytes of stack; the target supplies {1}{2}; or, when no bound can be established: cannot establish a stack bound for {0} |
+| `BCPP-19-2-NO-F-SUFFIX` | 25.2 | error | a float literal must carry the f suffix |
+| `BCPP-19-2-LONG-DOUBLE` | 25.2 | error | long double is not available |
+| `BCPP-19-2-LITERAL-FORM` | 25.2 | error | a float literal must have a digit on each side of the point |
+| `BCPP-19-2-HEX-FLOAT` | 25.2 | error | hexadecimal float literals are not available |
+| `BCPP-19-2-RANGE` | 25.2 | error | float literal {0} is outside the range of float |
+| `BCPP-19-4-FLOAT-EQ-NOTE` | 25.4 | note | {0} between two float operands compares exactly; compare the difference against a tolerance instead |
+| `BCPP-20-1-NO-ASSIGN` | 19.4, 13.2 | error | an array cannot be assigned, copied, compared, returned, or stored in a struct |
+| `BCPP-20-1-NO-REF` | 19.4, 9.4 | error | an array reaches a function only as a basic::array reference parameter |
+| `BCPP-20-2-LENGTH` | 19.2 | error | an array length must be an integer literal or a literal-initialized const int |
+| `BCPP-20-2-MAX-LENGTH` | 19.2 | error | an array length must be between 1 and {0} |
+| `BCPP-20-2-INIT-FORM` | 19.2 | error | an array is created with a length and an initial value |
+| `BCPP-20-3-INDEX` | 19.3 | error | an array index must be an int expression |
+| `BCPP-20-3-INDEX-CONST` | 19.3 | error | a provably out-of-range array index is rejected; index {0} against length {1} |
+| `BCPP-20-5-STORAGE` | 19.4 | error | the program's arrays need {0} bytes; the target supplies {1}{2} |
+| `BCPP-20-5-STACK` | 19.5 | error | the call path needs {0} bytes of stack; the target supplies {1}{2}; or, when no bound can be established: cannot establish a stack bound for {0} |
 | `BCPP-23-1-MEMBER` | 13.1 | error | {0} has no member {1} |
-| `BCPP-23-1-ARGUMENT` | 13.1, 22.3 | error | {0} has an argument list that is not documented or is out of range |
-| `BCPP-23-2-RESOURCE` | 22.1 | error | basic::Console is a resource and cannot be copied, assigned, returned, stored, or declared |
-| `BCPP-24-2-INIT-FORM` | 21.2 | error | a list is created with a capacity and an optional initial value |
-| `BCPP-24-2-CAPACITY` | 21.2 | error | a list capacity must be between 1 and {0} |
-| `BCPP-24-2-CAPACITY-CONST` | 21.2 | error | a list capacity must be an integer literal or a literal-initialized const int |
-| `BCPP-24-3-INDEX` | 21.3 | error | a list index must be an int expression |
-| `BCPP-24-3-INDEX-CONST` | 21.3 | error | a provably out-of-range list index is rejected; index {0} against capacity {1} |
-| `BCPP-24-4-NO-ASSIGN` | 21.4 | error | a list cannot be assigned, copied, returned, or stored in a struct |
-| `BCPP-24-4-NO-REF` | 21.4, 9.4 | error | a list reaches a function only as a basic::list reference parameter |
-| `BCPP-24-5-STORAGE` | 21.6 | error | the program's lists need {0} bytes; the target supplies {1}{2} |
-| `BCPP-25-1-NO-ASSIGN` | 23.1 | error | a file cannot be assigned, copied, returned, or stored in a struct |
+| `BCPP-23-1-ARGUMENT` | 13.1, 21.3 | error | {0} has an argument list that is not documented or is out of range |
+| `BCPP-23-2-RESOURCE` | 21.1 | error | basic::Console is a resource and cannot be copied, assigned, returned, stored, or declared |
+| `BCPP-24-2-INIT-FORM` | 20.2 | error | a list is created with a capacity and an optional initial value |
+| `BCPP-24-2-CAPACITY` | 20.2 | error | a list capacity must be between 1 and {0} |
+| `BCPP-24-2-CAPACITY-CONST` | 20.2 | error | a list capacity must be an integer literal or a literal-initialized const int |
+| `BCPP-24-3-INDEX` | 20.3 | error | a list index must be an int expression |
+| `BCPP-24-3-INDEX-CONST` | 20.3 | error | a provably out-of-range list index is rejected; index {0} against capacity {1} |
+| `BCPP-24-4-NO-ASSIGN` | 20.4 | error | a list cannot be assigned, copied, returned, or stored in a struct |
+| `BCPP-24-4-NO-REF` | 20.4, 9.4 | error | a list reaches a function only as a basic::list reference parameter |
+| `BCPP-24-5-STORAGE` | 20.6 | error | the program's lists need {0} bytes; the target supplies {1}{2} |
+| `BCPP-25-1-NO-ASSIGN` | 22.1 | error | a file cannot be assigned, copied, returned, or stored in a struct |
 | `BCPP-25-1-MEMBER` | 13.1 | error | {0} has no member {1} |
 | `BCPP-25-1-ARGUMENT` | 13.1 | error | {0} is not documented for that argument list |
-| `BCPP-25-1-NO-REF` | 23.1, 9.4 | error | a file reaches a function only as a basic::File reference parameter |
-| `BCPP-26-1-NO-ASSIGN` | 24.3 | error | a timer cannot be assigned, copied, returned, or stored in a struct |
+| `BCPP-25-1-NO-REF` | 22.1, 9.4 | error | a file reaches a function only as a basic::File reference parameter |
+| `BCPP-26-1-NO-ASSIGN` | 23.3 | error | a timer cannot be assigned, copied, returned, or stored in a struct |
 | `BCPP-26-1-MEMBER` | 13.1 | error | {0} has no member {1} |
 | `BCPP-26-1-ARGUMENT` | 13.1 | error | {0} is not documented for that argument list |
-| `BCPP-26-1-NO-REF` | 24.3, 9.4 | error | a timer reaches a function only as a basic::time::Timer reference parameter |
+| `BCPP-26-1-NO-REF` | 23.3, 9.4 | error | a timer reaches a function only as a basic::time::Timer reference parameter |
 
 ## References
 
