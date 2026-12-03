@@ -317,9 +317,9 @@ basic::Status remove(const basic::String& path) {
     // Spec 22.3: remove removes only a regular file; a directory is
     // invalid_argument, whatever the volume would allow.  A lookup that
     // fails is reported, never followed by a removal.  mm.fs's remove also
-    // takes an empty directory, so a path replaced by one between this
-    // lookup and the removal is outside what this check can stop; mm.fs
-    // promises one caller per volume, and this program is that caller.
+    // takes an empty directory, so this check relies on the exclusive access
+    // that spec 24.4 requires a target supplying basic.files to enforce: no
+    // other process can replace the path between the lookup and the removal.
     mm::fs::Stat stat{};
     const auto looked_up = map_status(mm::fs::stat(path_view, stat));
     if (!looked_up.ok()) {

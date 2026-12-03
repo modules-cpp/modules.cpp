@@ -2048,7 +2048,8 @@ then text longer than `max_line_length` (`capacity`).
 
 `basic.files` is the capability module for which sandboxing matters. Importing
 it does not grant a path. The sandbox policy decides whether a path is
-writable or readable. A path whose lookup the sandbox denies returns
+writable or readable, and guarantees the exclusive access of section 24.4
+that the file operations rely on. A path whose lookup the sandbox denies returns
 `permission`, and so does a visible path the sandbox will not open for
 writing; the order of section 22.3 decides between `permission` and the other
 codes.
@@ -2298,7 +2299,8 @@ it.
 A conforming sandbox provides at least:
 
 - a read-only view of the system;
-- a writable program directory;
+- a writable program directory that no other process modifies during the
+  run (see "Exclusive access" below);
 - a bounded writable temporary directory;
 - no network access;
 - separate process, user, inter-process communication, and host-name
@@ -2316,6 +2318,17 @@ file in it, including its own `.bcpp` source.
 A target configuration may list `basic.files` only for runs under a sandbox
 that provides at least the protections listed above. An implementation with no sandbox must omit
 `basic.files` from the module list.
+
+**Exclusive access.** Some `basic.files` guarantees rest on the program being
+the only writer of its files volume during the run: that `remove` refuses a
+directory (section 22.3), and that a file `create` makes is the file its
+handle refers to. A portable implementation cannot make every such check
+atomic against another process. A target therefore supplies `basic.files`
+only where that exclusivity holds and is enforced: on a volume the program
+alone owns, such as a microcontroller flash file system, or under a sandbox
+whose writable program directory is private to the run, for example a fresh
+copy bound into the sandbox, so that no other process can change it while the
+program runs.
 
 `basic.files` depends on the sandbox for safe host execution. `basic.console`
 and `basic.list` do not need the sandbox. `basic.time` is not granted or

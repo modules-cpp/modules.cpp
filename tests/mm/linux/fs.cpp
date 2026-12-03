@@ -129,6 +129,39 @@ void files_are_the_hosts_files() {
     expect(mm::fs::native::unmount("/host") == Status::Ok, "it unmounts");
 }
 
+void create_new_keeps_its_exclusive_open() {
+    // CreateNew opens the handle itself exclusively: the handle reads back
+    // what it wrote, a second CreateNew on the same path is refused, and a
+    // read-only CreateNew handle does not write.
+    clear();
+    const mm::test::scoped_tree tree{"linux_fs_create_new"};
+    expect(mm::fs::native::mount("/host", tree.root().string()) == Status::Ok, "it mounts");
+
+    mm::fs::File file;
+    std::size_t count = 0;
+    expect(mm::fs::open("/host/new.txt", Access::ReadWrite, Disposition::CreateNew, file) ==
+               Status::Ok,
+           "CreateNew opens a new file");
+    expect(file.write(bytes("abc"), count) == Status::Ok && count == 3, "it writes");
+    expect(file.seek(0) == Status::Ok, "it seeks back");
+    std::array<std::byte, 8> buffer{};
+    expect(file.read(buffer, count) == Status::Ok && count == 3, "the same handle reads it back");
+
+    mm::fs::File second;
+    expect(mm::fs::open("/host/new.txt", Access::ReadWrite, Disposition::CreateNew, second) ==
+               Status::Exists,
+           "a second CreateNew on the path is refused");
+    expect(file.close() == Status::Ok, "it closes");
+
+    mm::fs::File reader;
+    expect(mm::fs::open("/host/read-only.txt", Access::Read, Disposition::CreateNew, reader) ==
+               Status::Ok,
+           "a read-only CreateNew opens");
+    expect(reader.write(bytes("x"), count) != Status::Ok, "and does not write");
+    expect(reader.close() == Status::Ok, "it closes");
+    expect(mm::fs::native::unmount("/host") == Status::Ok, "it unmounts");
+}
+
 void symlinks_stay_inside_the_root() {
     clear();
     const mm::test::scoped_tree tree{"linux_fs_links"};
@@ -355,6 +388,7 @@ void map_flash_keys_parse_and_validate() {
 }
 
 const mm::test::case_ cases[] = {
+    {"CreateNew keeps its exclusive open", &create_new_keeps_its_exclusive_open},
     {"map directory keys parse and validate", &map_directory_keys_parse_and_validate},
     {"conformance passes on a host directory", &conformance_passes_on_a_host_directory},
     {"files are the host's files", &files_are_the_hosts_files},

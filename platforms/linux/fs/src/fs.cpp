@@ -7,7 +7,6 @@ module;
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -204,10 +203,10 @@ DirectoryVolume::FileSlot* DirectoryVolume::file(mm::fs::Handle handle) {
 
 // std::filebuf has no open mode that creates without truncating and no
 // no-replace mode before C++23, so the decision is made from status() first
-// and the mode chosen to match. CreateNew is the exception: it is made with
-// std::fopen's exclusive "x" mode, so a file another process creates in
-// between is never truncated. For the other dispositions mm.fs's one-caller
-// promise is about this program.
+// and the mode chosen to match. CreateNew is the exception: it opens the
+// handle itself in exclusive mode (below), so a file another process creates
+// in between is never truncated or reopened. For the other dispositions
+// mm.fs's one-caller promise is about this program.
 Status DirectoryVolume::open(std::string_view path, Access access, Disposition disposition,
                              mm::fs::Handle& handle) {
     if (path.empty()) return Status::IsDirectory;
@@ -240,17 +239,27 @@ Status DirectoryVolume::open(std::string_view path, Access access, Disposition d
     if (free_slot == files_.end()) return Status::TooMany;
     auto& slot = *free_slot;
 
-    // CreateNew makes the file exclusively: std::fopen's "x" mode (C11, which
-    // C++17 and later include) fails if the file exists, atomically, so a file
-    // another process created after the status() check is never truncated.
+    // CreateNew creates the file exclusively and keeps that same open as the
+    // handle: the filebuf is opened with libstdc++'s __noreplace, its
+    // pre-C++23 spelling of std::ios_base::noreplace (fopen's "x"), which
+    // fails if the file exists, atomically.  A file another process created
+    // after the status() check is therefore neither truncated nor reopened
+    // by name.  The handle is opened for reading and writing, since an
+    // exclusive create must write.
     if (!present && disposition == Disposition::CreateNew) {
-        std::FILE* made = std::fopen(full.c_str(), "wbx");
-        if (made == nullptr) return last_error();  // an existing file maps to Exists
-        std::fclose(made);
+        if (slot.buffer.open(full, both | std::ios_base::trunc | std::ios_base::binary |
+                                       std::ios_base::__noreplace) == nullptr)
+            return last_error();  // an existing file maps to Exists
+        slot.used = true;
+        slot.path = full;
+        slot.access = access;
+        slot.writing = false;
+        handle = static_cast<mm::fs::Handle>(free_slot - files_.begin());
+        return Status::Ok;
     }
     // Making or emptying the file is a separate step whenever the mode the
     // file is then opened in would not do it.
-    else if (!present || truncating) {
+    if (!present || truncating) {
         std::filebuf maker;
         if (maker.open(full, std::ios_base::out | std::ios_base::trunc | std::ios_base::binary) ==
             nullptr)
@@ -294,6 +303,14 @@ Status DirectoryVolume::write(mm::fs::Handle handle, std::span<const std::byte> 
                               std::size_t& count) {
     auto* slot = file(handle);
     if (slot == nullptr) return Status::BadArgument;
+    // A CreateNew handle is always open for reading and writing (see open),
+    // so the access the caller asked for is enforced here: a read-only
+    // handle does not write, and an append handle writes at the end.
+    if (slot->access == Access::Read) return Status::BadArgument;
+    if (slot->access == Access::Append) {
+        if (slot->buffer.pubseekoff(0, std::ios_base::end, both) == std::streampos(-1))
+            return last_error();
+    }
     if (!slot->writing && slot->access == Access::ReadWrite) {
         if (slot->buffer.pubseekoff(0, std::ios_base::cur, both) == std::streampos(-1))
             return last_error();
