@@ -77,7 +77,7 @@ deliver the guarantee. A conforming profile program has all of:
 | Guarantee | Enforced by |
 |---|---|
 | G1. Type safety: every object is used exclusively according to its definition (section 1.6); no implicit conversion except the two literal conversions of section 8, and no cast | 5, 7, 8, 11 |
-| G2. Guaranteed initialization: every object is initialized at its point of definition, before any use, and is initialized and destroyed once only (section 1.7); no value is read before it is set | 1.7, 7.1, 14.1, 18.6 |
+| G2. Guaranteed initialization: every object is initialized at its point of definition, before any use, and is initialized and destroyed once only (section 1.7); no value is read before it is set | 7.1, 14.1, 18.6 |
 | G3. No unchecked subscripting: out-of-range indexing is rejected statically where provable, and is a checked runtime error otherwise | 15, 19.3, 20.3 |
 | G4. Checked arithmetic: no silent signed overflow, no division by zero; at Level 2 also no silent `float` divide by zero, including through `pow` | 11.1, 15, 25.8 |
 | G5. No free store: no `new`, `delete`, or allocation; pool and stack use proven to fit the target, with a fatal diagnostic when the proof fails | 12, 19.4, 19.5, 20.6, 24.3 |
@@ -221,7 +221,7 @@ requirement the paper derives from them is met as follows.
 The paper asks that analyses whose outcome depends on run-time conditions be
 defined precisely enough that every implementation rejects the same programs.
 This profile does not need the paper's conservative invalidation rule, because
-invalidation cannot arise. Its path-sensitive analyses, for pending results,
+invalidation cannot arise. Its flow-sensitive analyses, for pending results,
 result guards, and input validation (sections 14.1, 14.2, and 18.6), are
 defined by explicit edge and merge rules for the same reason.
 
@@ -255,12 +255,12 @@ mechanisms for uninitialized memory are needed or available.
 | An uninitialized object is not read | No uninitialized object exists. A self-referential initializer, which would read the object before its initialization completes, is rejected (section 7.1). |
 | An uninitialized object is not written, except by initialization | No uninitialized object exists, so every write is an assignment to an initialized object. |
 | An object is initialized once only | Initialization happens only in the declaration. There is no `construct_at`, placement `new`, or other way to construct into existing storage (section 12). |
-| An object is destroyed once only, and before its memory is reused | Destruction happens only at the end of the object's scope (section 13.2). There is no `destroy_at` or explicit destructor call. Pool storage is reused only after release in scope order (section 19.4). |
+| An object is destroyed once only, and before its memory is reused | Destruction happens only at the end of the object's scope (section 13.2), except that abnormal termination (`_Exit` or a trap) ends the program without running destructors (section 16.1). There is no `destroy_at` or explicit destructor call. Pool storage is reused only after release in scope order (section 19.4). |
 | Implicit initialization counts as initialization | The empty-brace forms of section 7.1 (a struct's defaults, an empty `basic::String`, an empty `basic::File` or `basic::time::Timer`) are initialization. |
-| Every member of a class without constructors is initialized at definition | A program struct is initialized from its defaults or a designated initializer list, and every omitted field takes its default (section 5.3). Struct fields have no initializers and no uninitialized fields (section 5.2). |
-| Arrays are initialized at definition; delayed element initialization is not verified | An array is created with an initial value for every element (section 19.2). A list initializes an element when `append` or `insert` adds it, and an index at or beyond `size()` is a checked runtime error (section 20.3), so a slot not yet initialized is never accessed. |
+| Every member of a class without constructors is initialized at definition | A program struct is initialized from its defaults, by copy from a value of the same struct type, or from a designated initializer list, and every omitted field takes its default (section 5.3). Struct fields have no initializers and no uninitialized fields (section 5.2). |
+| Arrays are initialized at definition; delayed element initialization is not verified | An array is created with an initial value for every element (section 19.2). A list created with an initial value initializes every element at creation (section 20.2); otherwise a list initializes an element when `append` or `insert` adds it, and an index at or beyond `size()` is a checked runtime error (section 20.3), so a slot not yet initialized is never accessed. |
 | An argument that must be initialized by the callee is marked `[[must_init]]` | Not needed. The library's out-parameters (`File::read_line(String&)`, `File::read_byte(byte&)`) require an argument that is already initialized and leave it unchanged on failure (section 22.4). Extraction into a local also requires an initialized target (section 18.6). |
-| Every non-local variable with static or thread storage duration has static initialization | Application source has no file-scope, static, or thread-local variables (sections 7.2 and 12). Every module constant, such as `basic::int_max` or `basic::string_capacity`, must be constant-initialized by the implementation, so no static initialization order problem can arise. |
+| Every non-local variable with static or thread storage duration has static initialization | Application source has no file-scope, static, or thread-local variables (sections 7.2 and 12). Every module constant, such as `basic::int_max` or `basic::string_capacity`, must be constant-initialized by the implementation. The module-owned singletons (`basic::stdio::out`, `err`, `in`, `endl`, and `basic::console::console`) are initialized before `main` begins, and application code cannot run before `main`, so no static initialization order problem can arise. |
 | Unions are initialized at definition | There are no unions (sections 5.1 and 12). |
 | `now_init()` and profile suppression for unverifiable initialization | Not available: there is no suppression (section 1.5) and no low-level code in application source. |
 | Code that obeys the profile means the same with or without enforcement | Section 1.3 states this for the whole profile. |
@@ -270,7 +270,7 @@ run-time conditional counts as executed, so a required action must occur on
 every path. Initialization in this profile needs no flow analysis at all,
 because it is syntactic. The flow analyses this profile does use, for pending
 results, result guards, and input validation (sections 14.1, 14.2, and 18.6),
-are path-sensitive but defined by explicit edge and merge rules so that every
+are flow-sensitive but defined by explicit edge and merge rules so that every
 implementation accepts the same programs, as the paper requires. One of them
 is not local: an input event includes a call to an application function that
 can read from `in` (section 18.6), which needs the program's call graph. That
