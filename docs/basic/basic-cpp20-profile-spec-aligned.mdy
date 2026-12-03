@@ -369,7 +369,7 @@ A struct must have a name and at least one field. Field names must be unique. A 
 The struct name must be a normal identifier and must not be used as a value.
 
 Allowed field types are scalar types, `basic::String`, `basic::Status`,
-`float` when `basic.math` is imported, and structs declared earlier.
+`basic::StatusCode`, `float` when `basic.math` is imported, and structs declared earlier.
 
 Result classes are not allowed as fields. A result class may appear only as a
 local, an `if`-initializer variable, or a function return value, under the
@@ -406,7 +406,8 @@ Struct initialization uses one of:
 
 The defaults are: `0` for `int` and `basic::byte`; `false` for `bool`; the
 character with code 0 for `char`; `0.0f` for `float`; the empty string for
-`basic::String`; an `ok` status for `basic::Status`; and the defaults of the
+`basic::String`; an `ok` status for `basic::Status`; `basic::StatusCode::ok` for
+`basic::StatusCode`; and the defaults of the
 nested struct for a struct-typed field.
 
 Designated fields may be named in declaration order, each at most once. Omitted
@@ -472,8 +473,14 @@ A string literal is a plain narrow single-line literal. Encoding prefixes
 
 The checker compares a string literal's length in code units against the
 target's `string_capacity` and rejects a longer literal with
-`BCPP-06-3-STRING-LENGTH`, wherever the literal is used. A literal that is
-accepted therefore always fits, and no operation truncates it. Operations that
+`BCPP-06-3-STRING-LENGTH`, wherever the literal is used. The length of a literal is the number of code
+units of its decoded payload after adjacent literals are concatenated,
+excluding the final terminator. Interior zeros, for example from `\0`, count and
+are preserved. Construction, assignment, and direct stream insertion all use
+that length, never the position of the first zero. The `const char*` signatures
+in section 17.2 describe the interface only; an implementation must carry the
+literal's full extent. A literal that is accepted therefore always fits, and no
+operation truncates it. Operations that
 create a `basic::String` from input or report status return `capacity` when a
 token or line would not fit.
 
@@ -582,8 +589,11 @@ overloading is not available.
 Recursion and mutual recursion cycles are rejected. The checker names call
 cycles.
 
-Every path through a non-`void` function must return explicitly. Falling off
-the end of a non-`void` function is rejected.
+Every path that can reach the end of a non-`void` function must end in an
+explicit `return`. Falling off the end of a non-`void` function is rejected. A
+`while` loop whose condition is the literal `true` and whose body contains no
+`break` is never left by falling through, so the code after it is not
+reachable.
 
 ### 9.3 `main`
 
@@ -661,9 +671,14 @@ are rejected.
 Conditions in `if` and `while` must be `bool` expressions. A string literal is
 never converted to `bool`.
 
-A `while` condition may be the literal `true`. Such a loop ends only through
-`break`, `return`, or a checked runtime error; the profile guarantees no loop
-termination, and the embedded main loop needs this form.
+A `while` condition may be the literal `true`, and the embedded main loop needs
+this form. Such a loop is left only through `break` or `return`, or ends the
+program through a checked runtime error. The profile guarantees no loop
+termination. ISO C++ forward-progress rules let an implementation assume that
+some loops without observable behavior terminate, and differ between editions;
+the build must not rely on them for a `while (true)` loop. A loop that
+performs input, output, or a delay on each iteration, such as polling a key and
+updating the display, is the intended use.
 
 ### 10.3 Counted `for`
 
@@ -994,7 +1009,7 @@ byte, and insertion writes the stored bytes unchanged. The target's
 | Member or function | Result | Meaning |
 |---|---|---|
 | `String()` | constructor | empty string |
-| `String(const char*)` | constructor | initialize from literal; the checker has proved it fits (section 6.3) |
+| `String(const char*)` | constructor | initialize from the literal's full extent, including interior zeros; the checker has proved it fits (section 6.3) |
 | `operator=(const char*)` | `String&` | assign literal; the checker has proved it fits |
 | `length()` | `int` | current length in code units |
 | `capacity()` | `int` | target capacity |
@@ -1031,6 +1046,9 @@ profile-facing interface; application source cannot name it.
 | `already_exists` | creation target already exists |
 | `busy` | resource already held or table exhausted |
 | `invalid_argument` | argument rejected by the module |
+
+The enumerator `ok` has the underlying value 0, so aggregate initialization of
+a `basic::StatusCode` field with no value yields `ok`.
 
 `basic::Status` has `ok()` and `code()`. `basic::success()` returns an `ok`
 status. `basic::description(StatusCode)` returns a short description used by
@@ -1292,7 +1310,8 @@ bound in test data rather than as a profile key.
 
 Floating output is defined as follows, independently of any library function.
 Take the shortest digit string `d1 d2 ... dn` that reads back as the same
-`float` (if several exist, the one closest to the exact value), and let `e` be
+`float` (if several exist, the one closest to the exact value, and if two are equally close, the one whose
+last digit is even), and let `e` be
 the decimal exponent of `d1`, so the magnitude is `d1.d2...dn x 10^e`.
 
 - If `-5 <= e <= 15`, write fixed notation with at least one digit on each side
