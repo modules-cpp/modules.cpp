@@ -41,9 +41,11 @@ public:
         next_handle_ = 0;
         slots_.clear();
         read_only = false;
+        fail_tell = false;
     }
 
     bool read_only = false;
+    bool fail_tell = false;
 
     Status open(std::string_view path, Access access, Disposition disposition,
                 Handle& handle) override {
@@ -122,6 +124,7 @@ public:
     }
 
     Status tell(Handle handle, std::uint64_t& offset) override {
+        if (fail_tell) return Status::TransportError;
         const auto index = handle;
         if (index >= slots_.size() || !slots_[index].used) return Status::BadArgument;
         offset = slots_[index].offset;
@@ -384,6 +387,27 @@ void overlong_line_restores_the_file_position() {
     static_cast<void>(reopened.close());
 }
 
+void read_line_overlong_after_a_failed_tell_reports_the_honest_failure() {
+    reset();
+    basic::File file;
+    expect(ok(basic::files::create("/overlong-tell.txt", file)), "a create succeeds");
+    for (int i = 0; i < 1030; ++i) {
+        expect(ok(file.write_byte(static_cast<basic::byte>((i % 223) + 32))), "a byte writes");
+    }
+    static_cast<void>(file.close());
+
+    volume.fail_tell = true;  // the volume cannot report the position
+    basic::File reopened;
+    expect(ok(basic::files::open("/overlong-tell.txt", reopened)), "the file reopens");
+    basic::String line;
+    const auto status = reopened.read_line(line);
+    expect(!ok(status), "an overlong line is refused");
+    expect(status.code() == basic::StatusCode::io_error,
+           "the honest tell failure is reported, not a blanket unsupported");
+    volume.fail_tell = false;  // tidy: the volume must not stay dead
+    static_cast<void>(reopened.close());
+}
+
 void read_line_on_an_empty_file_reports_end_of_input() {
     reset();
     basic::File file;
@@ -436,6 +460,7 @@ const mm::test::case_ cases[] = {
     {"read-only volume refuses a write", &read_only_volume_refuses_write},
     {"a double open is refused", &double_open_of_an_open_file_is_refused},
     {"an overlong line restores the position", &overlong_line_restores_the_file_position},
+    {"an overlong line after a failed tell reports the honest failure", &read_line_overlong_after_a_failed_tell_reports_the_honest_failure},
     {"an empty file reports end of input", &read_line_on_an_empty_file_reports_end_of_input},
     {"a line at the exact limit writes", &write_line_at_the_exact_limit_succeeds},
 };

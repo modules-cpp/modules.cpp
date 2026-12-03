@@ -96,6 +96,7 @@ void reset() {
     stand.reset();
     stand.initialized = true;  // as a real caller would
     basic::stdio::out = basic::stdio::Stream(basic::stdio::StreamKind::out);
+    basic::console::console = basic::Console();  // a fresh console: no retained bytes
 }
 
 void offer_bytes(const std::string& text) {
@@ -103,6 +104,13 @@ void offer_bytes(const std::string& text) {
     stand.consumed = 0;
     for (const char c : text)
         stand.pending.push_back(static_cast<std::byte>(c));
+}
+
+// Append bytes to the queued input without clearing it, simulating a
+// transport that delivers part of a key and more of it later.
+void offer_more_bytes(const char* text) {
+    for (const char* p = text; *p != '\0'; ++p)
+        stand.pending.push_back(static_cast<std::byte>(*p));
 }
 
 std::string accepted() {
@@ -247,10 +255,14 @@ void poll_key_returns_tab_and_backspace() {
     expect(console.poll_key() == key_backspace, "a DEL maps to key_backspace");
 }
 
-void poll_key_returns_escape() {
+void poll_key_holds_a_lone_escape_as_a_possible_sequence() {
     reset();
     offer_bytes("\x1b");
-    expect(console.poll_key() == key_escape, "an escape byte maps to key_escape");
+    // A lone ESC is held as a possible arrow-sequence start and returns none.
+    expect(console.poll_key() == key_none, "a lone ESC is not key_escape");
+    // The escape byte stays retained: the sequence completes on the next poll.
+    offer_more_bytes("[A");
+    expect(console.poll_key() == key_up, "ESC + [ A across reads decodes as key_up");
 }
 
 void poll_key_returns_none_for_unmapped_bytes() {
@@ -298,6 +310,32 @@ void poll_key_maps_unknown_sequences_to_none() {
     expect(console.poll_key() == key_none, "an unmapped sequence is key_none");
 }
 
+void poll_key_keeps_two_keys_queued_in_one_read() {
+    reset();
+    offer_bytes("\n\t");
+    expect(console.poll_key() == key_enter, "the first queued key is enter");
+    expect(console.poll_key() == key_tab, "the second queued key is tab");
+}
+
+void poll_key_decodes_an_arrow_split_across_reads() {
+    reset();
+    offer_bytes("\x1b");
+    expect(console.poll_key() == key_none, "a lone ESC is held");
+    offer_more_bytes("[A");
+    expect(console.poll_key() == key_up, "the split sequence completes as key_up");
+}
+
+void poll_key_settles_a_lone_escape_once_the_sequence_cannot_form() {
+    reset();
+    offer_bytes("\x1b");
+    expect(console.poll_key() == key_none, "a lone ESC is held");
+    offer_more_bytes("x");
+    expect(console.poll_key() == key_escape,
+           "a non-[ byte after ESC settles the ESC as escape");
+    expect(console.poll_key() == key_none,
+           "the trailing byte was consumed as unmapped");
+}
+
 const mm::test::case_ cases[] = {
     {"the constants are pinned", &constants_are_pinned},
     {"move_to emits escape", &move_to_emits_csi},
@@ -313,10 +351,13 @@ const mm::test::case_ cases[] = {
     {"console flushes stdio out before each write", &console_flushes_stdio_out_before_each_write},
     {"poll_key maps enter", &poll_key_returns_enter_for_newline},
     {"poll_key maps tab and backspace", &poll_key_returns_tab_and_backspace},
-    {"poll_key maps escape", &poll_key_returns_escape},
+    {"poll_key holds a lone escape as a possible sequence", &poll_key_holds_a_lone_escape_as_a_possible_sequence},
     {"poll_key maps unmapped bytes to none", &poll_key_returns_none_for_unmapped_bytes},
     {"poll_key maps the arrow keys", &poll_key_maps_arrow_sequences},
     {"poll_key maps unknown sequences to none", &poll_key_maps_unknown_sequences_to_none},
+    {"poll_key keeps two keys queued in one read", &poll_key_keeps_two_keys_queued_in_one_read},
+    {"poll_key decodes an arrow split across reads", &poll_key_decodes_an_arrow_split_across_reads},
+    {"poll_key settles a held escape once the sequence cannot form", &poll_key_settles_a_lone_escape_once_the_sequence_cannot_form},
     {"poll_key returns none when nothing waits", &poll_key_returns_none_when_nothing_waits},
     {"transport failure is reported", &transport_failure_is_reported},
 };

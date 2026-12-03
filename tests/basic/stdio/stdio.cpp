@@ -124,6 +124,13 @@ void offer_bytes(const char* text) {
         stand.pending.push_back(static_cast<std::byte>(*p));
 }
 
+// Append bytes to the queued input without clearing it, simulating a
+// transport that is out of bytes for a moment and then delivers more.
+void offer_more_bytes(const char* text) {
+    for (const char* p = text; *p != '\0'; ++p)
+        stand.pending.push_back(static_cast<std::byte>(*p));
+}
+
 std::string accepted() {
     std::string text;
     for (const auto b : stand.accepted)
@@ -245,19 +252,28 @@ void read_line_reads_up_to_newline() {
                std::string_view(second.value().data(), second.value().length()) == "second",
            "the second line is exact");
     auto third = read_line(in);
-    expect(!third.ok(), "end of input is a failure");
-    expect(third.status().code() == basic::StatusCode::end_of_input,
-           "the failure is end of input");
+    // The transport has produced nothing more: a pause is not an end of
+    // input — the read is unfinished and is reported as try-again.
+    expect(!third.ok(), "an empty queue is a failure");
+    expect(third.status().code() == basic::StatusCode::timeout,
+           "the failure is timeout, not end of input");
 }
 
-void read_line_partial_last_line_succeeds() {
+void read_line_resumes_across_a_transport_pause() {
     reset();
     offer_bytes("partial");
-    auto line = read_line(in);
-    expect(line.ok(), "a partial last line reads as a complete line");
-    expect(line.value().length() == 7 &&
-               std::string_view(line.value().data(), line.value().length()) == "partial",
-           "the partial line is exact");
+    auto first = read_line(in);
+    // The transport has produced nothing more, so the partial line is not
+    // complete — it is retained and the read reports try-again.
+    expect(!first.ok(), "a paused line is not complete");
+    expect(first.status().code() == basic::StatusCode::timeout,
+           "the failure is timeout, not a partial success");
+    // The rest of the line arrives: the stream finishes it, resumed.
+    offer_more_bytes(" world\n");
+    auto second = read_line(in);
+    expect(second.ok(), "the resumed line reads");
+    expect(std::string_view(second.value().data(), second.value().length()) == "partial world",
+           "the resumed line is exact");
 }
 
 void read_line_reports_capacity_on_overlong_line() {
@@ -401,17 +417,17 @@ void transport_failure_is_sticky() {
     expect(status(in).ok() == false, "status reports the sticky failure");
 }
 
-void an_empty_read_is_a_recoverable_end_of_input() {
+void an_empty_read_is_a_try_again_failure() {
     reset();
     offer_bytes("x\n");
     auto first = read_line(in);  // consumes "x\n"
     expect(first.ok(), "the line reads");
     auto empty = read_line(in);  // the transport answers Ok with zero bytes
     expect(!empty.ok(), "an empty read is a failure");
-    expect(empty.status().code() == basic::StatusCode::end_of_input,
-           "the failure is end of input");
-    // The zero-byte Ok from the transport is "nothing ready yet", not an
-    // end-of-input: the stream is not sticky-failed and a retry is possible.
+    expect(empty.status().code() == basic::StatusCode::timeout,
+           "the failure is try-again, not end of input");
+    // A try-again is not an end-of-input: the stream is not sticky-failed
+    // and a retry is possible.
     expect(ok(status(in)), "an empty read does not stick the stream");
     expect(clear_input(in).ok(), "clear_input does not fail an empty stream");
     // More input later: the stream still reads.
@@ -422,15 +438,17 @@ void an_empty_read_is_a_recoverable_end_of_input() {
            "the second line is exact");
 }
 
-void end_of_input_is_recoverable_after_an_empty_read() {
+void an_empty_read_recovers_after_more_input() {
     reset();
     offer_bytes("");
     auto result = read_line(in);
     expect(!result.ok(), "empty input is a failure");
-    expect(result.status().code() == basic::StatusCode::end_of_input, "the code is end_of_input");
+    expect(result.status().code() == basic::StatusCode::timeout,
+           "the code is timeout, not end of input");
     auto again = read_line(in);
     expect(!again.ok(), "a second read is also a failure");
-    expect(again.status().code() == basic::StatusCode::end_of_input, "the code is end_of_input");
+    expect(again.status().code() == basic::StatusCode::timeout,
+           "the code is timeout, not end of input");
     expect(ok(status(in)), "the stream is not sticky-failed");
     // Input arrives later: the stream reads.
     offer_bytes("z\n");
@@ -510,6 +528,65 @@ void read_line_reports_a_device_error_mid_line() {
     reset();
 }
 
+void the_token_completes_across_a_transport_pause() {
+    reset();
+    offer_bytes("1");
+    auto first = read_int(in);
+    expect(!first.ok(), "a pause is not a success");
+    expect(first.status().code() == basic::StatusCode::timeout,
+           "the failure is try-again, not end of input");
+    offer_more_bytes("2\n");
+    auto second = read_int(in);
+    expect(second.ok(), "the token completes once the bytes arrive");
+    expect(second.value() == 12, "the token is 12, not a split");
+}
+
+void the_extraction_resumes_across_a_transport_pause() {
+    reset();
+    offer_bytes("1");
+    int value = 0;
+    auto& state = in >> value;
+    expect(ok(status(in)), "a try-again stop does not fail the stream");
+    offer_more_bytes("2\n");
+    auto& again = in >> value;
+    expect(ok(status(in)), "the retry succeeds");
+    expect(value == 12, "the extracted value is 12");
+}
+
+void recovery_discards_the_rest_of_the_line_across_reads() {
+    reset();
+    offer_bytes("bad ");
+    int value = 0;
+    auto& state = in >> value;
+    expect(!ok(status(in)), "the extraction fails");
+    offer_more_bytes("99\n42\n");
+    auto cleared = clear_input(in);
+    expect(cleared.ok(), "clear_input succeeds after the rest of the line arrives");
+    expect(ok(status(in)), "the stream is clean");
+    auto next = read_int(in);
+    expect(next.ok(), "the following line reads");
+    expect(next.value() == 42, "the failed line was discarded — the next is 42");
+}
+
+void the_oversized_token_path_preserves_the_following_line() {
+    reset();
+    std::string text(1025, 'x');
+    text.push_back('\n');
+    text.push_back('4');
+    text.push_back('2');
+    text.push_back('\n');
+    offer_bytes(text.c_str());
+    int value = 0;
+    auto& state = in >> value;
+    expect(!ok(status(in)), "the extraction fails");
+    auto cleared = clear_input(in);
+    expect(cleared.ok(), "clear_input recovers");
+    expect(ok(status(in)), "the stream is clean");
+    auto next = read_int(in);
+    expect(next.ok(), "the following line reads");
+    expect(next.value() == 42, "the oversized token was consumed — the next is 42");
+}
+
 const mm::test::case_ cases[] = {
     {"the constants are pinned", &constants_are_pinned},
     {"out buffers until flush", &out_buffers_until_flush},
@@ -519,7 +596,7 @@ const mm::test::case_ cases[] = {
     {"insertion formats values", &insertion_formats_values_here},
     {"insertion of a failed result writes its description", &insertion_of_failed_result_writes_description},
     {"read_line reads up to newline", &read_line_reads_up_to_newline},
-    {"a partial last line succeeds", &read_line_partial_last_line_succeeds},
+    {"a partial last line resumes across a pause", &read_line_resumes_across_a_transport_pause},
     {"an overlong line reports capacity", &read_line_reports_capacity_on_overlong_line},
     {"read_int reads a token", &read_int_reads_a_token},
     {"read_int fails on malformed token", &read_int_fails_on_malformed_token},
@@ -532,14 +609,18 @@ const mm::test::case_ cases[] = {
     {"a read function leaves no format state", &format_failure_is_recoverable_via_clear_input},
     {"extraction recovers via clear_input", &extraction_format_state_recovers_via_clear_input},
     {"transport failure is sticky", &transport_failure_is_sticky},
-    {"an empty read is a recoverable end-of-input", &an_empty_read_is_a_recoverable_end_of_input},
-    {"end-of-input is recoverable after an empty read", &end_of_input_is_recoverable_after_an_empty_read},
+    {"an empty read is a try-again failure", &an_empty_read_is_a_try_again_failure},
+    {"an empty read recovers after more input", &an_empty_read_recovers_after_more_input},
     {"in has no output", &in_has_no_output},
     {"insertion failure is sticky", &output_insertion_failure_is_sticky},
     {"a short write is an output failure", &short_write_is_an_output_failure},
     {"a short unbuffered write is an output failure", &err_short_write_is_an_output_failure},
     {"extraction recovery preserves the following line", &extraction_recovery_preserves_the_following_line},
     {"a device error mid-line fails read_line", &read_line_reports_a_device_error_mid_line},
+    {"the token completes across a transport pause", &the_token_completes_across_a_transport_pause},
+    {"the extraction resumes the partial token after a pause", &the_extraction_resumes_across_a_transport_pause},
+    {"recovery discards the rest of the line across reads", &recovery_discards_the_rest_of_the_line_across_reads},
+    {"the oversized token preserves the following line", &the_oversized_token_path_preserves_the_following_line},
 };
 
 const mm::test::registrar reg{"basic.stdio", cases};

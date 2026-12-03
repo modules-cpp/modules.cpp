@@ -25,14 +25,16 @@ import mm.stdio;
 //   insertions are not retried);
 // - `status(stream)` reports the sticky failure, whatever the stream is;
 // - `clear_input(in)` clears only a recoverable failure state (format,
-//   capacity, end-of-input as an extraction records it) and discards the
-//   rest of the current line; a sticky device error is reported unchanged
-//   and is not cleared;
+//   capacity) and discards the rest of the current line; a sticky
+//   device error is reported unchanged and is not cleared;
 // - input functions return results and consume a bad token, while `>>`
 //   leaves `in` in a failed state until `clear_input`.
-// - a zero-byte Ok read from the transport is "nothing is ready yet", not
-//   an end-of-input: the read reports end_of_input but the stream stays
-//   usable, so a caller can retry once bytes arrive.
+// - a zero-byte Ok read from the transport is "nothing ready yet", not an
+//   end-of-input: the read reports timeout, keeps the partial token/line
+//   retained across calls, and leaves the stream usable, so a caller can
+//   retry once bytes arrive.  The transport has no end-of-input signal, so
+//   the adapter cannot report one — a device error is the closest terminal
+//   state and is sticky.
 
 export namespace basic::stdio {
 
@@ -91,19 +93,26 @@ private:
     // implementation details
     basic::Status flush_text(std::string_view text);
     basic::Status fill_pending();
-    // Reads a whitespace-delimited token into out_text.  On failure the
-    // token is fully consumed and a plain status is returned; a device failure
-    // is returned unchanged.  On success the trailing whitespace is left in
-    // the stream so a later clear_input discards only the rest of the current
-    // line.  A zero-byte Ok read from the transport is "nothing ready yet",
-    // not an end-of-input: it reports end_of_input but leaves the stream
-    // usable.
+    // Reads a whitespace-delimited token into out_text.  On success the
+    // trailing whitespace is left in the stream so a later clear_input
+    // discards only the rest of the current line.  On failure the token is
+    // consumed and a plain status is returned; a device failure is returned
+    // unchanged.  A zero-byte Ok read from the transport is "nothing ready
+    // yet", not an end-of-input: the read reports timeout, retains the
+    // partial token, and leaves the stream usable — a later call resumes it.
     basic::Status read_token(basic::String& out_text);
     // Sets a recoverable failure state (as extraction failure requires);
     // cleared by clear_input.
     void set_recoverable_state(basic::StatusCode code);
-    // Consumes the rest of the current token.
+    // Consumes the rest of the current token, leaving the first whitespace
+    // unconsumed so a later clear_input discards only the rest of the line.
     void consume_rest_of_token();
+    // Consumes bytes up to (and including) the next newline, swallowing
+    // failures.  Used for an overlong line.
+    void consume_rest_of_line();
+    // Retains the partial token/line so a retry resumes it after the
+    // transport answers "nothing ready".
+    void stash_partial_token(const basic::String& text);
     bool ensure_initialized();
 
     // `out`'s buffer.
@@ -114,6 +123,12 @@ private:
     char pending_[input_capacity]{};
     int pending_len_ = 0;
     int pending_pos_ = 0;
+    // A partial token/line retained across a "nothing ready" stop.  The
+    // transport is allowed to answer Ok with zero bytes at any time — a live
+    // consumer is not supposed to see a truncated token.  When the token
+    // completes or the line is discarded, the stash is empty.
+    char token_remainder_[input_capacity]{};
+    int token_remainder_len_ = 0;
     enum class FailState { ok, format, sticky };
     FailState fail_state_ = FailState::ok;
     basic::Status sticky_status_ = basic::Status{};
@@ -145,17 +160,19 @@ Stream& operator>>(Stream& s, basic::String& value);
 // report the guards trust.  Never silently clears.
 basic::Status status(Stream& s);
 
-// Clears a recoverable failure state (format, capacity, or an end-of-input
-// recorded by an extraction) and discards the rest of the current line
-// (spec 18.7).  A sticky device error is reported unchanged and is not
-// cleared.
+// Clears a recoverable failure state (format, capacity) and discards the
+// rest of the current line (spec 18.7), drawing more bytes from the
+// transport as needed.  A sticky device error is reported unchanged and is
+// not cleared.  A "nothing ready" stop has no failed state: the call does
+// not discard the retained partial token — it reports success and the
+// stream stays usable.
 basic::Status clear_input(Stream& s);
 
 // The five input functions (spec 18.4).  Each takes the input stream and
-// returns a result; a bad token is consumed and a bad-token failure leaves
-// a recoverable format state.  A zero-byte Ok read is "nothing ready yet",
-// not an end-of-input: the read reports end_of_input but leaves the stream
-// usable.  A device error is sticky.
+// returns a result; a bad token is consumed and a bad token leaves a
+// recoverable format state.  A zero-byte Ok read is "nothing ready yet":
+// the read reports timeout, retains the partial token/line and leaves the
+// stream usable.  A device error is sticky.
 basic::IntResult read_int(Stream& s);
 basic::ByteResult read_byte(Stream& s);
 basic::CharResult read_char(Stream& s);

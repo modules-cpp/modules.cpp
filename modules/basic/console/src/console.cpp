@@ -112,44 +112,76 @@ basic::Status Console::hide_cursor() const {
 
 int Console::poll_key() const {
     auto& console = mm::stdio::selected_console();
-    // Arrow keys arrive as three-byte CSI sequences (ESC [ A/B/C/D), so the
-    // buffer holds the sequence when it is waiting.  A plain ESC alone is
-    // key_escape.
-    std::byte buf[3];
-    std::size_t count = 0;
-    const auto status = console.read(buf, count);
-    if (status != mm::stdio::Status::Ok || count == 0) {
-        // Not waiting, or the device could not answer: the poll is never
-        // fallible (spec 23.3) — the answer is key_none.
-        return basic::console::key_none;
-    }
-    if (count >= 3 && buf[0] == std::byte{0x1b} && buf[1] == std::byte{'['}) {
-        switch (static_cast<unsigned char>(buf[2])) {
-            case 'A':
-                return basic::console::key_up;
-            case 'B':
-                return basic::console::key_down;
-            case 'C':
-                return basic::console::key_right;
-            case 'D':
-                return basic::console::key_left;
-            default:
-                return basic::console::key_none;
+    auto consume = [this](std::size_t count) {
+        for (std::size_t i = count; i < leftover_len_; ++i)
+            leftover_[i - count] = leftover_[i];
+        leftover_len_ -= count;
+    };
+    auto fill = [this, &console]() -> bool {
+        // Read whatever the transport has waiting into the retained buffer.
+        // Returns false when the transport has nothing (or cannot answer):
+        // the poll is never fallible, so a held key stays retained.
+        std::byte buf[16];
+        std::size_t count = 0;
+        const auto status = console.read(buf, count);
+        if (status != mm::stdio::Status::Ok || count == 0) return false;
+        const auto take = count < 16 - leftover_len_ ? count : 16 - leftover_len_;
+        for (std::size_t i = 0; i < take; ++i)
+            leftover_[leftover_len_++] = buf[i];
+        return true;
+    };
+    // The retained buffer holds whatever a poll did not consume, so a key
+    // split across reads still decodes.  Decode the first key; hold an
+    // incomplete sequence and report none for it.
+    for (;;) {
+        // A complete three-byte arrow sequence.
+        if (leftover_len_ >= 3 && leftover_[0] == std::byte{0x1b} &&
+            leftover_[1] == std::byte{'['}) {
+            const auto c = static_cast<unsigned char>(leftover_[2]);
+            const auto key = c == 'A' ? basic::console::key_up
+                              : c == 'B' ? basic::console::key_down
+                              : c == 'C' ? basic::console::key_right
+                              : c == 'D' ? basic::console::key_left
+                                          : basic::console::key_none;
+            consume(3);
+            return key;
         }
-    }
-    switch (static_cast<unsigned char>(buf[0])) {
-        case '\n':
-        case '\r':
-            return basic::console::key_enter;
-        case '\t':
-            return basic::console::key_tab;
-        case '\b':
-        case 0x7f:
-            return basic::console::key_backspace;
-        case 0x1b:
+        if (leftover_len_ == 0) {
+            // Nothing retained: fill from the transport.
+            if (!fill()) return basic::console::key_none;
+            continue;
+        }
+        const auto c = static_cast<unsigned char>(leftover_[0]);
+        if (c == 0x1b) {
+            // ESC is a possible arrow-sequence start.  It is held while the
+            // second byte cannot rule the sequence out: it is '[' or not yet
+            // present.  Try to complete it; when the transport has nothing
+            // more, or the bytes definitively are not an arrow sequence,
+            // settle.
+            if (leftover_len_ < 2 || leftover_[1] == std::byte{'['}) {
+                if (!fill()) return basic::console::key_none;
+                continue;
+            }
+            // The second byte is definitively not '[': the ESC is the
+            // escape key, not a sequence start.
+            consume(1);
             return basic::console::key_escape;
-        default:
-            return basic::console::key_none;
+        }
+        if (c == '\n' || c == '\r') {
+            consume(1);
+            return basic::console::key_enter;
+        }
+        if (c == '\t') {
+            consume(1);
+            return basic::console::key_tab;
+        }
+        if (c == '\b' || c == 0x7f) {
+            consume(1);
+            return basic::console::key_backspace;
+        }
+        // An unmapped byte is consumed — it is not a key.
+        consume(1);
+        return basic::console::key_none;
     }
 }
 

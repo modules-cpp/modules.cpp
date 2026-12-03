@@ -17,9 +17,8 @@ import mm.stdio;
 // The bodies live in src/console.cpp: this file is the interface, the
 // implementation is the implementation. Cursor movement, colour, and cursor
 // show/hide emit escape bytes through mm.stdio's selected_console();
-// `poll_key` reads one waiting input byte (or one three-byte arrow-key
-// sequence) through the same console. The `Console`
-// is one module-owned instance (spec 23.1).
+// `poll_key` reads the waiting input and returns the key constant it maps
+// to — never waits, never fails. The `Console` is one module-owned instance (spec 23.1).
 //
 // Spec 23.4: before every console write the module flushes `basic::stdio::out`,
 // so mixed basic.stdio and basic.console output has an observable order.
@@ -45,18 +44,28 @@ public:
     // Hide the cursor.
     [[nodiscard]] basic::Status hide_cursor() const;
 
-    // Read one waiting input byte (or one three-byte arrow-key sequence)
-    // and return the key constant it maps to. Never waits; returns key_none
-    // when no key is waiting, and when the byte is not one of the mapped
-    // keys. The spec pins the key constants and says poll_key() never waits
-    // and never fails; the mapped keys are enter (\n/\r), tab (\t),
-    // backspace (\b/0x7f), escape (0x1b) and the four arrow keys, which
-    // arrive as the ESC [ A/B/C/D sequences and map to key_up, key_down,
-    // key_right and key_left respectively. Anything else returns key_none.
+    // Read whatever the transport has waiting and return the key constant
+    // the first key maps to. Never waits and never fails; returns key_none
+    // when no key is waiting.  Bytes that a poll does not consume are held
+    // across polls, so a key split across reads still decodes.  A complete
+    // sequence decodes immediately — an ESC [ A/B/C/D maps to key_up,
+    // key_down, key_right and key_left.  A lone ESC is a possible sequence
+    // start: the poll returns key_none and the ESC stays retained until a
+    // following byte settles it.  If the next byte is definitively not '[',
+    // the ESC is the escape key and the poll returns key_escape; if the
+    // sequence completes, the arrow key is returned.  Single bytes that
+    // map to a key: enter (\n/\r), tab (\t) and backspace (\b/0x7f).
+    // Anything else returns key_none.
     int poll_key() const;
 
     // Clear the screen.
     [[nodiscard]] basic::Status clear() const;
+
+private:
+    // Bytes a poll did not consume (or an incomplete sequence), kept
+    // across polls.  Fixed-size, never allocates.
+    mutable std::byte leftover_[16]{};
+    mutable std::size_t leftover_len_ = 0;
 };
 
 }  // namespace basic

@@ -161,6 +161,12 @@ basic::Status Stream::fill_pending() {
     if (status != mm::stdio::Status::Ok) {
         return console_status(status);
     }
+    if (count == 0) {
+        // "Nothing ready yet": the transport answered Ok with zero bytes.
+        // The stream keeps whatever it already holds and reports the honest
+        // try-again failure — it is not an end-of-input.
+        return basic::Status(basic::StatusCode::timeout);
+    }
     pending_len_ = static_cast<int>(count);
     pending_pos_ = 0;
     return basic::success();
@@ -179,18 +185,16 @@ basic::Status Stream::read_byte(char& c) {
     if (pending_pos_ >= pending_len_) {
         const auto status = fill_pending();
         if (!status.ok()) {
+            if (status.code() == basic::StatusCode::timeout) {
+                // "Nothing ready yet": a try-again that is not sticky, not
+                // a failure of the stream.
+                return status;
+            }
             // A device-level failure records sticky state: later reads
             // report the same status.
             fail_state_ = FailState::sticky;
             sticky_status_ = status;
             return status;
-        }
-        if (pending_len_ == 0) {
-            // The transport answered Ok with zero bytes: nothing is ready
-            // yet, which is not the same as a device end-of-input.  Report
-            // end_of_input honestly but keep the stream usable, so a live
-            // consumer can retry and later reads succeed once bytes arrive.
-            return basic::Status(basic::StatusCode::end_of_input);
         }
     }
     c = pending_[pending_pos_++];
@@ -205,7 +209,28 @@ void Stream::consume_rest_of_token() {
     while (true) {
         const auto st = read_byte(c);
         if (!st.ok()) return;
-        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') return;
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+            // Leave the whitespace unconsumed, so a later clear_input
+            // discards only the rest of the line, not the next one.
+            pending_pos_ -= 1;
+            return;
+        }
+    }
+}
+
+void Stream::consume_rest_of_line() {
+    char c;
+    while (true) {
+        const auto st = read_byte(c);
+        if (!st.ok()) return;
+        if (c == '\n') return;
+    }
+}
+
+void Stream::stash_partial_token(const basic::String& text) {
+    token_remainder_len_ = text.length();
+    for (int i = 0; i < token_remainder_len_; ++i) {
+        token_remainder_[i] = text.data()[i];
     }
 }
 
@@ -217,28 +242,45 @@ void Stream::consume_rest_of_token() {
 // read result's status.
 basic::Status Stream::read_token(basic::String& out_text) {
     out_text = "";
-    char c;
-    // skip leading whitespace and take the first token char
-    while (true) {
-        const auto status = read_byte(c);
-        if (!status.ok()) return status;
-        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') continue;
-        if (!out_text.append(c).ok()) {
-            consume_rest_of_token();
-            return basic::Status(basic::StatusCode::capacity);
+    // Resume a partial token retained from an earlier "nothing ready" stop.
+    bool resumed = false;
+    if (token_remainder_len_ > 0) {
+        for (int i = 0; i < token_remainder_len_; ++i) {
+            if (!out_text.append(token_remainder_[i]).ok()) {
+                token_remainder_len_ = 0;
+                consume_rest_of_token();
+                return basic::Status(basic::StatusCode::capacity);
+            }
         }
-        break;
+        token_remainder_len_ = 0;
+        resumed = true;
+    }
+    char c;
+    if (!resumed) {
+        // skip leading whitespace and take the first token char
+        while (true) {
+            const auto status = read_byte(c);
+            if (!status.ok()) return status;
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') continue;
+            if (!out_text.append(c).ok()) {
+                consume_rest_of_token();
+                return basic::Status(basic::StatusCode::capacity);
+            }
+            break;
+        }
     }
     while (true) {
         const auto status = read_byte(c);
         if (!status.ok()) {
-            // A token that ends at end-of-input is complete — the line
-            // discipline accepts a partial last line, and a trailing token
-            // is no different.  A device error stays sticky.
-            if (out_text.is_empty() || status.code() != basic::StatusCode::end_of_input) {
-                return status;
+            // The token is unfinished — the transport answered "nothing
+            // ready yet" (or a device error, or any other failure).  Retain
+            // the partial token so a later call resumes it; do not complete
+            // it.  A sticky device failure stays sticky; a try-again stop
+            // is not a stream failure.
+            if (!out_text.is_empty()) {
+                stash_partial_token(out_text);
             }
-            return basic::success();
+            return status;
         }
         if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
             // Stop before the whitespace: leave it in the stream so a later
@@ -272,29 +314,41 @@ basic::Status clear_input(Stream& s) {
     if (s.kind_ != StreamKind::in) {
         return basic::Status(basic::StatusCode::invalid_argument);
     }
-    // A sticky end-of-input or device error is reported unchanged and is
-    // not cleared.
+    // A sticky device error is reported unchanged and is not cleared.
     if (s.fail_state_ == Stream::FailState::sticky) {
         return s.sticky_status_;
     }
     if (s.fail_state_ == Stream::FailState::format) {
-        // Discard the rest of the current line: everything from the current
-        // position up to and including the next newline stays out.
-        int boundary = s.pending_len_;
-        for (int i = s.pending_pos_; i < s.pending_len_; ++i) {
-            if (s.pending_[i] == '\n') {
-                boundary = i + 1;
-                break;
+        // Discard the rest of the current line, drawing more bytes from the
+        // transport until the newline is found.  A line the transport has
+        // not completed yet leaves the failed state in place and is reported.
+        while (true) {
+            int newline = -1;
+            for (int i = s.pending_pos_; i < s.pending_len_; ++i) {
+                if (s.pending_[i] == '\n') {
+                    newline = i;
+                    break;
+                }
+            }
+            if (newline >= 0) {
+                const int keep = s.pending_len_ - (newline + 1);
+                for (int i = 0; i < keep; ++i) {
+                    s.pending_[i] = s.pending_[newline + 1 + i];
+                }
+                s.pending_len_ = keep;
+                s.pending_pos_ = 0;
+                s.token_remainder_len_ = 0;
+                s.fail_state_ = Stream::FailState::ok;
+                s.sticky_status_ = basic::Status{};
+                return basic::success();
+            }
+            const auto fill_status = s.fill_pending();
+            if (!fill_status.ok()) {
+                // The line is unfinished: keep the failed state so the
+                // caller can retry after more bytes arrive.
+                return fill_status;
             }
         }
-        const int keep = s.pending_len_ - boundary;
-        for (int i = 0; i < keep; ++i) {
-            s.pending_[i] = s.pending_[boundary + i];
-        }
-        s.pending_len_ = keep;
-        s.pending_pos_ = 0;
-        s.fail_state_ = Stream::FailState::ok;
-        s.sticky_status_ = basic::Status{};
     }
     return basic::success();
 }
@@ -427,7 +481,12 @@ Stream& operator>>(Stream& s, int& value) {
     basic::String token;
     const auto st = s.read_token(token);
     if (!st.ok()) {
-        if (s.fail_state_ != Stream::FailState::sticky) s.set_recoverable_state(st.code());
+        // A "nothing ready" stop is not a format failure: the stream stays
+        // usable and the partial token is retained.
+        if (st.code() != basic::StatusCode::timeout &&
+            s.fail_state_ != Stream::FailState::sticky) {
+            s.set_recoverable_state(st.code());
+        }
         return s;
     }
     const auto result = basic::parse_int(token);
@@ -444,7 +503,10 @@ Stream& operator>>(Stream& s, basic::byte& value) {
     basic::String token;
     const auto st = s.read_token(token);
     if (!st.ok()) {
-        if (s.fail_state_ != Stream::FailState::sticky) s.set_recoverable_state(st.code());
+        if (st.code() != basic::StatusCode::timeout &&
+            s.fail_state_ != Stream::FailState::sticky) {
+            s.set_recoverable_state(st.code());
+        }
         return s;
     }
     const auto result = basic::parse_int(token);
@@ -466,7 +528,10 @@ Stream& operator>>(Stream& s, char& value) {
     char c = 0;
     const auto st = s.read_byte(c);
     if (!st.ok()) {
-        if (s.fail_state_ != Stream::FailState::sticky) s.set_recoverable_state(st.code());
+        if (st.code() != basic::StatusCode::timeout &&
+            s.fail_state_ != Stream::FailState::sticky) {
+            s.set_recoverable_state(st.code());
+        }
         return s;
     }
     value = c;
@@ -478,7 +543,10 @@ Stream& operator>>(Stream& s, basic::String& value) {
     basic::String token;
     const auto st = s.read_token(token);
     if (!st.ok()) {
-        if (s.fail_state_ != Stream::FailState::sticky) s.set_recoverable_state(st.code());
+        if (st.code() != basic::StatusCode::timeout &&
+            s.fail_state_ != Stream::FailState::sticky) {
+            s.set_recoverable_state(st.code());
+        }
         return s;
     }
     value = token;
@@ -554,34 +622,35 @@ basic::StringResult read_line(Stream& s) {
         return basic::StringResult::failed(basic::StatusCode::invalid_argument);
     }
     basic::String out;
+    // Resume a partial line retained from an earlier "nothing ready" stop.
+    if (s.token_remainder_len_ > 0) {
+        for (int i = 0; i < s.token_remainder_len_; ++i) {
+            if (!out.append(s.token_remainder_[i]).ok()) {
+                s.token_remainder_len_ = 0;
+                s.consume_rest_of_line();
+                return basic::StringResult::failed(basic::StatusCode::capacity);
+            }
+        }
+        s.token_remainder_len_ = 0;
+    }
     char c;
-    bool any = false;
     while (true) {
         const auto status = s.read_byte(c);
         if (!status.ok()) {
-            if (!any) {
-                return basic::StringResult::failed(status.code());
-            }
-            // A partial line reached end-of-input: it is a complete line,
-            // just not newline-terminated.  Any other failure is the
-            // failure of the read, not a partial line.
-            if (status.code() == basic::StatusCode::end_of_input) {
-                return basic::StringResult::with(out);
+            // The line is unfinished: retain the partial line so a later
+            // call resumes it, and report the honest failure.  A device
+            // error is sticky and is reported unchanged.
+            if (!out.is_empty()) {
+                s.stash_partial_token(out);
             }
             return basic::StringResult::failed(status.code());
         }
         if (c == '\n') {
             return basic::StringResult::with(out);
         }
-        any = true;
         if (!out.append(c).ok()) {
             // a line past the capacity is consumed and reported.
-            char swallow;
-            while (true) {
-                const auto st = s.read_byte(swallow);
-                if (!st.ok()) return basic::StringResult::failed(basic::StatusCode::capacity);
-                if (swallow == '\n') break;
-            }
+            s.consume_rest_of_line();
             return basic::StringResult::failed(basic::StatusCode::capacity);
         }
     }

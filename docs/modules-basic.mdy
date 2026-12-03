@@ -61,20 +61,27 @@ bundled under the root `folder: tests`.
   in a recoverable format state until `clear_input`. The five input functions
   (`read_int`, `read_byte`, `read_char`, `read_word`, `read_line`) take the
   stream and return result classes. Bounds pinned: `output_buffer_capacity` =
-  1024, `input_capacity` = 1024. Sticky end-of-input and device errors are never
-  cleared; `clear_input(in)` clears only a recoverable failure state
-  (format, capacity, or the end-of-input an extraction records) and discards
-  the rest of the current line; `status(stream)` reports the recorded failure
-  unchanged. An Ok read of zero bytes means "nothing ready yet", not an
-  end-of-input: the read reports `end_of_input` but leaves the stream usable,
-  and token reads stop before the trailing whitespace so `clear_input`
-  discards only the bad line. Short writes are output failures — a transport
-  that answers Ok with fewer bytes than asked for is reported as `io_error`,
-  never as success. The translation unit registers the §16.1 flush with
+  1024, `input_capacity` = 1024. Sticky device errors are never cleared;
+  `clear_input(in)` clears only a recoverable failure state (format, capacity)
+  and discards the rest of the current line — it refills until the newline is
+  found, and if the transport has not delivered it yet it keeps the same failed
+  state and reports the honest stop; a sticky device error is reported unchanged
+  and is not cleared; `status(stream)` reports the recorded failure unchanged.
+  An Ok read of zero bytes means "nothing ready yet", not an end-of-input:
+  the read reports `timeout`, retains the partial token or line across the
+  calls (a retry resumes it), and leaves the stream usable — a try-again stop
+  records no recoverable state, so the stream stays usable. Token reads stop
+  before the trailing whitespace so `clear_input` discards only the bad line.
+  Short writes are output failures — a transport that answers Ok with fewer
+  bytes than asked for is reported as `io_error`, never as success. The
+  translation unit registers the §16.1 flush with
   `basic::runtime::register_flush` at static-init time (so `fail()` never runs
   unflushed) and registers the §18.5 normal-exit output check via `std::atexit` —
   a flush failure at normal exit flushes `err`, writes an unbuffered diagnostic,
-  and exits with `output_error_status`.
+  and exits with `output_error_status`. Note that the mm.stdio contract has no
+  terminal end-of-input signal — an empty read is "nothing ready yet", so the
+  adapter cannot report one and reports `timeout` instead; a device error is
+  the closest terminal state and is sticky.
 - `basic.files` (spec 25): `open`/`create`/`remove`/`exists` and the `File`
   resource (`is_open`, `read_line`, `write_line`, `read_byte`, `write_byte`,
   `close`) over mm.fs. The line discipline (a `\n` boundary, max path/line
@@ -82,19 +89,24 @@ bundled under the root `folder: tests`.
   line fails with `capacity` and restores the file position to the start of the
   line so a later read can re-read it. A tell or seek failure is reported
   honestly rather than swallowed; a volume that cannot report the position
-  cannot honor the rollback, so the overlong path reports `unsupported`.
+  cannot honor the rollback, so the overlong path reports the actual tell
+  failure (e.g. `io_error`) rather than a blanket `unsupported`.
   Bounds pinned: `max_path_length` = 255
   (mm.fs's max_path), `max_line_length` = 1024.
 - `basic.console` (spec 23): `Console` resource (`move_to`, `set_colour` /
   `reset_colour`, `show_cursor` / `hide_cursor`, `poll_key()`, `clear`) over
   mm.stdio's selected console; escapes emitted through its `write()`; `poll_key`
-  reads one waiting byte (or one three-byte arrow-key sequence) and maps the
-  keys it unambiguously owns — enter, tab, backspace, escape, and the four
-  arrow keys (ESC [ A/B/C/D map to `key_up`, `key_down`, `key_right`,
-  `key_left`) — with anything else returning `key_none`; never waits, never
-  fails. `move_to` uses zero-based coordinates (the top-left cell is (0, 0));
-  a refused cell reports `range` and emits nothing. Before every console write
-  the module flushes `basic::stdio::out` (spec 23.4), and a short write is an
+  never waits and never fails. Bytes a poll does not consume are held across
+  polls, so a key split across reads still decodes: a complete sequence
+  consumes what it owns (an ESC [ A/B/C/D maps to `key_up`, `key_down`,
+  `key_right`, `key_left`); a lone ESC is a possible sequence start — the
+  poll returns `key_none` and the ESC stays retained until the suffix arrives
+  or a byte that definitively is not `[` settles it (the ESC is then the
+  escape key); single bytes enter (\n/\r), tab (\t) and backspace
+  (\b/0x7f) map to their keys; anything else returns `key_none`. `move_to`
+  uses zero-based coordinates (the top-left cell is (0, 0)); a refused cell
+  reports `range` and emits nothing. Before every console write the module
+  flushes `basic::stdio::out` (spec 23.4), and a short write is an
   `io_error`. Colours pinned 0-8 (`black` = 0 … `white` = 7,
   `default_colour` = 8); keys pinned 0-8 (`key_none` = 0 … `key_tab` = 8).
   Bounds: `max_rows` = 80, `max_columns` = 132.
