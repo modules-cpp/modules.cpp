@@ -293,7 +293,7 @@ Rejecting every leading `_`, including a local `_count`, is a basic.cpp choice
 that keeps the rule simple.
 
 The build must not inject application-specific macros. Compiler options that
-implement checked arithmetic, checked floating behavior, or target
+implement checked arithmetic, checked floating behavior (Level 2), or target
 configuration values are build configuration, not application macros.
 
 Application source must not use namespace declarations, namespace definitions,
@@ -301,7 +301,7 @@ inline namespaces, nested namespace definitions, namespace aliases, using
 declarations, using directives, or `using enum`. A `using enum` declaration is
 reported with `BCPP-03-2-USING-DECL`.
 
-## 4. Module supply and feature gates
+## 4. Module supply
 
 ### 4.1 Core modules
 
@@ -544,8 +544,10 @@ token or line would not fit.
 ### 6.4 Floating literals
 
 Floating literals are Level 2 (section 25.2). In a program that does not
-import `basic.math`, the `float` keyword and every floating literal are
-rejected with `BCPP-04-2-FLOAT-GATE`.
+import `basic.math`, at either level, the `float` keyword, every floating literal, and the names
+`basic::array::Float`, `basic::list::Float`, and `basic::math::FloatResult` are rejected with
+`BCPP-04-2-FLOAT-GATE`. A Level 1 checker applies this gate too, so a Level 1
+user learns that the construct is Level 2.
 
 ### 6.5 Boolean literals
 
@@ -693,9 +695,9 @@ Every return in `main` must be either:
 - a bare integer literal in range 0 to 255; or
 - `basic::exit_code(expression)`.
 
-Parenthesized literals, unary minus, literals inside expressions, ordinary
-and `int` variables are rejected in `main` return
-statements. `basic::exit_code` checks at runtime that its argument is in 0 to
+Parenthesized literals, unary minus, literals inside expressions, and
+ordinary `int` variables are rejected in `main` return statements (for Level 2
+`float` expressions, see section 25.7). `basic::exit_code` checks at runtime that its argument is in 0 to
 255.
 
 ### 9.4 Documented resource parameters
@@ -1314,8 +1316,8 @@ Insertion is documented for:
   code;
 - `basic::stdio::endl`: newline and flush.
 
-Level 2 adds insertion for `float` and `basic::math::FloatResult` (section
-25.6).
+Level 2 adds insertion for `float` and `basic::math::FloatResult` (sections
+25.6 and 25.7).
 
 Insertion failure is sticky. Once a stream has failed, later insertions on
 that stream are discarded.
@@ -1472,7 +1474,7 @@ the offending token is consumed (for `read_line`, the current line):
 | `basic::array::storage_bytes` | `int` | array pool reservation supplied by the target |
 
 No array classes exist for structs, other arrays, lists, status, results, or
-resources.
+resources. Level 2 adds `basic::array::Float` (section 25.7).
 
 ### 19.2 Creation
 
@@ -1572,7 +1574,8 @@ stack(path) = sum of frame_bound(f) for each function f on the path
   diagnostic routine (section 16.1) called from that module, can all be live
   together, so the key bounds their sum. It also covers generated helpers
   (including the checked operations unit), compiler support routines the build
-  may call (software floating point and division, block copy and fill), the
+  may call (software division, at Level 2 software floating point, and block
+  copy and fill), the
   exit-time flush (section 18.5), and any start-up frame still live under
   `main`. On a target with interrupts, it also covers the stack that interrupt
   handlers can use while the program runs.
@@ -1601,7 +1604,7 @@ stack(path) = sum of frame_bound(f) for each function f on the path
 | `basic::list::String` | `basic::String` |
 
 No list classes exist for structs, other arrays, other lists, status, results,
-or resources.
+or resources. Level 2 adds `basic::list::Float` (section 25.7).
 
 | Constant | Type | Meaning |
 |---|---|---|
@@ -1929,7 +1932,7 @@ The profile checker runs before compilation and at least enforces:
 
 - program structure and imports;
 - preprocessing and namespace exclusions;
-- module supply, and at Level 2 the `float` gate;
+- module supply and the `float` gate (at both levels, section 6.4);
 - type and literal rules;
 - struct rules;
 - declaration, parameter, and initialization rules;
@@ -2001,7 +2004,10 @@ and at Level 2 the floating rules, must survive it.
 
 A target configuration file is a text file with one `key = value` per line and
 `#` comments. Unknown keys, duplicate keys, empty values, and missing required
-keys are configuration-load errors.
+keys are configuration-load errors. At `level = 1`, the Level 2 keys
+`array_elem_float` and `list_elem_float` are not part of the configuration: they
+are omitted, and a Level 1 configuration that contains one is rejected as
+having an unknown key.
 
 Required configuration keys are:
 
@@ -2061,6 +2067,7 @@ runtime supplies them.
 
 | Key | Hosted target | Cortex-M0+ target |
 |---|---:|---:|
+| `level` | 2 | 1 |
 | `termination_mode` | `reporting` | `trap` |
 | `string_capacity` | 1024 | 256 |
 | `runtime_error_status` | 70 | 70 |
@@ -2123,14 +2130,16 @@ withheld by the sandbox; its availability is a module-supply question.
 
 ## 25. Level 2: floating point
 
-This section is Level 2 (section 1.4). It extends every Level 1 rule; a
-Level 1 implementation omits it.
+This section is Level 2 (section 1.4). It extends every Level 1 rule. A
+Level 1 implementation omits it, except that its checker still applies the
+float gate of section 6.4.
 
 ### 25.1 Enablement
 
 `basic.math` is the only module that enables `float`, and a target supplies it
-exactly at Level 2. In a program that does not import it, the `float` keyword
-and every floating literal are rejected (`BCPP-04-2-FLOAT-GATE`). It adds:
+exactly at Level 2. In a program that does not import it, the `float` keyword, every floating literal, and the names
+`basic::array::Float`, `basic::list::Float`, and `basic::math::FloatResult`
+are rejected (`BCPP-04-2-FLOAT-GATE`, section 6.4). It adds:
 
 - the `float` type;
 - floating literals and operations;
@@ -2195,9 +2204,11 @@ argument to `basic::exit_code`.
 These functions return plain `float`. They do not return status or result
 types. Domain and range outcomes are IEEE values, for example NaN or infinity,
 with one exception: `basic::math::pow` with a zero base (either sign) and a
-negative exponent is a checked runtime error (section 25.8). That case is a
+strictly negative exponent (`exponent < 0.0f`, including `-inf`) is a checked
+runtime error (section 25.8). That case is a
 division by zero, and it follows `float` division by zero (section 25.4)
-instead of silently returning an infinity. `pow(0.0f, 0.0f)` is `1.0f`. They do not set or read
+instead of silently returning an infinity. A zero exponent of either sign is
+not negative: `pow(±0.0f, ±0.0f)` is `1.0f`. They do not set or read
 program-visible errno or floating-point exception flags.
 
 `abs`, `floor`, and `ceil` are exact. `sqrt` is correctly rounded. `pow`,
@@ -2272,8 +2283,8 @@ zero are excluded from the equivalence stated there.
 Level 2 adds these checked runtime errors to section 15:
 
 - `float` division by zero, by either signed zero;
-- `basic::math::pow` with a zero base and a negative exponent. This one is a
-  library contract, like `value()` on a failed result.
+- `basic::math::pow` with a zero base and a strictly negative exponent. This
+  one is a library contract, like `value()` on a failed result.
 
 ### 25.9 Build requirements
 
@@ -2318,7 +2329,7 @@ by the constructs, names, or quantities involved.
 | `BCPP-03-2-IMPORT-FORM` | 3.2 | error | imports must come first, once each, and include basic and basic.stdio |
 | `BCPP-03-3-SPELLING` | 3.3 | error | {0} is an alternative spelling or line splice and is not available |
 | `BCPP-03-3-RESERVED-NAME` | 3.3 | error | {0} is a reserved or predefined name |
-| `BCPP-04-2-FLOAT-GATE` | 25.1 | error | float requires import basic.math |
+| `BCPP-04-2-FLOAT-GATE` | 6.4, 25.1 | error | {0} is Level 2 and requires import basic.math |
 | `BCPP-05-1-KEYWORD` | 5.1 | error | type {0} is outside the type catalogue |
 | `BCPP-05-2-UNNAMED-STRUCT` | 5.2 | error | unnamed structs are not available |
 | `BCPP-05-2-EMPTY-STRUCT` | 5.2 | error | struct {0} must declare at least one field |
