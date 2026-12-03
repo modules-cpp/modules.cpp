@@ -91,7 +91,7 @@ deliver the guarantee. A conforming profile program has all of:
 
 | Guarantee | Enforced by |
 |---|---|
-| G1. Type safety: every object is accessed according to its definition; no implicit conversion and no cast | 5, 7, 8, 11 |
+| G1. Type safety: every object is accessed according to its definition; no implicit conversion except the two literal conversions of section 8, and no cast | 5, 7, 8, 11 |
 | G2. Guaranteed initialization: no value is read before it is set | 7.1, 14.1, 18.6 |
 | G3. No unchecked subscripting: out-of-range indexing is rejected statically where provable, and is a checked runtime error otherwise | 15, 20.3, 24.3 |
 | G4. Checked arithmetic: no silent signed overflow, no division by zero, no silent `float` divide by zero | 11.1, 11.5, 15, 19.4 |
@@ -334,8 +334,9 @@ Application source may name only:
 | `char` | value | 8-bit execution code unit |
 | `int` | value | signed 32-bit |
 | `basic::byte` | value | unsigned 8-bit value, not `std::byte` |
-| `basic::String` | value | bounded UTF-8 text value |
+| `basic::String` | value | bounded byte string (section 17.2) |
 | `basic::Status` | value | status value |
+| `basic::StatusCode` | value | the enumerators of section 17.3; compared only with `==` and `!=` (section 11.7) |
 | result classes | value | `basic::IntResult`, `basic::ByteResult`, `basic::CharResult`, `basic::StringResult`, `basic::math::FloatResult` |
 | `float` | value | only with `basic.math` |
 | program struct | value | declared by the program |
@@ -364,7 +365,7 @@ The checker rejects:
 A program struct is a data-only value type. Structs are declared at global
 scope before first use. There are no forward declarations.
 
-A struct must have a name and at least one field. Field names must be unique.
+A struct must have a name and at least one field. Field names must be unique. A field declaration has no initializer.
 The struct name must be a normal identifier and must not be used as a value.
 
 Allowed field types are scalar types, `basic::String`, `basic::Status`,
@@ -399,9 +400,14 @@ variables, parameters, return values, and fields of later structs.
 
 Struct initialization uses one of:
 
-- `Point{}` for the declared defaults;
+- `Point{}` for the declared defaults (below);
 - copy initialization from one value of the same struct type;
 - a designated initializer list.
+
+The defaults are: `0` for `int` and `basic::byte`; `false` for `bool`; the
+character with code 0 for `char`; `0.0f` for `float`; the empty string for
+`basic::String`; an `ok` status for `basic::Status`; and the defaults of the
+nested struct for a struct-typed field.
 
 Designated fields may be named in declaration order, each at most once. Omitted
 fields keep their defaults. Nested designated initializer lists follow the same
@@ -464,17 +470,21 @@ characters include `\a`, `\b`, `\f`, `\n`, `\r`, `\t`, `\v`, `\\`, `\'`, `\"`,
 A string literal is a plain narrow single-line literal. Encoding prefixes
 (`u8`, `u`, `U`, `L`), raw strings, and user-defined literals are rejected.
 
-The checker does not compare a string literal's length against
-`basic::string_capacity`. When a literal initializes or assigns a
-`basic::String`, the implementation stores at most `string_capacity` code
-units. Direct insertion of a literal writes the literal's characters.
-Operations that create a `basic::String` from input or report status return
-`capacity` when a token or line would not fit.
+The checker compares a string literal's length in code units against the
+target's `string_capacity` and rejects a longer literal with
+`BCPP-06-3-STRING-LENGTH`, wherever the literal is used. A literal that is
+accepted therefore always fits, and no operation truncates it. Operations that
+create a `basic::String` from input or report status return `capacity` when a
+token or line would not fit.
 
 ### 6.4 Floating literals
 
 Floating literals are rejected unless `basic.math` is imported. When
 permitted, they follow section 19.2.
+
+### 6.5 Boolean literals
+
+The only boolean literals are `true` and `false`, and both have type `bool`.
 
 ## 7. Declarations and initialization
 
@@ -500,8 +510,8 @@ The checker rejects:
 - implicit type deduction.
 
 Empty braces are accepted only as documented creation shapes for types whose
-library default construction is the creation form, such as a default struct,
-`basic::File`, or `basic::time::Timer`.
+library default construction is the creation form, such as a default struct, an
+empty `basic::String`, `basic::File`, or `basic::time::Timer`.
 
 ### 7.2 Scope and globals
 
@@ -527,10 +537,20 @@ Implicit conversions between different profile types are rejected, including:
 - `int` to `bool` and `bool` to `int`;
 - `char` to `int`;
 - arithmetic narrowing;
-- `int` to `basic::byte` where the literal or expression is not in range;
+- `int` to `basic::byte`, except for an integer literal in 0 to 255;
 - `float` to `int`;
 - `float` to `basic::byte` or `char`;
 - string literal to `bool`.
+
+Two implicit conversions are permitted, both from literals:
+
+- a string literal converts to `basic::String`, in an initialization, an
+  assignment, or an argument for a `basic::String` or `const basic::String&`
+  parameter (the length rule of section 6.3 applies);
+- an integer literal in 0 to 255 converts to `basic::byte` in an
+  initialization, an assignment, or an argument.
+
+No other implicit conversion exists.
 
 Casts are rejected. Use the named conversion functions in sections 17 and 19.
 
@@ -641,7 +661,9 @@ are rejected.
 Conditions in `if` and `while` must be `bool` expressions. A string literal is
 never converted to `bool`.
 
-A `while` condition must not be a constant literal.
+A `while` condition may be the literal `true`. Such a loop ends only through
+`break`, `return`, or a checked runtime error; the profile guarantees no loop
+termination, and the embedded main loop needs this form.
 
 ### 10.3 Counted `for`
 
@@ -659,7 +681,13 @@ step is the literal 1. The form may use either `int i{start}` or
 
 - an integer literal;
 - a `const int` local initialized from an integer literal;
+- a `const int` local initialized from a call to `length()`, `size()`, or
+  `capacity()` on an array or list;
 - an `int` parameter.
+
+A method call is not itself a bound. A C++ loop re-evaluates `i < limit` on
+every iteration, so the profile requires the snapshot to be written as a
+`const int` local, for example `const int limit{names.size()};`.
 
 The loop variable must not be assigned in the loop body. Loop nesting is
 limited to three levels.
@@ -731,6 +759,12 @@ They are not overloads that application code may define. The subscript
 operator, application operator overloading, increment, decrement, compound
 assignment, comma, conditional operator, bitwise operators, `&&`/`||` on
 non-`bool`, and other operators are rejected.
+
+### 11.7 `basic::StatusCode`
+
+Permitted: `==` and `!=` between two `basic::StatusCode` operands, for example
+`s.code() == basic::StatusCode::range`. Ordering, arithmetic, and conversion
+to or from `int` are rejected.
 
 ## 12. Excluded C++20 constructs
 
@@ -887,8 +921,7 @@ in trap mode:
 - `basic::exit_code` argument outside 0 to 255;
 - `value()` reached on a failed result;
 - array or list index outside the documented runtime bound;
-- array or list capacity or length outside the target bound when reached at
-  runtime;
+- `basic::time::now_ms()` when the elapsed time would exceed `basic::int_max`;
 - module pool exhaustion;
 - other internal checked runtime conditions emitted by the runtime.
 
@@ -931,6 +964,10 @@ The target configuration provides:
 - `output_error_status`: status used after output failure on normal
   termination.
 
+Both are in 1 to 255, so a failure never reports success, and the two differ.
+`main` may still return either value, so an exit status alone does not prove
+which condition occurred.
+
 Recommended host values are 70 and 74. Current host configurations use 70 and
 74.
 
@@ -948,14 +985,17 @@ Recommended host values are 70 and 74. Current host configurations use 70 and
 
 ### 17.2 `basic::String`
 
-`basic::String` is a non-template fixed-capacity UTF-8 text value. It has no
-dynamic allocation.
+`basic::String` is a non-template fixed-capacity byte string. It has no
+dynamic allocation. It stores code units and does not validate or maintain
+UTF-8 well-formedness: `append(char)`, input, and file reads can store any
+byte, and insertion writes the stored bytes unchanged. The target's
+`string_encoding` names the encoding its text is expected to use.
 
 | Member or function | Result | Meaning |
 |---|---|---|
 | `String()` | constructor | empty string |
-| `String(const char*)` | constructor | initialize from literal; stored length capped by capacity |
-| `operator=(const char*)` | `String&` | assign literal; stored length capped by capacity |
+| `String(const char*)` | constructor | initialize from literal; the checker has proved it fits (section 6.3) |
+| `operator=(const char*)` | `String&` | assign literal; the checker has proved it fits |
 | `length()` | `int` | current length in code units |
 | `capacity()` | `int` | target capacity |
 | `is_empty()` | `bool` | true when length is zero |
@@ -1250,15 +1290,28 @@ bound in test data rather than as a profile key.
 
 ### 19.6 Floating I/O
 
-Floating output is the shortest decimal text that reads back as the same
-value. Finite output has a decimal point; if `std::to_chars` with no format
-argument produces no point and no exponent, `.0` is appended. Infinities and
-NaN are written as `inf`, `-inf`, and `nan`.
+Floating output is defined as follows, independently of any library function.
+Take the shortest digit string `d1 d2 ... dn` that reads back as the same
+`float` (if several exist, the one closest to the exact value), and let `e` be
+the decimal exponent of `d1`, so the magnitude is `d1.d2...dn x 10^e`.
 
-Floating input accepts an optional leading `-`, one or more decimal digits,
-an optional fractional part beginning with `.` followed by one or more decimal
-digits, and an optional exponent with an optional sign. Integer tokens such
-as `42` are accepted as `42.0f`. `inf`,
+- If `-5 <= e <= 15`, write fixed notation with at least one digit on each side
+  of the point: `.0` is appended to an integral value, and a value below 1
+  starts with `0.`.
+- Otherwise write `d1`, a point, `d2...dn` (or `0` when `n` is 1), then `e`, a
+  sign `+` or `-`, and at least two exponent digits.
+- A negative value, including negative zero, starts with `-`.
+- Infinities and NaN are written as `inf`, `-inf`, and `nan`.
+
+Examples: `1.0`, `0.1`, `100000.0`, `-0.0`, `1.0e+20`, `1.5e-07`. Every finite
+output therefore contains a decimal point. An implementation may use
+`std::to_chars` only if its result is identical. `basic::math::to_string(float)`
+produces this text.
+
+Floating input accepts an optional leading `+` or `-`, one or more decimal
+digits, an optional fractional part beginning with `.` followed by one or more
+decimal digits, and an optional exponent (`e` or `E`, then an optional sign and
+digits). Integer tokens such as `42` are accepted as `42.0f`. `inf`,
 `nan`, hexadecimal input, and overflow are format failures. A nonzero token
 that rounds to zero is a `range` failure.
 
@@ -1486,8 +1539,8 @@ Required configuration keys are:
 | `string_encoding` | string encoding |
 | `string_capacity` | 1 to 1048576 |
 | `termination_mode` | `reporting` or `trap` |
-| `runtime_error_status` | 0 to 255 |
-| `output_error_status` | 0 to 255 |
+| `runtime_error_status` | 1 to 255; differs from `output_error_status` |
+| `output_error_status` | 1 to 255; differs from `runtime_error_status` |
 | `array_max_length` | 1 to 1048576 |
 | `array_storage_bytes` | 1 to 2147483647 |
 | `array_elem_int` | 1 to 4096 |
@@ -1506,6 +1559,7 @@ Required configuration keys are:
 | `list_elem_string` | 1 to 1048592 |
 | `files_max_path_length` | 1 to 1048576 |
 | `files_max_line_length` | 1 to 1048576 |
+| `files_max_open` | 1 to 4096 |
 | `time_max_delay_ms` | 1 to 60000 |
 | `time_max_wait_ms` | 1 to 60000 |
 | `stack_bytes` | 1 to 2147483647 |
@@ -1581,6 +1635,13 @@ The sandbox does not enforce confidentiality. A denied file operation is
 reported as a status, typically `basic::StatusCode::permission`, and is not a
 checker diagnostic.
 
+The writable program directory means a program can remove or overwrite any
+file in it, including its own `.bcpp` source.
+
+A target configuration may list `basic.files` only for runs under a sandbox
+that denies what the policy denies. An implementation with no sandbox must omit
+`basic.files` from the module list.
+
 `basic.files` depends on the sandbox for safe host execution. `basic.console`
 and `basic.list` do not need the sandbox. `basic.time` is not granted or
 withheld by the sandbox; its availability is a module-supply question.
@@ -1649,7 +1710,8 @@ not fallible.
 
 Fallible console operations return:
 
-- `range` for a provably invalid row or column literal;
+- `range` for a row or column that is negative or outside the terminal (the
+  checker rejects a negative literal row or column with `BCPP-23-1-ARGUMENT`);
 - `invalid_argument` for a colour outside 0 to 8;
 - `unsupported` when the terminal does not support the operation;
 - `io_error` when the device rejects the write.
@@ -1701,6 +1763,9 @@ literal. The capacity must be at least 1 and at most
 
 A capacity outside the allowed range is rejected. The optional initial value,
 when present, has the element type. A list's capacity never changes.
+
+Without an initial value the list is empty (`size()` is 0). With an initial
+value, `size()` equals the capacity and every element has that value.
 
 The creation capacity is the `n` of the pool charge (section 20.4). A list
 reserves storage for its full capacity at creation, even while `size()` is 0.
@@ -1794,12 +1859,13 @@ Common file status codes:
 
 | Situation | Status |
 |---|---|
-| path longer than `max_path_length` | `io_error` for fallible path operations, `false` for `exists` |
+| path longer than `max_path_length` | `invalid_argument` for fallible path operations, `false` for `exists` |
 | path or file missing | `not_found` |
 | `create` target exists | `already_exists` |
 | permission, read-only filesystem, or sandbox denial | `permission` |
-| path already open in this process, no handle slot available, or file not open | `busy` |
-| line longer than `max_line_length` | `capacity` |
+| path already open in this process, or `files_max_open` handles already open | `busy` |
+| file not open | `invalid_argument` |
+| line longer than `max_line_length`, or longer than the destination `String` capacity | `capacity` |
 | end of file before bytes | `end_of_input` |
 | other system failure | `io_error` |
 
@@ -1815,7 +1881,8 @@ Common file status codes:
 | `close()` | `Status` | close handle; closing an already-closed handle returns `ok` |
 
 All fallible file methods must be used; discarding their status is rejected.
-`read_line` restores the file position if the line is too long. On any
+`read_line` restores the file position and returns `capacity` if the line is
+longer than `max_line_length` or does not fit the destination `String`. On any
 failure, the `String&` or `byte&` argument is left unchanged.
 
 ### 25.5 Sandbox behavior
@@ -1832,11 +1899,15 @@ is writable or readable. A denied path returns `permission`.
 
 | Function | Result | Meaning |
 |---|---|---|
-| `basic::time::now_ms()` | `int` | current time in milliseconds |
+| `basic::time::now_ms()` | `int` | milliseconds since program start, monotonic |
 | `basic::time::delay_ms(int)` | `Status` | wait up to a limit |
 | `basic::time::start(Timer&, int)` | `Status` | start a timer for a duration |
 
 It also provides `basic::time::Timer`.
+
+`now_ms()` is not wall-clock time. When the elapsed time would exceed
+`basic::int_max` (after about 24.86 days), reaching the call is a checked
+runtime error (section 15).
 
 ### 26.2 Limits
 
@@ -1866,7 +1937,7 @@ resource parameter (`basic::time::Timer&`, section 9.4), and use:
 
 - `timeout` when the wait limit is smaller than the remaining timer time;
 - `ok` when the timer is completed by the wait;
-- `busy` when the timer is not running;
+- `invalid_argument` when the timer is not running;
 - the matching delay argument failure when the limit is invalid.
 
 `start` is a free library function and is the only documented way to fill a
@@ -1886,7 +1957,9 @@ ids are marked (d) below. The aligned revision adds `BCPP-09-4-REF-FORM` and
 corrects the `*-NO-REF` messages to match section 9.4; those changes await
 implementation. The Tier-1 revision also awaits implementation: it adds
 `BCPP-14-1-UNCONSUMED`, promotes `BCPP-20-5-STACK` from note to error, and
-changes the rules behind `BCPP-14-2-*` and `BCPP-18-6-INPUT-GUARD`.
+changes the rules behind `BCPP-14-2-*` and `BCPP-18-6-INPUT-GUARD`. The
+Tier-2 revision also awaits implementation: it adds `BCPP-06-3-STRING-LENGTH`
+and removes `BCPP-10-2-CONST`.
 
 | Id | Spec area | Severity | Message |
 |---|---|---|---|
@@ -1925,6 +1998,7 @@ changes the rules behind `BCPP-14-2-*` and `BCPP-18-6-INPUT-GUARD`.
 | `BCPP-06-2-CHAR-FORM` | 6.2 | error | a character literal must be one ASCII character |
 | `BCPP-06-2-STRING-FORM` | 6.2 | error | string literals must be narrow, single-line, unprefixed |
 | `BCPP-06-2-UDL` | 6.2 | error | user-defined literals are not available |
+| `BCPP-06-3-STRING-LENGTH` | 6.3 | error | string literal of {0} code units exceeds the target string capacity {1} |
 | `BCPP-07-1-AUTO` | 7.1 | error | auto is not available for variables |
 | `BCPP-07-1-DECL-SYNTAX` | 7.1 | error | declaration syntax is type name { value }; |
 | `BCPP-07-1-EMPTY-BRACES` | 7.1 | error | empty braces give a value type no value |
@@ -1961,7 +2035,6 @@ changes the rules behind `BCPP-14-2-*` and `BCPP-18-6-INPUT-GUARD`.
 | `BCPP-10-1-NESTING` | 10.1 | error | nested loops must be at most three deep |
 | `BCPP-10-1-OUT-OF-RANGE` | 10.1 | error | the loop variable is out of range at entry |
 | `BCPP-10-2-CONDITION` | 10.2 | error | a condition must be a bool expression |
-| `BCPP-10-2-CONST` | 10.2 | error | a while condition must not be a constant |
 | `BCPP-11-OPERATOR` | 11 | error | operator {0} is not available for type {1} |
 | `BCPP-11-SUBSCRIPT` | 11 | error | the subscript operator is not available; use basic::array operators |
 | `BCPP-11-NO-OVERLOAD` | 11 | error | operator overloading is not available |
