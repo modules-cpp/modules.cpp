@@ -77,13 +77,13 @@ deliver the guarantee. A conforming profile program has all of:
 | Guarantee | Enforced by |
 |---|---|
 | G1. Type safety: every object is used exclusively according to its definition (section 1.6); no implicit conversion except the two literal conversions of section 8, and no cast | 5, 7, 8, 11 |
-| G2. Guaranteed initialization: every object is initialized at its point of definition, before any use, and is initialized and destroyed once only (section 1.7); no value is read before it is set | 7.1, 14.1, 18.6 |
-| G3. No unchecked subscripting: out-of-range indexing is rejected statically where provable, and is a checked runtime error otherwise | 15, 19.3, 20.3 |
+| G2. Guaranteed initialization: every object is initialized at its point of definition, before any use, is initialized once only, and is destroyed at most once and exactly once on normal scope exit (section 1.7; abnormal termination, section 16.1); no value is read before it is set | 7.1, 14.1, 18.6 |
+| G3. No unchecked subscripting: an out-of-range array or list index is rejected statically in exactly the cases of sections 19.3 and 20.3 and is a checked runtime error otherwise; an out-of-range `String::char_at` returns a `range` result | 15, 17.2, 19.3, 20.3 |
 | G4. Checked arithmetic: no silent signed overflow, no division by zero; at Level 2 also no silent `float` divide by zero, including through `pow` | 11.1, 15, 25.8 |
 | G5. No free store: no `new`, `delete`, or allocation; pool and stack use proven to fit the target, with a fatal diagnostic when the proof fails | 12, 19.4, 19.5, 20.6, 24.3 |
-| G6. Resource safety: no resource is leaked (section 1.6); file handles, timers, and pool storage are released at scope end, and no handle or pool leak is observable past scope exit | 13.2, 19.4, 20.6, 22.1, 23.3 |
-| G7. No dangling: a name or reference is used only while its object exists, no reference escapes beyond the lifetime of its object, and every resource is released exactly once (section 1.8); the program language has no pointers and no storable reference | 5.1, 9.4, 13.2 |
-| G8. Fallible operations cannot be ignored: every stored status or result is consumed on every path before it is overwritten or goes out of scope; the result must be known ok at every reachable `value()` call; input-extracted locals require a validating input guard | 14, 18.6, 18.7 |
+| G6. Resource safety: no resource is leaked (section 1.6); file handles, timers, and pool storage are released on normal scope exit, and no handle or pool leak is observable past it; abnormal termination ends the program without releasing them (section 16.1) | 13.2, 19.4, 20.6, 22.1, 23.3 |
+| G7. No dangling: a name or reference is used only while its object exists, no reference escapes beyond the lifetime of its object, and every resource is released exactly once on normal scope exit, while abnormal termination ends the program without releasing it (sections 1.8 and 16.1); the program language has no pointers and no storable reference | 5.1, 9.4, 13.2 |
+| G8. Fallible operations cannot be ignored: every pending status or result (section 14.1) is consumed on every path before it is overwritten or goes out of scope; the result must be known ok at every reachable `value()` call; input-extracted locals require a validating input guard | 14, 18.6, 18.7 |
 | G9. Bounded blocking: every delay and wait has a target cap; an over-long wait never blocks | 23.2 |
 | G10. Level 2 only. One floating semantics: IEEE 754 binary32 with round-to-nearest-even on every target; the FPU configuration is fixed by the build | 25.4, 25.9 |
 | G11. Determinate termination: every checked runtime error ends with the target's `runtime_error_status` or a trap; failure of `out` at normal termination ends with `output_error_status`, or, on a target that cannot deliver an exit status, is reported by its runner as an output error | 16, 18.5 |
@@ -108,15 +108,24 @@ Two builds of one program are compared:
   section 18.5), under the compilation requirements of section 24.2, without
   the checked operations unit.
 
-**Equivalence.** For every execution that has no undefined behavior in the
-comparison build and, at Level 2, performs no `float` division by zero
-(section 25.8), every observable
-behavior of the checks build, including the exit status, is one that ISO C++20
-permits for the comparison build. Where ISO C++20 leaves the order of
-evaluation unspecified, for example between the operands of `f(a) + g(a)`, the
-checks build may use a different permitted order than a particular compilation
-of the comparison build. The equivalence is therefore a refinement, not
-identity of two compiled programs.
+**Equivalence.** Fix the program's input and environment. ISO C++20 then
+permits the comparison build a set of executions, one for each choice it leaves
+unspecified, such as the order of evaluation between the operands of
+`f(a) + g(a)`.
+
+- If no execution in that set has undefined behavior or, at Level 2, divides a
+  `float` by zero (section 25.8), every execution of the checks build is one
+  of them, with the same observable behavior and exit status.
+- If some execution in that set reaches an operation the checks build checks,
+  an execution of the checks build may instead stop at the checked runtime
+  error for that operation, and then ends as section 16 says. This is the only
+  way a checks-build execution may differ from the set, and it can occur only
+  for an input and environment where some permitted comparison execution has
+  undefined behavior or divides a `float` by zero.
+
+The equivalence is therefore a refinement over the same input and
+environment, not identity of two compiled programs, and it can be tested as
+such.
 
 The rest of this section classifies what the profile adds.
 
@@ -166,7 +175,10 @@ The profile has two levels.
 A target configuration states its level (section 24.3), and `basic.math` is
 supplied exactly when the level is 2. A program that imports `basic.math` is a
 Level 2 program; on a Level 1 target that import is rejected as an unsupplied
-module (section 3.2). A Level 1 program conforms at both levels.
+module (section 3.2). A Level 1 program uses only constructs that both levels
+supply. Whether it is accepted on a particular target still depends on that
+target's limits and proofs, such as `string_capacity`, pool storage, and the
+stack bound, at either level.
 
 ### 1.5 Enforcement limits
 
@@ -209,7 +221,7 @@ requirement the paper derives from them is met as follows.
 |---|---|
 | No access to memory before its initialization completes | Every declaration has an initializer (section 7.1), a self-referential initializer is rejected (section 7.1), and an input target is unusable until validated (section 18.6). |
 | No access to an object after its destruction has started | There are no pointers. A reference exists only as a documented resource parameter bound to a named local whose scope strictly contains the call (section 9.4), so no reference outlives its object (section 13.2). |
-| No range errors | Arrays, lists, and strings are accessed only through checked operations (sections 17.2, 19.3, 20.3, and 20.5); a provably out-of-range literal index is rejected. |
+| No range errors | Arrays, lists, and strings are accessed only through checked operations (sections 17.2, 19.3, 20.3, and 20.5). An out-of-range array or list index is rejected statically in exactly the cases sections 19.3 and 20.3 list, and is a checked runtime error otherwise; `String::char_at` returns a `range` result instead. |
 | No access through `nullptr` | There are no pointers and no `nullptr` (sections 5.1 and 12). |
 | No pointer arithmetic, no subscripting of raw pointers | There are no pointers, and the subscript operator is rejected (section 11.6). |
 | No access through an invalidated pointer | No reference or iterator into an array, list, or string can be formed: elements are read and written by value through `at`, `set`, and `char_at`. A growth operation on a list therefore invalidates nothing. Resource references cannot be stored, returned, or passed twice to one call (sections 9.4 and 13.2). See also section 1.8. |
@@ -254,13 +266,13 @@ mechanisms for uninitialized memory are needed or available.
 | At definition, every object is initialized or explicitly marked not to be | Every declaration has an explicit initializer (section 7.1). There is no way to mark an object uninitialized: attributes are rejected (section 12), so `[[uninit]]`, `[[ref_to_uninit]]`, and `[[must_init]]` do not exist in application source. |
 | An uninitialized object is not read | No uninitialized object exists. A self-referential initializer, which would read the object before its initialization completes, is rejected (section 7.1). |
 | An uninitialized object is not written, except by initialization | No uninitialized object exists, so every write is an assignment to an initialized object. |
-| An object is initialized once only | Initialization happens only in the declaration. There is no `construct_at`, placement `new`, or other way to construct into existing storage (section 12). |
-| An object is destroyed once only, and before its memory is reused | Destruction happens only at the end of the object's scope (section 13.2), except that abnormal termination (`_Exit` or a trap) ends the program without running destructors (section 16.1). There is no `destroy_at` or explicit destructor call. Pool storage is reused only after release in scope order (section 19.4). |
+| An object is initialized once only | A named local is initialized only in its declaration. A permitted temporary, such as the `basic::String` a literal creates for a library parameter (section 8), a function's returned value, or a result inspected in a condition, is initialized by the expression that creates it. There is no `construct_at`, placement `new`, or other way to construct into existing storage (section 12). |
+| An object is destroyed once only, and before its memory is reused | A named local is destroyed only at the end of its scope (section 13.2), and a temporary at the end of its full expression, except that abnormal termination (`_Exit` or a trap) ends the program without running destructors (section 16.1). There is no `destroy_at` or explicit destructor call. Pool storage is reused only after release in scope order (section 19.4). |
 | Implicit initialization counts as initialization | The empty-brace forms of section 7.1 (a struct's defaults, an empty `basic::String`, an empty `basic::File` or `basic::time::Timer`) are initialization. |
 | Every member of a class without constructors is initialized at definition | A program struct is initialized from its defaults, by copy from a value of the same struct type, or from a designated initializer list, and every omitted field takes its default (section 5.3). Struct fields have no initializers and no uninitialized fields (section 5.2). |
 | Arrays are initialized at definition; delayed element initialization is not verified | An array is created with an initial value for every element (section 19.2). A list created with an initial value initializes every element at creation (section 20.2); otherwise a list initializes an element when `append` or `insert` adds it, and an index at or beyond `size()` is a checked runtime error (section 20.3), so a slot not yet initialized is never accessed. |
 | An argument that must be initialized by the callee is marked `[[must_init]]` | Not needed. The library's out-parameters (`File::read_line(String&)`, `File::read_byte(byte&)`) require an argument that is already initialized and leave it unchanged on failure (section 22.4). Extraction into a local also requires an initialized target (section 18.6). |
-| Every non-local variable with static or thread storage duration has static initialization | Application source has no file-scope, static, or thread-local variables (sections 7.2 and 12). Every module constant, such as `basic::int_max` or `basic::string_capacity`, must be constant-initialized by the implementation. The module-owned singletons (`basic::stdio::out`, `err`, `in`, `endl`, and `basic::console::console`) are initialized before `main` begins, and application code cannot run before `main`, so no static initialization order problem can arise. |
+| Every non-local variable with static or thread storage duration has static initialization | Application source has no file-scope, static, or thread-local variables (sections 7.2 and 12). Every module constant, such as `basic::int_max` or `basic::string_capacity`, must be constant-initialized by the implementation. The module-owned singletons (`basic::stdio::out`, `err`, `in`, `endl`, and `basic::console::console`) must have static initialization as well, so no startup order exists between them. Any other startup action an implementation takes before `main`, such as registering the exit-time output check, must not depend on another module's startup order. Application code cannot run before `main`. |
 | Unions are initialized at definition | There are no unions (sections 5.1 and 12). |
 | `now_init()` and profile suppression for unverifiable initialization | Not available: there is no suppression (section 1.5) and no low-level code in application source. |
 | Code that obeys the profile means the same with or without enforcement | Section 1.3 states this for the whole profile. |
@@ -323,9 +335,10 @@ call expression.
   whether the module is supplied for a particular target.
 - **Target module**: a module whose presence depends on the selected target
   and sandbox policy: `basic.console`, `basic.files`, and `basic.time`.
-- **Runtime module**: `basic.runtime` is implementation support for the profile. A program
-  may not import it directly unless the selected target configuration
-  explicitly supplies it as program-facing.
+- **Runtime module**: `basic.runtime` is implementation support for the
+  profile. It is never program-facing: application source does not import it,
+  and an import of it is rejected as an unsupplied module
+  (`BCPP-03-1-NO-MODULE`).
 - **Target configuration**: the per-target setting of numeric limits, character
   set, module set, termination mode, and runtime statuses, read identically by
   the checker and the build. The term keeps *profile* for the rule set of
@@ -393,8 +406,10 @@ other declaration, and each module is imported at most once. A missing core
 import, a repeated import, or an import after another declaration is rejected
 with `BCPP-03-2-IMPORT-FORM`.
 
-A program importing only `basic` and `basic.stdio` must build on any target
-that supplies those core modules.
+Every target supplies the core modules `basic` and `basic.stdio`, so their
+interfaces are available everywhere. Whether a particular program is accepted
+still depends on the selected target's limits and proofs: a program using only
+the core modules can still exceed a target's `string_capacity` or stack bound.
 
 ### 3.3 Preprocessing and namespace controls
 
@@ -941,7 +956,10 @@ The declared name is scoped to the `if` and its optional `else`.
 
 ## 11. Operators
 
-Both operands of a binary operator must have the same permitted type.
+Both operands of an arithmetic, comparison, or logical operator must have the
+same permitted type. The stream operators `<<` and `>>` are library operations
+whose left operand is a stream singleton (sections 11.6 and 18); their right
+operand is any type the stream documents.
 
 ### 11.1 `int`
 
@@ -1415,8 +1433,11 @@ import basic.stdio;
 ```
 
 A program must not name `basic::stdio::Stream`, construct a stream, assign a
-stream, copy a stream, compare a stream, store a stream, or pass a stream to a
-function.
+stream, copy a stream, compare a stream, store a stream, or pass a stream to an
+application function. A stream singleton may appear only as the left operand of
+`<<` or `>>`, and as the argument of the documented library functions that take
+a stream: `status`, `clear_input`, the read functions of section 18.4, and, at
+Level 2, `basic::math::read_float`.
 
 `err` is unbuffered. Each insertion reaches the device before the insertion
 returns. `out` may be buffered. It is flushed by `basic::stdio::endl`, before each
@@ -1629,8 +1650,12 @@ rejected. The length must be at least 1 and at most
 | `fill(value)` | `void` | assign all elements |
 
 `at` and `set` check the index at runtime. An index outside the valid range is
-a checked runtime error. If the checker proves an integer literal index
-outside the compile-time length, it rejects the program instead.
+a checked runtime error. The checker rejects the program statically
+(`BCPP-20-3-INDEX-CONST`) in exactly one case: the receiver is an array local
+declared in the same function, whose length is therefore a compile-time
+constant, and the index is an integer literal outside 0 to `length() - 1`.
+Every other out-of-range index, including one on a resource parameter, is a
+checked runtime error and is not rejected statically.
 
 There is no subscript operator.
 
@@ -1710,9 +1735,13 @@ stack(path) = sum of frame_bound(f) for each function f on the path
   is unbounded for any function on a path, unless the build has another
   verified upper bound for that function. The rejection uses
   `BCPP-20-5-STACK` with its no-bound message, naming the function.
-- The pre-compilation checker may reject early using a conservative estimate,
-  and then issues `BCPP-20-5-STACK` itself. The build issues it when the final
-  proof fails.
+- The pre-compilation checker may reject early, issuing `BCPP-20-5-STACK`
+  itself, only when it has proved that the bound exceeds `stack_bytes` for any
+  frame sizes the build could produce, that is, from a lower bound on the
+  frames. A conservative upper estimate that exceeds `stack_bytes` is not
+  grounds for early rejection, so acceptance does not depend on how
+  conservative a checker's estimate is. Otherwise the build issues the
+  diagnostic when the final proof fails.
   The proof is complete only in the build, after frame sizes are known. A
   program is not built if the bound exceeds `stack_bytes`.
 
@@ -1776,9 +1805,13 @@ reserves storage for its full capacity at creation, even while `size()` is 0.
 | `set(int, value)` | `void` | checked write |
 
 `at` and `set` check the index against `size()`. An out-of-range index is a
-checked runtime error. The checker rejects a literal index that is negative or
-at least the list's capacity, since such an index can never be valid
-(`BCPP-24-3-INDEX-CONST`).
+checked runtime error. The checker rejects the program statically
+(`BCPP-24-3-INDEX-CONST`) in exactly one case: the receiver is a list local
+declared in the same function, and the index is an integer literal that is
+negative or at least the list's capacity, which can never be valid. The checker
+does not track `size()`: an index within the capacity but at or beyond
+`size()`, such as `xs.at(0)` right after `basic::list::Int xs{3};`, is a
+checked runtime error and is not rejected statically.
 
 There is no subscript operator.
 
@@ -1942,6 +1975,17 @@ a missing path, an over-long path, or a denied path.
   leaves the handle unchanged.
 - `remove` on a path that is open in this process returns `busy`.
 - An opened handle starts at offset 0. Reads and writes share one position.
+- `open` and `create` operate on regular files, and `remove` removes only a
+  regular file. A path that names a directory is `invalid_argument` for `open`
+  and `remove`, and `already_exists` for `create`.
+
+When several conditions apply, `open` and `create` report the first in this
+order: a handle that is already open (`busy`); an empty, over-long, or
+zero-containing path (`invalid_argument`); `files_max_open` handles already
+open (`busy`); then, for `create`, a path that exists, whether or not it is
+open in this process (`already_exists`), and for `open`, a missing path
+(`not_found`) and then a path already open in this process (`busy`); and
+finally a permission or sandbox denial (`permission`).
 
 Common file status codes:
 
