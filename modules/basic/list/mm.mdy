@@ -6,6 +6,7 @@ module: basic.list
 use: basic
 use: basic.runtime
 use: basic.array
+use: basic.config
 file: basic.list.cppm basic.list
 file: src/list_pool.cpp
 file: src/basic.list.cpp

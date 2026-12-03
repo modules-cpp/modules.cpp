@@ -7,9 +7,12 @@ module;
 
 export module basic.runtime;
 
+import basic.config;
+
 // The runtime (spec 15, 16).
 //
-// This module is the bottom of the program-facing stack: it imports nothing, so
+// This module is the bottom of the program-facing stack: it imports only the
+// target configuration, so
 // `basic` can both reach a check and terminate through it without any
 // dependency that can fail.
 //
@@ -30,16 +33,18 @@ enum class Check_Kind : int {
   value_on_failed,       // spec 15: value() reached on a failed result
   failure_ok,            // spec 17.3: basic::failure(StatusCode::ok)
   result_from_ok,        // spec 17.4: a result constructed from an ok status
+  pow_zero_negative,     // spec 25.5: pow with a zero base and a negative exponent
 };
 
-// The target's two statuses (spec 17.1).  Pinned from the profile.
-constexpr int runtime_error_status = 70;
-constexpr int output_error_status = 74;
+// The target's two statuses (spec 17.1), from the target configuration.
+constexpr int runtime_error_status = basic::config::runtime_error_status;
+constexpr int output_error_status = basic::config::output_error_status;
 
-// Spec 16 gives a target exactly two termination modes.
-constexpr int termination_mode_reporting = 0;
-constexpr int termination_mode_trap = 1;
-constexpr int termination_mode = 0;
+// Spec 16 gives a target exactly two termination modes; the configuration
+// selects one.
+constexpr int termination_mode_reporting = basic::config::termination_reporting;
+constexpr int termination_mode_trap = basic::config::termination_trap;
+constexpr int termination_mode = basic::config::termination_mode;
 
 // The bound of `int` the checks name explicitly.  Written as an expression, so
 // no compiler gets to decide whether `-2147483648` is a literal of a signed

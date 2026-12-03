@@ -11,6 +11,7 @@ export module basic.list;
 import basic;
 import basic.runtime;
 import basic.array;
+import basic.config;
 
 // The `basic.list` module — dynamic-length list classes over the shared pool.
 //
@@ -29,35 +30,32 @@ import basic.array;
 
 export namespace basic::list {
 
-// Spec 24.1 / 24.6: the list share is one reservation the pool makes for
-// lists, pinned exactly the same size as the array share.
-constexpr int max_length = 65536;
-constexpr int storage_bytes = basic::array::list_storage_bytes;
+// Spec 20.1 / 20.6: the limits and element charges, from the target
+// configuration.  The list share is one reservation the pool makes for lists.
+constexpr int max_length = basic::config::list_max_length;
+constexpr int storage_bytes = basic::config::list_storage_bytes;
 
-// The element byte sizes (pinned, same shape as the array classes).
-constexpr int element_int = 4;
-constexpr int element_byte = 1;
-constexpr int element_char = 1;
-constexpr int element_bool = 1;
-constexpr int element_float = 4;
-constexpr int element_string = 1028;
+constexpr int element_int = basic::config::list_elem_int;
+constexpr int element_byte = basic::config::list_elem_byte;
+constexpr int element_char = basic::config::list_elem_char;
+constexpr int element_bool = basic::config::list_elem_bool;
+constexpr int element_float = basic::config::list_elem_float;
+constexpr int element_string = basic::config::list_elem_string;
 
 static_assert(max_length >= 1, "max_length is not a non-negative int");
 static_assert(storage_bytes > 0, "storage_bytes is not positive");
-static_assert(max_length * element_int == storage_bytes,
-              "65536 ints is exactly the list share");
-static_assert(sizeof(int) == element_int,
-              "element_int disagrees with sizeof(int)");
-static_assert(sizeof(basic::byte) == element_byte,
-              "element_byte disagrees with sizeof(basic::byte)");
-static_assert(sizeof(char) == element_char,
-              "element_char disagrees with sizeof(char)");
-static_assert(sizeof(bool) == element_bool,
-              "element_bool disagrees with sizeof(bool)");
-static_assert(sizeof(float) == element_float,
-              "element_float disagrees with sizeof(float)");
-static_assert(sizeof(basic::String) == element_string,
-              "element_string disagrees with sizeof(basic::String)");
+static_assert(sizeof(int) <= element_int,
+              "element_int understates sizeof(int)");
+static_assert(sizeof(basic::byte) <= element_byte,
+              "element_byte understates sizeof(basic::byte)");
+static_assert(sizeof(char) <= element_char,
+              "element_char understates sizeof(char)");
+static_assert(sizeof(bool) <= element_bool,
+              "element_bool understates sizeof(bool)");
+static_assert(sizeof(float) <= element_float,
+              "element_float understates sizeof(float)");
+static_assert(sizeof(basic::String) <= element_string,
+              "element_string understates sizeof(basic::String)");
 static_assert(alignof(int) <= 4, "int is not a four-byte-class element");
 static_assert(alignof(basic::byte) <= 1, "basic::byte is not a one-byte-class element");
 static_assert(alignof(char) <= 1, "char is not a one-byte-class element");

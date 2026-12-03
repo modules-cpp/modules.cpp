@@ -54,6 +54,14 @@ extern Stream in;     // input buffer
 struct Endl {};
 extern const Endl endl;
 
+// Library-internal hooks for the Level 2 extraction of basic.math (spec
+// 25.6): read one token as extraction does, and record a failed extraction
+// the way the built-in extractions do.  Not part of the profile interface.
+namespace detail {
+basic::Status extract_token(Stream& s, basic::String& token);
+void record_extraction_failure(Stream& s, basic::Status status);
+}  // namespace detail
+
 class Stream {
 public:
     Stream() = delete;
@@ -86,6 +94,8 @@ private:
     friend Stream& operator>>(Stream& s, basic::byte& value);
     friend Stream& operator>>(Stream& s, char& value);
     friend Stream& operator>>(Stream& s, basic::String& value);
+    friend basic::Status detail::extract_token(Stream& s, basic::String& token);
+    friend void detail::record_extraction_failure(Stream& s, basic::Status status);
 
     Stream(const Stream&) = delete;
     Stream& operator=(const Stream&) = delete;

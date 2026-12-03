@@ -9,6 +9,7 @@ module;
 export module basic;
 
 import basic.runtime;
+import basic.config;
 
 // The `basic` module (spec 17).
 //
@@ -28,8 +29,8 @@ constexpr int int_max = 2147483647;
 constexpr int runtime_error_status = basic::runtime::runtime_error_status;
 constexpr int output_error_status = basic::runtime::output_error_status;
 
-// Spec 17.2: capacity in code units, fixed by the target profile.
-constexpr int string_capacity = 1024;
+// Spec 17.2: capacity in code units, from the target configuration.
+constexpr int string_capacity = basic::config::string_capacity;
 
 // Spec 17.3.  The enum is closed: a C++ enum in a module interface cannot gain
 // enumerators elsewhere.

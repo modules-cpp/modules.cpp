@@ -209,7 +209,7 @@ void Stream::consume_rest_of_token() {
     while (true) {
         const auto st = read_byte(c);
         if (!st.ok()) return;
-        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+        if (basic::is_space(c)) {
             // Leave the whitespace unconsumed, so a later clear_input
             // discards only the rest of the line, not the next one.
             pending_pos_ -= 1;
@@ -261,7 +261,7 @@ basic::Status Stream::read_token(basic::String& out_text) {
         while (true) {
             const auto status = read_byte(c);
             if (!status.ok()) return status;
-            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') continue;
+            if (basic::is_space(c)) continue;
             if (!out_text.append(c).ok()) {
                 consume_rest_of_token();
                 return basic::Status(basic::StatusCode::capacity);
@@ -282,7 +282,7 @@ basic::Status Stream::read_token(basic::String& out_text) {
             }
             return status;
         }
-        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+        if (basic::is_space(c)) {
             // Stop before the whitespace: leave it in the stream so a later
             // clear_input discards only the rest of the bad line, not the
             // line that follows the bad token.
@@ -557,6 +557,26 @@ Stream& operator>>(Stream& s, basic::String& value) {
     value = token;
     return s;
 }
+
+namespace detail {
+
+basic::Status extract_token(Stream& s, basic::String& token) {
+    if (s.kind_ != StreamKind::in) {
+        return basic::Status(basic::StatusCode::invalid_argument);
+    }
+    return s.read_token(token);
+}
+
+void record_extraction_failure(Stream& s, basic::Status status) {
+    // As the built-in extractions: a "nothing ready" stop is not a failure,
+    // and a sticky failure stays as it is.
+    if (status.code() != basic::StatusCode::timeout &&
+        s.fail_state_ != Stream::FailState::sticky) {
+        s.set_recoverable_state(status.code());
+    }
+}
+
+}  // namespace detail
 
 // ---------------------------------------------------------------------------
 // the input functions (spec 18.4)

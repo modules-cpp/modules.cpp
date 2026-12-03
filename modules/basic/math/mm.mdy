@@ -1,0 +1,24 @@
+---
+mm: 1.2
+kind: module
+name: math
+module: basic.math
+use: basic
+use: basic.runtime
+use: basic.config
+use: basic.stdio
+file: basic.math.cppm basic.math
+file: src/math.cpp
+---
+
+# basic.math
+
+The Level 2 module of spec 25: `float` conversions and the result class
+`FloatResult`, the functions and the constant `pi`, the output format and input
+grammar of spec 25.6, and `float` insertion and extraction on the basic.stdio
+streams. It compiles only when the target configuration's level is 2.
+
+`pow` with a zero base and a strictly negative exponent is a checked runtime
+error (spec 25.8); the other functions return IEEE values. Output is the
+shortest round-trip digit string, in fixed notation for decimal exponents -5
+to 15 and scientific notation otherwise, always with a decimal point.

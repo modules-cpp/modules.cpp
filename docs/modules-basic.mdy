@@ -10,21 +10,19 @@ release: v1.3.4
 
 # Status and authority
 
-This document describes the `modules/basic/` tree: the nine-module `basic.cpp`
-library (`basic.runtime`, `basic`, `basic.time`, `basic.stdio`, `basic.files`,
-`basic.array`, `basic.list`, `basic.math`, `basic.console`) ported to delegate
-to the `mm.*` modules in this repository wherever one matches. mm modules stay
-the single implementation; the basic modules are thin, bounded, spec-shaped
-layers over them. No CMake, no profile-macro layer: constants are pinned in the
-interfaces and re-asserted by conformance tests.
+This document describes the `modules/basic/` tree: the `basic.cpp` library
+(`basic.config`, `basic.runtime`, `basic`, `basic.time`, `basic.stdio`,
+`basic.files`, `basic.array`, `basic.list`, `basic.math`, `basic.console`)
+ported to delegate to the `mm.*` modules in this repository wherever one
+matches. mm modules stay the single implementation; the basic modules are
+thin, bounded, spec-shaped layers over them. No CMake, no profile-macro layer:
+every limit, status, and mode comes from the target configuration module
+`basic.config`, and the tests re-assert the host values.
 
-Implemented so far: `basic.runtime`, `basic`, `basic.time`, `basic.stdio`,
-`basic.files`, `basic.console`, `basic.array`, and `basic.list` are ported and
-exercised by tests under `tests/basic/runtime/`, `tests/basic/basic/`,
-`tests/basic/time/`, `tests/basic/stdio/`, `tests/basic/files/`,
-`tests/basic/console/`, `tests/basic/array/`, and `tests/basic/list/`. The
-remaining module is pending and lands one phase per plan in
-`drafts/basic.cpp-plan.md`.
+All modules are implemented and exercised by tests under `tests/basic/`, one
+directory per module (`basic.config` is checked by its own static assertions).
+`basic.math` is the Level 2 module and compiles only when `basic.config`'s
+level is 2.
 
 # Layout
 
@@ -93,8 +91,12 @@ bundled under the root `folder: tests`.
   honestly rather than swallowed; a volume that cannot report the position
   cannot honor the rollback, so the overlong path reports the actual tell
   failure (e.g. `io_error`) rather than a blanket `unsupported`.
-  Bounds pinned: `max_path_length` = 255
-  (mm.fs's max_path), `max_line_length` = 1024.
+  An empty, over-long, or zero-containing path is `invalid_argument` (and
+  `false` from `exists`); `open` or `create` on an open handle, or past
+  `max_open` open handles, is `busy`; `write_line` refuses text containing
+  `\n` or ending in `\r`. `File` cannot be copied or moved. Bounds from
+  `basic.config`: `max_path_length` = 255 (mm.fs's max_path),
+  `max_line_length` = 1024, `max_open` = 8.
 - `basic.console` (spec 23): `Console` resource (`move_to`, `set_colour` /
   `reset_colour`, `show_cursor` / `hide_cursor`, `poll_key()`, `clear`) over
   mm.stdio's selected console; escapes emitted through its `write()`; `poll_key`
@@ -133,7 +135,16 @@ bundled under the root `folder: tests`.
   `storage_bytes` = 262144 (the list share is the same shape as the array
   share), `element_int` = 4, `element_byte` = 1, `element_char` = 1,
   `element_bool` = 1, `element_float` = 4, `element_string` = 1028.
-- `basic.math`: pending, see the per-phase plan.
+- `basic.config` (spec 24.3): the target configuration as constants — level,
+  termination mode, error statuses, `string_capacity`, array and list limits
+  and element charges, pool alignment and overhead, file and time limits —
+  with static assertions for the checks a constant can carry.
+- `basic.math` (spec 25, Level 2): `FloatResult`, `to_float`,
+  `truncate_to_int`, `round_to_int`, `to_string` in the spec 25.6 format,
+  `parse_float` and `read_float` with the spec grammar, `is_nan`, `is_finite`,
+  `pi`, `abs`, `floor`, `ceil`, `sqrt`, `pow` (a zero base with a negative
+  exponent is a checked runtime error), `sin`, `cos`, `tan`, `atan2`, and
+  `float` insertion and extraction on the basic.stdio streams.
 
 # Rules
 

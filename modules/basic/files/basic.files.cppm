@@ -10,6 +10,7 @@ export module basic.files;
 
 import basic;
 import mm.fs;
+import basic.config;
 
 // The `basic.files` module — a line-discipline file resource over mm.fs.
 //
@@ -32,16 +33,17 @@ basic::Status create(const basic::String& path, basic::File& out);
 
 export namespace basic {
 
-// Spec 25.1: a basic::File is a resource. It is default-constructible,
-// move-only, and its destructor closes an open handle.
+// Spec 22.1: a basic::File is a resource. It is default-constructible, cannot
+// be copied, moved, or assigned (spec 13.2), and its destructor closes an
+// open handle.
 class File {
 public:
     File() = default;
-    File(File&& other) noexcept = default;
-    File& operator=(File&& other) noexcept = default;
+    File(File&&) = delete;
+    File& operator=(File&&) = delete;
     File(const File&) = delete;
     File& operator=(const File&) = delete;
-    ~File() = default;
+    ~File();
 
     // Whether the resource is open (an open mm.fs File).
     [[nodiscard]] bool is_open() const;
@@ -57,8 +59,10 @@ public:
     // end_of_input.
     [[nodiscard]] basic::Status read_line(basic::String& out);
 
-    // Writes text plus the `\n` boundary. A text past max_line_length fails
-    // with capacity.
+    // Writes text plus the `\n` boundary (spec 22.4).  Errors, first match
+    // wins: a closed handle is invalid_argument; text containing `\n` or
+    // ending in `\r` is invalid_argument; text past max_line_length is
+    // capacity.
     [[nodiscard]] basic::Status write_line(const basic::String& text);
 
     // Reads one byte into c.
@@ -81,13 +85,15 @@ private:
 
 export namespace basic::files {
 
-// Spec 25.2: pinned bounds, asserted by tests.
-constexpr int max_path_length = 255;
-constexpr int max_line_length = 1024;
+// Spec 22.2: the limits, from the target configuration.
+constexpr int max_path_length = basic::config::files_max_path_length;
+constexpr int max_line_length = basic::config::files_max_line_length;
+constexpr int max_open = basic::config::files_max_open;
 
-// Spec 25.3: open an existing path for reading and writing.
-// BadArgument for an empty path; io_error for an over-long path; NotFound for
-// a missing file.
+// Spec 22.3: open an existing path for reading and writing.
+// invalid_argument for an empty, over-long, or zero-containing path; busy when
+// the handle is already open or max_open handles are open; not_found for a
+// missing file.
 [[nodiscard]] basic::Status open(const basic::String& path, basic::File& out);
 
 // Spec 25.3: create a path for reading and writing.
@@ -97,8 +103,8 @@ constexpr int max_line_length = 1024;
 // Spec 25.3: remove a path. NotFound when it does not exist.
 [[nodiscard]] basic::Status remove(const basic::String& path);
 
-// Spec 25.3: whether the module can see the path.  false for a missing path,
-// an over-long path, or a denied path.
+// Spec 22.3: whether the module can see the path.  false for a missing path,
+// an empty, over-long, or zero-containing path, or a denied path.
 [[nodiscard]] bool exists(const basic::String& path);
 
 }  // namespace basic::files

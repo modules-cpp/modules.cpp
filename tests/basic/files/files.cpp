@@ -181,6 +181,7 @@ void reset() {
 void constants_are_pinned() {
     expect(basic::files::max_path_length == 255, "max path is 255");
     expect(basic::files::max_line_length == 1024, "max line is 1024");
+    expect(basic::files::max_open == 8, "max open is 8");
     static_assert(basic::files::max_path_length == 255);
     static_assert(basic::files::max_line_length == 1024);
 }
@@ -237,7 +238,40 @@ void invalid_paths_are_refused() {
     for (int i = 0; i < 300; ++i) {
         static_cast<void>(long_path.append('a'));
     }
-    expect(!ok(basic::files::open(long_path, file)), "an over-length path is refused");
+    expect(basic::files::open(long_path, file).code() == basic::StatusCode::invalid_argument,
+           "an over-length path is invalid_argument");
+    expect(basic::files::open("a\0b", file).code() == basic::StatusCode::invalid_argument,
+           "a path with a zero code unit is invalid_argument");
+    expect(!basic::files::exists(""), "exists is false for an empty path");
+    expect(!basic::files::exists("a\0b"), "exists is false for a zero-containing path");
+}
+
+void an_open_handle_is_busy_and_unchanged() {
+    reset();
+    basic::File file;
+    expect(ok(basic::files::create("/first.txt", file)), "a create succeeds");
+    expect(basic::files::create("/second.txt", file).code() == basic::StatusCode::busy,
+           "create on an open handle is busy");
+    expect(basic::files::open("/first.txt", file).code() == basic::StatusCode::busy,
+           "open on an open handle is busy");
+    expect(!basic::files::exists("/second.txt"), "the refused create made nothing");
+    expect(ok(file.write_line("still first")), "the handle still refers to the first file");
+    static_cast<void>(file.close());
+}
+
+void write_line_refuses_a_boundary_in_the_text() {
+    reset();
+    basic::File file;
+    expect(ok(basic::files::create("/bounds.txt", file)), "a create succeeds");
+    expect(file.write_line("a\nb").code() == basic::StatusCode::invalid_argument,
+           "text containing a newline is invalid_argument");
+    expect(file.write_line("a\r").code() == basic::StatusCode::invalid_argument,
+           "text ending in a carriage return is invalid_argument");
+    expect(ok(file.write_line("a\rb")), "a carriage return elsewhere is written");
+    static_cast<void>(file.close());
+    basic::File closed;
+    expect(closed.write_line("a\n").code() == basic::StatusCode::invalid_argument,
+           "a closed handle is reported first");
 }
 
 // ---------------------------------------------------------------------------
@@ -476,6 +510,8 @@ const mm::test::case_ cases[] = {
     {"create on an existing path is refused", &create_existing_is_refused},
     {"remove works and reports missing", &remove_works_and_reports_missing},
     {"invalid paths are refused", &invalid_paths_are_refused},
+    {"an open handle is busy and unchanged", &an_open_handle_is_busy_and_unchanged},
+    {"write_line refuses a boundary in the text", &write_line_refuses_a_boundary_in_the_text},
     {"write then read back", &write_then_read_back},
     {"write_line adds a newline", &write_line_adds_newline},
     {"read_line refuses an over-length line", &read_line_refuses_an_over_length_line},

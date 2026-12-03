@@ -42,6 +42,8 @@ const char* name_of(Check_Kind kind) {
       return "basic::failure called with StatusCode::ok";
     case Check_Kind::result_from_ok:
       return "a result constructed from an ok status";
+    case Check_Kind::pow_zero_negative:
+      return "basic::math::pow with a zero base and a negative exponent";
   }
   return "runtime error";
 }

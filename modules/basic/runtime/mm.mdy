@@ -3,6 +3,7 @@ mm: 1.2
 kind: module
 name: runtime
 module: basic.runtime
+use: basic.config
 file: basic.runtime.cppm basic.runtime
 file: src/runtime.cpp
 ---

@@ -5,6 +5,7 @@ name: array
 module: basic.array
 use: basic
 use: basic.runtime
+use: basic.config
 file: basic.array.cppm basic.array
 file: src/array_pool.cpp
 file: src/basic.array.cpp

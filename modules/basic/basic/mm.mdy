@@ -4,6 +4,7 @@ kind: module
 name: basic
 module: basic
 use: basic.runtime
+use: basic.config
 file: basic.cppm basic
 file: src/basic.cpp
 ---

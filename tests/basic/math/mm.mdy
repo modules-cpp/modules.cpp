@@ -1,0 +1,20 @@
+---
+mm: 1.1
+kind: test
+name: math
+use: mm.test
+use: mm.stdio
+use: basic.stdio
+use: basic.math
+unit: tests/basic/math/math.cpp
+unit: tests/main.cpp
+---
+
+# basic.math tests
+
+Exercises the Level 2 module: the float output format of spec 25.6 (fixed and
+scientific forms, zero, negative zero, infinities, NaN), the input grammar and
+its format and range failures, the conversions to and from int, FloatResult,
+and the functions, and float insertion and extraction on the basic.stdio
+streams through a stand-in console. pow's checked runtime error is not reached, since it would
+exit.

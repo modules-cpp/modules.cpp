@@ -10,6 +10,7 @@ folder: files
 folder: console
 folder: array
 folder: list
+folder: math
 ---
 
 # basic tests

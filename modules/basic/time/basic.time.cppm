@@ -10,6 +10,7 @@ export module basic.time;
 
 import basic;
 import basic.runtime;
+import basic.config;
 
 // The `basic.time` module — millisecond timing over std::chrono::steady_clock.
 //
@@ -25,8 +26,8 @@ export namespace basic::time {
 // Bounds pinned from the host target configuration.  A delay, start duration,
 // or wait longer than the matching limit returns invalid_argument — no
 // unbounded wait.
-constexpr int max_delay_ms = 1000;
-constexpr int max_wait_ms = 1000;
+constexpr int max_delay_ms = basic::config::time_max_delay_ms;
+constexpr int max_wait_ms = basic::config::time_max_wait_ms;
 
 // Milliseconds since program start, from a monotonic clock (spec 23.1).
 // When the elapsed time would exceed basic::int_max (about 24.86 days),

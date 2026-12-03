@@ -345,6 +345,15 @@ void read_char_reads_one_byte_without_whitespace_skip() {
     expect(result.value() == ' ', "read_char reads the literal byte, not a token");
 }
 
+void every_is_space_character_separates_tokens() {
+    reset();
+    offer_bytes("\v12\f34\n");
+    auto first = read_int(in);
+    expect(first.ok() && first.value() == 12, "a vertical tab is whitespace");
+    auto second = read_int(in);
+    expect(second.ok() && second.value() == 34, "a form feed is whitespace");
+}
+
 void read_word_reads_a_token() {
     reset();
     offer_bytes("hello world\n");
@@ -592,6 +601,7 @@ void the_oversized_token_path_preserves_the_following_line() {
 
 const mm::test::case_ cases[] = {
     {"the constants are pinned", &constants_are_pinned},
+    {"every is_space character separates tokens", &every_is_space_character_separates_tokens},
     {"out buffers until flush", &out_buffers_until_flush},
     {"out flushes when full", &out_auto_flushes_when_full},
     {"err writes unbuffered", &err_writes_straight_through},

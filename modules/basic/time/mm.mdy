@@ -5,6 +5,7 @@ name: time
 module: basic.time
 use: basic
 use: basic.runtime
+use: basic.config
 file: basic.time.cppm basic.time
 file: src/time.cpp
 ---

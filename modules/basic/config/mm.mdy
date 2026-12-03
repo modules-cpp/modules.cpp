@@ -1,0 +1,18 @@
+---
+mm: 1.2
+kind: module
+name: config
+module: basic.config
+file: basic.config.cppm basic.config
+---
+
+# basic.config
+
+The target configuration of spec 24.3 as one module: the level, the
+termination mode, the two error statuses, `string_capacity`, the array and
+list limits and element charges, the pool alignment and overhead, and the
+file and time limits. Every basic module reads its limits from here, so a
+target changes this one file. It imports nothing, and its static assertions
+carry the configuration-load checks that a constant can express. The values
+are the host target's; generating this module from a target configuration
+file is future build work.

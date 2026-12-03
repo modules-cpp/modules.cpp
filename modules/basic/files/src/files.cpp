@@ -32,7 +32,7 @@ basic::Status map_status(mm::fs::Status status) {
         case mm::fs::Status::NoSpace: return basic::Status(basic::StatusCode::capacity);
         case mm::fs::Status::ReadOnly: return basic::Status(basic::StatusCode::permission);
         case mm::fs::Status::NameTooLong:
-            return basic::Status(basic::StatusCode::range);
+            return basic::Status(basic::StatusCode::invalid_argument);
         case mm::fs::Status::TooMany: return basic::Status(basic::StatusCode::busy);
         case mm::fs::Status::Busy: return basic::Status(basic::StatusCode::busy);
         case mm::fs::Status::CrossVolume: return basic::Status(basic::StatusCode::permission);
@@ -45,19 +45,34 @@ basic::Status map_status(mm::fs::Status status) {
     return basic::Status(basic::StatusCode::io_error);
 }
 
-// A bounded path check: non-empty and no longer than max_path_length.
-// An empty path is an invalid argument; an over-long path is an io error.
+// A bounded path check (spec 22.3): an empty path, a path longer than
+// max_path_length, or a path containing a zero code unit is invalid_argument.
 basic::Status validate_path(std::string_view path) {
     if (path.empty()) {
         return basic::Status(basic::StatusCode::invalid_argument);
     }
     if (static_cast<int>(path.size()) > basic::files::max_path_length) {
-        return basic::Status(basic::StatusCode::io_error);
+        return basic::Status(basic::StatusCode::invalid_argument);
+    }
+    for (const char c : path) {
+        if (c == '\0') {
+            return basic::Status(basic::StatusCode::invalid_argument);
+        }
     }
     return basic::success();
 }
 
+// The handles open through basic.files, against max_open (spec 22.3).
+int open_handles = 0;
+
 }  // namespace
+
+File::~File() {
+    if (impl_.is_open()) {
+        static_cast<void>(impl_.close());
+        --open_handles;
+    }
+}
 
 bool File::is_open() const {
     return impl_.is_open();
@@ -142,6 +157,16 @@ basic::Status File::write_line(const basic::String& text) {
     if (!impl_.is_open()) {
         return basic::Status(basic::StatusCode::invalid_argument);
     }
+    // Spec 22.4: a line may not hold the boundary, and may not end in a \r
+    // that read_line would strip.
+    for (int i = 0; i < text.length(); ++i) {
+        if (basic::detail::data(text)[i] == '\n') {
+            return basic::Status(basic::StatusCode::invalid_argument);
+        }
+    }
+    if (text.length() > 0 && basic::detail::data(text)[text.length() - 1] == '\r') {
+        return basic::Status(basic::StatusCode::invalid_argument);
+    }
     if (text.length() > basic::files::max_line_length) {
         return basic::Status(basic::StatusCode::capacity);
     }
@@ -201,6 +226,9 @@ basic::Status File::close() {
         return basic::success();
     }
     const auto status = impl_.close();
+    if (!impl_.is_open()) {
+        --open_handles;
+    }
     return map_status(status);
 }
 
@@ -209,30 +237,46 @@ basic::Status File::close() {
 namespace basic::files {
 
 basic::Status open(const basic::String& path, basic::File& out) {
+    // Spec 22.3: a handle that is already open is busy and left unchanged.
+    if (out.impl_.is_open()) {
+        return basic::Status(basic::StatusCode::busy);
+    }
     const auto path_view = std::string_view(basic::detail::data(path), static_cast<std::size_t>(path.length()));
     const auto path_status = basic::validate_path(path_view);
     if (!path_status.ok()) {
         return path_status;
+    }
+    if (basic::open_handles >= max_open) {
+        return basic::Status(basic::StatusCode::busy);
     }
     const auto status = mm::fs::open(path_view, mm::fs::Access::ReadWrite,
                                      mm::fs::Disposition::OpenExisting, out.impl_);
     if (!map_status(status).ok()) {
         return map_status(status);
     }
+    ++basic::open_handles;
     return basic::success();
 }
 
 basic::Status create(const basic::String& path, basic::File& out) {
+    // Spec 22.3: a handle that is already open is busy and left unchanged.
+    if (out.impl_.is_open()) {
+        return basic::Status(basic::StatusCode::busy);
+    }
     const auto path_view = std::string_view(basic::detail::data(path), static_cast<std::size_t>(path.length()));
     const auto path_status = basic::validate_path(path_view);
     if (!path_status.ok()) {
         return path_status;
+    }
+    if (basic::open_handles >= max_open) {
+        return basic::Status(basic::StatusCode::busy);
     }
     const auto status = mm::fs::open(path_view, mm::fs::Access::ReadWrite,
                                      mm::fs::Disposition::CreateNew, out.impl_);
     if (!map_status(status).ok()) {
         return map_status(status);
     }
+    ++basic::open_handles;
     return basic::success();
 }
 
