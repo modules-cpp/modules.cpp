@@ -44,37 +44,49 @@ int render_int(int value, char* out, int capacity) {
 
 }  // namespace
 
-const char* description(StatusCode code) {
-  switch (code) {
-    case StatusCode::ok: return "the operation succeeded";
-    case StatusCode::range: return "a value was outside the permitted range";
-    case StatusCode::capacity: return "a bounded value or buffer was full";
-    case StatusCode::format: return "input text was malformed";
-    case StatusCode::end_of_input: return "input reached its end";
-    case StatusCode::io_error: return "a device or operating-system I/O error";
-    case StatusCode::unsupported: return "the target does not support the operation";
-    case StatusCode::permission: return "the sandbox denied the operation";
-    case StatusCode::timeout: return "a bounded wait expired";
-    case StatusCode::not_found:
-      return "a named file, device, or resource does not exist";
-    case StatusCode::already_exists: return "a resource to be created already exists";
-    case StatusCode::busy: return "a resource is in use and cannot be used now";
-    case StatusCode::invalid_argument:
-      return "an argument is outside what the operation accepts";
+Status failure(StatusCode code, std::source_location at) {
+  if (code == StatusCode::ok) {
+    basic::runtime::fail(basic::runtime::Check_Kind::failure_ok, at.file_name(),
+                         static_cast<int>(at.line()), static_cast<int>(at.column()));
   }
-  return "an outcome this build does not know";
+  return Status(code);
 }
+
+namespace detail {
+
+// Spec 18.2: insertion writes the enumerator name of spec 17.3.
+const char* code_name(StatusCode code) {
+  switch (code) {
+    case StatusCode::ok: return "ok";
+    case StatusCode::range: return "range";
+    case StatusCode::capacity: return "capacity";
+    case StatusCode::format: return "format";
+    case StatusCode::end_of_input: return "end_of_input";
+    case StatusCode::io_error: return "io_error";
+    case StatusCode::unsupported: return "unsupported";
+    case StatusCode::permission: return "permission";
+    case StatusCode::timeout: return "timeout";
+    case StatusCode::not_found: return "not_found";
+    case StatusCode::already_exists: return "already_exists";
+    case StatusCode::busy: return "busy";
+    case StatusCode::invalid_argument: return "invalid_argument";
+  }
+  return "unknown";
+}
+
+const char* data(const String& text) { return text.data_; }
+
+}  // namespace detail
 
 // ---------------------------------------------------------------------------
 // basic::String (spec 17.2)
 // ---------------------------------------------------------------------------
 
-void String::assign(const char* text) {
+void String::assign(const char* text, int length) {
+  // The length is the literal's full extent (spec 6.3), checked against
+  // string_capacity where the literal is converted.
   length_ = 0;
-  if (text == nullptr) {
-    return;
-  }
-  while (length_ < string_capacity && text[length_] != '\0') {
+  while (length_ < length && length_ < string_capacity) {
     data_[length_] = text[length_];
     ++length_;
   }
@@ -160,7 +172,7 @@ IntResult parse_int(const String& text) {
   if (length == 0) {
     return IntResult::failed(StatusCode::format);
   }
-  const char* data = text.data();
+  const char* data = detail::data(text);
   int at = 0;
   bool negative = false;
   if (data[0] == '+' || data[0] == '-') {

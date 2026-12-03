@@ -206,6 +206,7 @@ void insertion_formats_values_here() {
             << " byte=" << static_cast<basic::byte>(7)
             << " string=" << basic::String{"hi"}
             << " status=" << basic::success()
+            << " code=" << basic::StatusCode::not_found
             << " intresult=" << basic::IntResult::with(99)
             << " byte=" << basic::ByteResult::with(static_cast<basic::byte>(3))
             << " charresult=" << basic::CharResult::with('z')
@@ -217,8 +218,10 @@ void insertion_formats_values_here() {
     expect(text.find("bool=true") != std::string::npos, "bool formats as true/false");
     expect(text.find("byte=7") != std::string::npos, "byte formats as decimal");
     expect(text.find("string=hi") != std::string::npos, "string writes itself");
-    expect(text.find("status=the operation succeeded") != std::string::npos,
-           "status writes its description");
+    expect(text.find("status=ok") != std::string::npos,
+           "status writes its code name");
+    expect(text.find("code=not_found") != std::string::npos,
+           "a status code writes its name");
     expect(text.find("intresult=99") != std::string::npos, "an ok int result writes its value");
     expect(text.find("byte=3") != std::string::npos, "an ok byte result writes its value");
     expect(text.find("charresult=z") != std::string::npos, "an ok char result writes its value");
@@ -230,8 +233,8 @@ void insertion_of_failed_result_writes_description() {
     auto& out_ref = out;
     out_ref << "failed=" << basic::IntResult::failed(basic::StatusCode::range);
     static_cast<void>(out_ref.flush());
-    expect(accepted().find("a value was outside the permitted range") != std::string::npos,
-           "a failed result writes its description");
+    expect(accepted().find("failed=range") != std::string::npos,
+           "a failed result writes its code name");
 }
 
 // ---------------------------------------------------------------------------
@@ -244,12 +247,12 @@ void read_line_reads_up_to_newline() {
     auto first = read_line(in);
     expect(first.ok(), "a line reads");
     expect(first.value().length() == 5 &&
-               std::string_view(first.value().data(), first.value().length()) == "first",
+               std::string_view(basic::detail::data(first.value()), first.value().length()) == "first",
            "the first line is exact");
     auto second = read_line(in);
     expect(second.ok(), "the second line reads");
     expect(second.value().length() == 6 &&
-               std::string_view(second.value().data(), second.value().length()) == "second",
+               std::string_view(basic::detail::data(second.value()), second.value().length()) == "second",
            "the second line is exact");
     auto third = read_line(in);
     // The transport has produced nothing more: a pause is not an end of
@@ -272,7 +275,7 @@ void read_line_resumes_across_a_transport_pause() {
     offer_more_bytes(" world\n");
     auto second = read_line(in);
     expect(second.ok(), "the resumed line reads");
-    expect(std::string_view(second.value().data(), second.value().length()) == "partial world",
+    expect(std::string_view(basic::detail::data(second.value()), second.value().length()) == "partial world",
            "the resumed line is exact");
 }
 
@@ -348,7 +351,7 @@ void read_word_reads_a_token() {
     auto result = read_word(in);
     expect(result.ok(), "a word reads");
     expect(result.value().length() == 5 &&
-               std::string_view(result.value().data(), result.value().length()) == "hello",
+               std::string_view(basic::detail::data(result.value()), result.value().length()) == "hello",
            "the word is exact");
 }
 
@@ -373,7 +376,7 @@ void extraction_of_string_consumes_token() {
     basic::String word;
     auto& state = in >> word;
     expect(ok(status(in)), "the extraction succeeds");
-    expect(std::string_view(word.data(), word.length()) == "alpha", "the word is exact");
+    expect(std::string_view(basic::detail::data(word), word.length()) == "alpha", "the word is exact");
 }
 
 // ---------------------------------------------------------------------------
@@ -434,7 +437,7 @@ void an_empty_read_is_a_try_again_failure() {
     offer_bytes("y\n");
     auto second = read_line(in);
     expect(second.ok(), "an idle stream reads later");
-    expect(std::string_view(second.value().data(), second.value().length()) == "y",
+    expect(std::string_view(basic::detail::data(second.value()), second.value().length()) == "y",
            "the second line is exact");
 }
 
@@ -454,7 +457,7 @@ void an_empty_read_recovers_after_more_input() {
     offer_bytes("z\n");
     auto later = read_line(in);
     expect(later.ok(), "a late read succeeds");
-    expect(std::string_view(later.value().data(), later.value().length()) == "z",
+    expect(std::string_view(basic::detail::data(later.value()), later.value().length()) == "z",
            "the late line is exact");
 }
 
@@ -512,7 +515,7 @@ void extraction_recovery_preserves_the_following_line() {
     expect(ok(status(in)), "the stream is clean after clear_input");
     auto line = read_line(in);
     expect(line.ok(), "the following line reads");
-    expect(std::string_view(line.value().data(), line.value().length()) == "42",
+    expect(std::string_view(basic::detail::data(line.value()), line.value().length()) == "42",
            "clear_input discards only the bad line, not the next one");
 }
 
@@ -594,7 +597,7 @@ const mm::test::case_ cases[] = {
     {"err writes unbuffered", &err_writes_straight_through},
     {"Endl emits a newline and flushes", &endl_emits_newline_and_flushes},
     {"insertion formats values", &insertion_formats_values_here},
-    {"insertion of a failed result writes its description", &insertion_of_failed_result_writes_description},
+    {"insertion of a failed result writes its code name", &insertion_of_failed_result_writes_description},
     {"read_line reads up to newline", &read_line_reads_up_to_newline},
     {"a partial last line resumes across a pause", &read_line_resumes_across_a_transport_pause},
     {"an overlong line reports capacity", &read_line_reports_capacity_on_overlong_line},

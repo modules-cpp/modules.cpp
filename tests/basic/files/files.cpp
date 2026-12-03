@@ -233,8 +233,11 @@ void invalid_paths_are_refused() {
     reset();
     basic::File file;
     expect(!ok(basic::files::open("", file)), "an empty path is refused");
-    std::string long_path(300, 'a');
-    expect(!ok(basic::files::open(basic::String{long_path.c_str()}, file)), "an over-length path is refused");
+    basic::String long_path;
+    for (int i = 0; i < 300; ++i) {
+        static_cast<void>(long_path.append('a'));
+    }
+    expect(!ok(basic::files::open(long_path, file)), "an over-length path is refused");
 }
 
 // ---------------------------------------------------------------------------
@@ -273,7 +276,7 @@ void write_line_adds_newline() {
     expect(ok(basic::files::open("/line.txt", reopened)), "the file reopens");
     basic::String read_back;
     expect(ok(reopened.read_line(read_back)), "the line reads");
-    expect(read_back.length() == 5 && std::string_view(read_back.data(), read_back.length()) == "hello",
+    expect(read_back.length() == 5 && std::string_view(basic::detail::data(read_back), read_back.length()) == "hello",
            "the line is exact");
     static_cast<void>(reopened.close());
 }
@@ -308,15 +311,15 @@ void read_line_reads_until_newline() {
     expect(ok(basic::files::open("/lines.txt", reopened)), "the file reopens");
     basic::String line;
     expect(ok(reopened.read_line(line)), "the first line reads");
-    expect(line.length() == 3 && std::string_view(line.data(), line.length()) == "one",
+    expect(line.length() == 3 && std::string_view(basic::detail::data(line), line.length()) == "one",
            "the first line is exact");
     expect(ok(reopened.read_line(line)), "the second line reads");
-    expect(line.length() == 3 && std::string_view(line.data(), line.length()) == "two",
+    expect(line.length() == 3 && std::string_view(basic::detail::data(line), line.length()) == "two",
            "the second line is exact");
     // end of file: no more lines, and the argument is left unchanged
     const auto third = reopened.read_line(line);
     expect(third.code() == basic::StatusCode::end_of_input, "no third line");
-    expect(std::string_view(line.data(), line.length()) == "two",
+    expect(std::string_view(basic::detail::data(line), line.length()) == "two",
            "a failed read_line leaves its argument unchanged");
     static_cast<void>(reopened.close());
 }
@@ -334,7 +337,7 @@ void read_line_handles_a_partial_final_line() {
     expect(ok(basic::files::open("/partial.txt", reopened)), "the file reopens");
     basic::String line;
     expect(ok(reopened.read_line(line)), "the partial line reads");
-    expect(line.length() == 2 && std::string_view(line.data(), line.length()) == "ab",
+    expect(line.length() == 2 && std::string_view(basic::detail::data(line), line.length()) == "ab",
            "the partial line is exact");
     static_cast<void>(reopened.close());
 }
@@ -352,7 +355,7 @@ void read_line_removes_a_carriage_return_before_newline() {
     expect(ok(basic::files::open("/crlf.txt", reopened)), "the file reopens");
     basic::String line;
     expect(ok(reopened.read_line(line)), "the line reads");
-    expect(std::string_view(line.data(), line.length()) == "a",
+    expect(std::string_view(basic::detail::data(line), line.length()) == "a",
            "the \\r before the newline is removed");
     static_cast<void>(reopened.close());
 }

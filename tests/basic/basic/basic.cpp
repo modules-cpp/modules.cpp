@@ -98,17 +98,42 @@ void parse_int_reads_and_refuses() {
            "an excess value is out of range");
 }
 
-void status_descriptions_are_fixed() {
-    expect(same_text(description(StatusCode::ok), "the operation succeeded"),
-           "the ok description is fixed");
-    expect(same_text(description(StatusCode::range), "a value was outside the permitted range"),
-           "the range description is fixed");
-    expect(same_text(description(StatusCode::capacity), "a bounded value or buffer was full"),
-           "the capacity description is fixed");
-    expect(same_text(description(StatusCode::format), "input text was malformed"),
-           "the format description is fixed");
-    expect(same_text(description(StatusCode::invalid_argument), "an argument is outside what the operation accepts"),
-           "the invalid_argument description is fixed");
+void status_code_names_are_the_enumerators() {
+    expect(same_text(detail::code_name(StatusCode::ok), "ok"), "ok is named ok");
+    expect(same_text(detail::code_name(StatusCode::range), "range"), "range is named range");
+    expect(same_text(detail::code_name(StatusCode::end_of_input), "end_of_input"),
+           "end_of_input is named end_of_input");
+    expect(same_text(detail::code_name(StatusCode::invalid_argument), "invalid_argument"),
+           "invalid_argument is named invalid_argument");
+}
+
+void failure_and_result_constructors() {
+    expect(failure(StatusCode::range).code() == StatusCode::range,
+           "failure carries its code");
+    expect(!failure(StatusCode::busy).ok(), "failure is not ok");
+    const IntResult good{42};
+    expect(good.ok() && good.value() == 42, "R{T} succeeds with the value");
+    const IntResult bad{failure(StatusCode::range)};
+    expect(!bad.ok() && bad.status().code() == StatusCode::range,
+           "R{Status} fails with the status");
+    expect(good.status().ok(), "status() of a successful result is ok");
+    const IntResult passed_on{bad.status()};
+    expect(passed_on.status().code() == StatusCode::range,
+           "a failure passes on through R{r.status()}");
+    const StringResult word{String{"w"}};
+    expect(word.ok() && word.value().equals(String{"w"}), "StringResult{String} succeeds");
+    const ByteResult byte_value{static_cast<byte>(3)};
+    expect(byte_value.ok() && byte_value.value() == 3, "ByteResult{byte} succeeds");
+}
+
+void a_literal_keeps_its_full_extent() {
+    const String with_zero{"A\0B"};
+    expect(with_zero.length() == 3, "an interior zero counts toward the length");
+    expect(with_zero.char_at(2).ok() && with_zero.char_at(2).value() == 'B',
+           "the code unit after the interior zero is kept");
+    String assigned;
+    assigned = "x\0y\0";
+    expect(assigned.length() == 4, "assignment keeps the full extent too");
 }
 
 void the_classifiers_are_ascii() {
@@ -139,7 +164,9 @@ const mm::test::case_ cases[] = {
     {"conversions are bounded", &conversions_are_bounded},
     {"to_string renders ints", &to_string_renders_ints},
     {"parse_int reads and refuses", &parse_int_reads_and_refuses},
-    {"status descriptions are fixed", &status_descriptions_are_fixed},
+    {"status code names are the enumerators", &status_code_names_are_the_enumerators},
+    {"failure and the result constructors", &failure_and_result_constructors},
+    {"a literal keeps its full extent", &a_literal_keeps_its_full_extent},
     {"the classifiers are ascii", &the_classifiers_are_ascii},
     {"success reports ok", &success_reports_ok},
     {"a string equals another", &a_string_equals_another},

@@ -20,9 +20,15 @@ Pinned constants: `string_capacity` = 1024 (spec 17.2), `int_min` =
 13 (spec 17.3), and the statuses carried from `basic.runtime`
 (`runtime_error_status` = 70, `output_error_status` = 74).
 
-`basic::String` is a non-template value class of bounded length, UTF-8, no
-allocation; a capacity failure leaves the string unchanged. `Status` is the
-closed outcome type; `description()` renders the 13 codes. `IntResult`,
-`ByteResult`, `CharResult`, and `StringResult` carry `ok()`, `status()`, and a
-guarded `value()`. Conversions, `parse_int`, `exit_code`, and the ASCII
+`basic::String` is a non-template byte string of bounded length, no
+allocation; a literal keeps its full extent (interior zeros included) and must
+fit `string_capacity` at compile time, and a capacity failure leaves the
+string unchanged. `Status` is the closed outcome type; `success()` and
+`failure(code)` make one, and `failure(StatusCode::ok)` is a checked runtime
+error. `IntResult`, `ByteResult`, `CharResult`, and `StringResult` carry
+`ok()`, `status()`, and a guarded `value()`, and are built as `R{value}` or
+`R{failed status}`; a result built from an ok status is a checked runtime
+error. `basic::detail::code_name` and `basic::detail::data` are internal to the
+basic modules: the stream writes code names, and the stream and file modules
+read a String's bytes. Conversions, `parse_int`, `exit_code`, and the ASCII
 classifiers follow the source.

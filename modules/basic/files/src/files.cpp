@@ -99,10 +99,10 @@ basic::Status File::read_line(basic::String& out) {
         const char c = static_cast<char>(buf[0]);
         if (c == '\n') {
             // Spec 18.4 / 22.4: a \r immediately before the \n is removed.
-            if (line.length() > 0 && line.data()[line.length() - 1] == '\r') {
+            if (line.length() > 0 && basic::detail::data(line)[line.length() - 1] == '\r') {
                 basic::String trimmed;
                 for (int i = 0; i + 1 < line.length(); ++i) {
-                    static_cast<void>(trimmed.append(line.data()[i]));
+                    static_cast<void>(trimmed.append(basic::detail::data(line)[i]));
                 }
                 line = trimmed;
             }
@@ -148,7 +148,7 @@ basic::Status File::write_line(const basic::String& text) {
     // the whole line plus the \n boundary
     std::byte buf[basic::files::max_line_length + 1];
     for (int i = 0; i < text.length(); ++i) {
-        buf[i] = static_cast<std::byte>(text.data()[i]);
+        buf[i] = static_cast<std::byte>(basic::detail::data(text)[i]);
     }
     buf[text.length()] = static_cast<std::byte>('\n');
     const auto text_span = std::span<const std::byte>(buf, static_cast<std::size_t>(text.length() + 1));
@@ -209,7 +209,7 @@ basic::Status File::close() {
 namespace basic::files {
 
 basic::Status open(const basic::String& path, basic::File& out) {
-    const auto path_view = std::string_view(path.data(), static_cast<std::size_t>(path.length()));
+    const auto path_view = std::string_view(basic::detail::data(path), static_cast<std::size_t>(path.length()));
     const auto path_status = basic::validate_path(path_view);
     if (!path_status.ok()) {
         return path_status;
@@ -223,7 +223,7 @@ basic::Status open(const basic::String& path, basic::File& out) {
 }
 
 basic::Status create(const basic::String& path, basic::File& out) {
-    const auto path_view = std::string_view(path.data(), static_cast<std::size_t>(path.length()));
+    const auto path_view = std::string_view(basic::detail::data(path), static_cast<std::size_t>(path.length()));
     const auto path_status = basic::validate_path(path_view);
     if (!path_status.ok()) {
         return path_status;
@@ -237,7 +237,7 @@ basic::Status create(const basic::String& path, basic::File& out) {
 }
 
 basic::Status remove(const basic::String& path) {
-    const auto path_view = std::string_view(path.data(), static_cast<std::size_t>(path.length()));
+    const auto path_view = std::string_view(basic::detail::data(path), static_cast<std::size_t>(path.length()));
     const auto path_status = basic::validate_path(path_view);
     if (!path_status.ok()) {
         return path_status;
@@ -247,7 +247,7 @@ basic::Status remove(const basic::String& path) {
 }
 
 bool exists(const basic::String& path) {
-    const auto path_view = std::string_view(path.data(), static_cast<std::size_t>(path.length()));
+    const auto path_view = std::string_view(basic::detail::data(path), static_cast<std::size_t>(path.length()));
     const auto path_status = basic::validate_path(path_view);
     if (!path_status.ok()) {
         return false;

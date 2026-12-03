@@ -10,8 +10,9 @@ unit: tests/main.cpp
 
 # basic tests
 
-Exercises basic::String, the conversions, the parser, the classifiers, and the
-status descriptions: append and the capacity failure that leaves the string
+Exercises basic::String, the conversions, the parser, the classifiers, the
+status code names, basic::failure and the result constructors, and literal
+extent with interior zeros: append and the capacity failure that leaves the string
 unchanged, char_at range, to_int/to_byte/char_code/to_char/to_string bounds,
 parse_int on valid and invalid input (including the negative minimum and the
 over-range magnitude), status_code_count == 13, and the ASCII classifiers.

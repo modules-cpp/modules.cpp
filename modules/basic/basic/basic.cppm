@@ -66,12 +66,22 @@ private:
   StatusCode code_;
 };
 
-// Spec 17.3: `basic::success()` reports success.
+// Spec 17.3: `basic::success()` reports success, and `basic::failure(code)`
+// reports `code`.  `failure(StatusCode::ok)` is a checked runtime error.
 constexpr Status success() { return Status{}; }
+Status failure(StatusCode code,
+               std::source_location at = std::source_location::current());
 
-// Spec 17.3: inserting a `basic::Status` writes a short English description of
-// its code.  The 13 strings are fixed.
-const char* description(StatusCode code);
+class String;
+
+// Library-internal helpers shared by the basic modules.  They are not part of
+// the profile-facing interface (spec 17.2, 18.2); a program cannot name them.
+namespace detail {
+// The enumerator name of a status code, as stream insertion writes it.
+const char* code_name(StatusCode code);
+// The stored code units of a String, for the stream and file implementations.
+const char* data(const String& text);
+}  // namespace detail
 
 // Spec 17.4's result classes are declared before `String`.
 class IntResult;
@@ -79,16 +89,28 @@ class ByteResult;
 class CharResult;
 class StringResult;
 
-// Spec 17.2: a non-template value class of bounded length, UTF-8, no
+// Spec 17.2: a non-template value class of bounded length: a byte string, no
 // allocation.
 class String {
 public:
   String() = default;
 
-  String(const char* text) { assign(text); }
+  // Spec 6.3: a literal keeps its full extent, interior zeros included, and
+  // must fit string_capacity.  N counts the terminator.
+  template <std::size_t N>
+  String(const char (&text)[N]) {
+    static_assert(N >= 1, "a string literal has a terminator");
+    static_assert(N - 1 <= static_cast<std::size_t>(string_capacity),
+                  "string literal exceeds basic::string_capacity");
+    assign(text, static_cast<int>(N - 1));
+  }
 
-  String& operator=(const char* text) {
-    assign(text);
+  template <std::size_t N>
+  String& operator=(const char (&text)[N]) {
+    static_assert(N >= 1, "a string literal has a terminator");
+    static_assert(N - 1 <= static_cast<std::size_t>(string_capacity),
+                  "string literal exceeds basic::string_capacity");
+    assign(text, static_cast<int>(N - 1));
     return *this;
   }
 
@@ -105,10 +127,9 @@ public:
   // Spec 17.2: `range` outside 0 to length() - 1.
   CharResult char_at(int index) const;
 
-  const char* data() const { return data_; }
-
 private:
-  void assign(const char* text);
+  friend const char* detail::data(const String& text);
+  void assign(const char* text, int length);
 
   char data_[string_capacity];
   int length_ = 0;
@@ -118,7 +139,18 @@ private:
 // `status()`, and `value()`.
 class IntResult {
 public:
-  IntResult() = default;
+  // Spec 17.4: R{T} succeeds with the value; R{Status} fails with a
+  // status that must not be ok (a checked runtime error otherwise).
+  constexpr explicit IntResult(int value) : value_(value), status_() {}
+  explicit IntResult(Status status,
+                 std::source_location at = std::source_location::current())
+      : value_(0), status_(status) {
+    if (status.ok()) {
+      basic::runtime::fail(basic::runtime::Check_Kind::result_from_ok,
+                           at.file_name(), static_cast<int>(at.line()),
+                           static_cast<int>(at.column()));
+    }
+  }
   constexpr IntResult(int value, Status status) : value_(value), status_(status) {}
   constexpr bool ok() const { return status_.ok(); }
   constexpr Status status() const { return status_; }
@@ -142,7 +174,18 @@ private:
 
 class ByteResult {
 public:
-  ByteResult() = default;
+  // Spec 17.4: R{T} succeeds with the value; R{Status} fails with a
+  // status that must not be ok (a checked runtime error otherwise).
+  constexpr explicit ByteResult(byte value) : value_(value), status_() {}
+  explicit ByteResult(Status status,
+                 std::source_location at = std::source_location::current())
+      : value_(0), status_(status) {
+    if (status.ok()) {
+      basic::runtime::fail(basic::runtime::Check_Kind::result_from_ok,
+                           at.file_name(), static_cast<int>(at.line()),
+                           static_cast<int>(at.column()));
+    }
+  }
   constexpr ByteResult(byte value, Status status) : value_(value), status_(status) {}
   constexpr bool ok() const { return status_.ok(); }
   constexpr Status status() const { return status_; }
@@ -164,7 +207,18 @@ private:
 
 class CharResult {
 public:
-  CharResult() = default;
+  // Spec 17.4: R{T} succeeds with the value; R{Status} fails with a
+  // status that must not be ok (a checked runtime error otherwise).
+  constexpr explicit CharResult(char value) : value_(value), status_() {}
+  explicit CharResult(Status status,
+                 std::source_location at = std::source_location::current())
+      : value_('\0'), status_(status) {
+    if (status.ok()) {
+      basic::runtime::fail(basic::runtime::Check_Kind::result_from_ok,
+                           at.file_name(), static_cast<int>(at.line()),
+                           static_cast<int>(at.column()));
+    }
+  }
   constexpr CharResult(char value, Status status) : value_(value), status_(status) {}
   constexpr bool ok() const { return status_.ok(); }
   constexpr Status status() const { return status_; }
@@ -186,7 +240,18 @@ private:
 
 class StringResult {
 public:
-  StringResult() = default;
+  // Spec 17.4: R{T} succeeds with the value; R{Status} fails with a status
+  // that must not be ok (a checked runtime error otherwise).
+  explicit StringResult(const String& value) : value_(value), status_() {}
+  explicit StringResult(Status status,
+                        std::source_location at = std::source_location::current())
+      : value_(), status_(status) {
+    if (status.ok()) {
+      basic::runtime::fail(basic::runtime::Check_Kind::result_from_ok,
+                           at.file_name(), static_cast<int>(at.line()),
+                           static_cast<int>(at.column()));
+    }
+  }
   StringResult(const String& value, Status status) : value_(value), status_(status) {}
   bool ok() const { return status_.ok(); }
   Status status() const { return status_; }

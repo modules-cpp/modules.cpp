@@ -230,7 +230,7 @@ void Stream::consume_rest_of_line() {
 void Stream::stash_partial_token(const basic::String& text) {
     token_remainder_len_ = text.length();
     for (int i = 0; i < token_remainder_len_; ++i) {
-        token_remainder_[i] = text.data()[i];
+        token_remainder_[i] = basic::detail::data(text)[i];
     }
 }
 
@@ -383,7 +383,7 @@ Stream& operator<<(Stream& s, const char* text) {
 }
 
 Stream& operator<<(Stream& s, const basic::String& text) {
-    static_cast<void>(s.write(std::string_view(text.data(), text.length())));
+    static_cast<void>(s.write(std::string_view(basic::detail::data(text), text.length())));
     return s;
 }
 
@@ -413,14 +413,19 @@ Stream& operator<<(Stream& s, bool value) {
     return s;
 }
 
+Stream& operator<<(Stream& s, basic::StatusCode code) {
+    static_cast<void>(s.write(basic::detail::code_name(code)));
+    return s;
+}
+
 Stream& operator<<(Stream& s, basic::Status status) {
-    static_cast<void>(s.write(basic::description(status.code())));
+    static_cast<void>(s.write(basic::detail::code_name(status.code())));
     return s;
 }
 
 Stream& operator<<(Stream& s, const basic::IntResult& result) {
     if (!result.ok()) {
-        static_cast<void>(s.write(basic::description(result.status().code())));
+        static_cast<void>(s.write(basic::detail::code_name(result.status().code())));
         return s;
     }
     char text[32];
@@ -432,7 +437,7 @@ Stream& operator<<(Stream& s, const basic::IntResult& result) {
 
 Stream& operator<<(Stream& s, const basic::ByteResult& result) {
     if (!result.ok()) {
-        static_cast<void>(s.write(basic::description(result.status().code())));
+        static_cast<void>(s.write(basic::detail::code_name(result.status().code())));
         return s;
     }
     char text[16];
@@ -444,7 +449,7 @@ Stream& operator<<(Stream& s, const basic::ByteResult& result) {
 
 Stream& operator<<(Stream& s, const basic::CharResult& result) {
     if (!result.ok()) {
-        static_cast<void>(s.write(basic::description(result.status().code())));
+        static_cast<void>(s.write(basic::detail::code_name(result.status().code())));
         return s;
     }
     const char c = result.value();
@@ -454,10 +459,10 @@ Stream& operator<<(Stream& s, const basic::CharResult& result) {
 
 Stream& operator<<(Stream& s, const basic::StringResult& result) {
     if (!result.ok()) {
-        static_cast<void>(s.write(basic::description(result.status().code())));
+        static_cast<void>(s.write(basic::detail::code_name(result.status().code())));
         return s;
     }
-    static_cast<void>(s.write(std::string_view(result.value().data(), result.value().length())));
+    static_cast<void>(s.write(std::string_view(basic::detail::data(result.value()), result.value().length())));
     return s;
 }
 
@@ -672,7 +677,7 @@ void normal_exit_check() {
         char buffer[256];
         const int length = std::snprintf(buffer, sizeof(buffer),
                                          "basic: output error: %s\n",
-                                         basic::description(st.code()));
+                                         basic::detail::code_name(st.code()));
         if (length > 0 && length < static_cast<int>(sizeof(buffer))) {
             basic::runtime::write_stderr(buffer, length);
         }

@@ -38,6 +38,10 @@ const char* name_of(Check_Kind kind) {
       return "basic::exit_code argument outside 0 to 255";
     case Check_Kind::value_on_failed:
       return "value() reached on a failed result";
+    case Check_Kind::failure_ok:
+      return "basic::failure called with StatusCode::ok";
+    case Check_Kind::result_from_ok:
+      return "a result constructed from an ok status";
   }
   return "runtime error";
 }

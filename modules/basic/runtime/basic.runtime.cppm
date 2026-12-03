@@ -28,6 +28,8 @@ enum class Check_Kind : int {
   neg,                   // negation of INT_MIN
   exit_code_range,       // spec 17.6: an argument outside 0 to 255
   value_on_failed,       // spec 15: value() reached on a failed result
+  failure_ok,            // spec 17.3: basic::failure(StatusCode::ok)
+  result_from_ok,        // spec 17.4: a result constructed from an ok status
 };
 
 // The target's two statuses (spec 17.1).  Pinned from the profile.

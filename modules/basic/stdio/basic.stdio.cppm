@@ -142,6 +142,7 @@ Stream& operator<<(Stream& s, int value);
 Stream& operator<<(Stream& s, basic::byte value);
 Stream& operator<<(Stream& s, char value);
 Stream& operator<<(Stream& s, bool value);
+Stream& operator<<(Stream& s, basic::StatusCode code);
 Stream& operator<<(Stream& s, basic::Status status);
 Stream& operator<<(Stream& s, const basic::IntResult& result);
 Stream& operator<<(Stream& s, const basic::ByteResult& result);
