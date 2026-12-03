@@ -10,8 +10,9 @@ status: draft
 
 This document specifies `basic.cpp`, a profile of ISO C++20 in the sense of
 P3704R1: a set of guarantees, the rules that deliver them, and the libraries a
-program may use. A conforming program is an ordinary C++20 program that also
-passes the profile checker.
+program may use. A program conforms for a given target configuration when it
+is valid C++20, passes the profile checker, and passes the build-time proofs
+(section 20.5) for that target.
 
 ## 1. Scope and conformance
 
@@ -19,8 +20,9 @@ passes the profile checker.
 
 This specification defines the `basic.cpp` C++20 source and library profile.
 A program written in this profile is valid C++20 and may
-be compiled with a C++20 compiler that supports named modules, but only a
-program that also passes the profile checker is a conforming profile program.
+be compiled with a C++20 compiler that supports named modules, but it is a
+conforming profile program for a target configuration only if it also passes
+the profile checker and the build-time proofs of section 20.5 for that target.
 
 This is a profile in the sense of P3704R1, "What are profiles?": "a set of
 guarantees enforced at compile time and/or run time", implemented "by banning
@@ -1000,10 +1002,6 @@ byte, and insertion writes the stored bytes unchanged. The target's
 `basic::StatusCode::range`. A capacity failure must not alter the target
 string.
 
-An implementation may keep views of the stored bytes for its stream
-implementation. They are not part of the profile-facing interface, and
-application source cannot name them.
-
 ### 17.3 Status
 
 `basic::StatusCode` has exactly these enumerators:
@@ -1090,7 +1088,9 @@ function.
 
 `err` is unbuffered. Each insertion reaches the device before the insertion
 returns. `out` may be buffered. It is flushed by `basic::stdio::endl`, before each
-console write (section 23.4), and at normal termination (section 18.5).
+console write (section 23.4), at normal termination (section 18.5), and, in
+reporting mode, before a checked-runtime-error diagnostic (section 16.1),
+where flush failures are ignored.
 
 `basic::stdio::endl` writes a newline and flushes.
 
@@ -1425,7 +1425,8 @@ stack(path) = sum of frame_bound(f) for each function f on the path
   and any start-up frame still live under `main`.
 - The build must reject a program whose frame report is missing or whose bound
   is unbounded for any function on a path, unless the build has another
-  verified upper bound for that function.
+  verified upper bound for that function. The rejection uses
+  `BCPP-20-5-STACK` with its no-bound message, naming the function.
 - The pre-compilation checker may reject early using a conservative estimate.
   The proof is complete only in the build, after frame sizes are known. A
   program is not built if the bound exceeds `stack_bytes`.
@@ -1500,14 +1501,16 @@ The application is compiled:
 - preserving nontermination of a `while (true)` loop on paths that never take
   an exit (section 10.2).
 
-For GCC and Clang these requirements correspond to:
+For GCC and Clang, the arithmetic, floating-point, and loop requirements
+correspond to these example options:
 
 ```sh
 -std=c++20 -fno-exceptions -fno-rtti -fno-fast-math -ffp-contract=off
 -fno-finite-loops
 ```
 
-and, on 32-bit x86, `-msse2 -mfpmath=sse`. Without `-fno-finite-loops`, those
+and, on 32-bit x86, `-msse2 -mfpmath=sse`. Compiling named modules also
+requires the toolchain's module options, for example `-fmodules-ts` for GCC. Without `-fno-finite-loops`, those
 compilers may assume that a loop with a reachable exit eventually takes it,
 and remove the loop at `-O2`.
 
@@ -2057,7 +2060,7 @@ by the constructs, names, or quantities involved.
 | `BCPP-20-3-INDEX` | 20.3 | error | an array index must be an int expression |
 | `BCPP-20-3-INDEX-CONST` | 20.3 | error | a provably out-of-range array index is rejected; index {0} against length {1} |
 | `BCPP-20-5-STORAGE` | 20.4 | error | the program's arrays need {0} bytes; the target supplies {1}{2} |
-| `BCPP-20-5-STACK` | 20.5 | error | the call path needs {0} bytes of stack; the target supplies {1}{2} |
+| `BCPP-20-5-STACK` | 20.5 | error | the call path needs {0} bytes of stack; the target supplies {1}{2}; or, when no bound can be established: cannot establish a stack bound for {0} |
 | `BCPP-24-2-INIT-FORM` | 24.2 | error | a list is created with a capacity and an optional initial value |
 | `BCPP-24-2-CAPACITY` | 24.2 | error | a list capacity must be between 1 and {0} |
 | `BCPP-24-3-INDEX` | 24.3 | error | a list index must be an int expression |
