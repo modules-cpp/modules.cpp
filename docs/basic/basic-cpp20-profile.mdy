@@ -31,8 +31,14 @@ set of libraries". The framework that would request and suppress such profiles
 is specified in P3589R3; this profile does not participate in it (section
 1.4).
 
-The profile serves the two overlapping aims the paper names: the teaching
-profile and the embedded/real-time profile. It is one profile for one domain;
+The profile is a teaching profile first. Its programs also run on small
+embedded targets: storage is fixed and proven before the build, there is no
+free store, waits are bounded, and a checked runtime error can end in a trap.
+It is not a systems-programming profile, though. It has no bitwise operators,
+no arithmetic on `basic::byte`, no `volatile` access, no interrupt handlers, and no
+hardware access, so it does not cover register-level or device-driver work,
+the core of the embedded and real-time profile that P3704R1 describes. It is
+one profile for one domain;
 it is not proposed for standardization, and it makes no claim of composability
 with other profiles.
 
@@ -72,14 +78,14 @@ deliver the guarantee. A conforming profile program has all of:
 |---|---|
 | G1. Type safety: every object is accessed according to its definition; no implicit conversion except the two literal conversions of section 8, and no cast | 5, 7, 8, 11 |
 | G2. Guaranteed initialization: no value is read before it is set | 7.1, 14.1, 18.6 |
-| G3. No unchecked subscripting: out-of-range indexing is rejected statically where provable, and is a checked runtime error otherwise | 15, 20.3, 24.3 |
-| G4. Checked arithmetic: no silent signed overflow, no division by zero, no silent `float` divide by zero | 11.1, 11.5, 15, 19.4 |
-| G5. No free store: no `new`, `delete`, or allocation; pool and stack use proven to fit the target, with a fatal diagnostic when the proof fails | 12, 20.4, 20.5, 24.6, 22.3 |
-| G6. Resource safety: file handles and timers are released at scope end; no handle or pool leak is observable past scope exit | 13.2, 25.1, 26.3 |
+| G3. No unchecked subscripting: out-of-range indexing is rejected statically where provable, and is a checked runtime error otherwise | 15, 20.3, 21.3 |
+| G4. Checked arithmetic: no silent signed overflow, no division by zero, no silent `float` divide by zero, including through `pow` | 11.1, 11.5, 15, 19.4, 19.5 |
+| G5. No free store: no `new`, `delete`, or allocation; pool and stack use proven to fit the target, with a fatal diagnostic when the proof fails | 12, 20.4, 20.5, 21.6, 25.3 |
+| G6. Resource safety: file handles and timers are released at scope end; no handle or pool leak is observable past scope exit | 13.2, 23.1, 24.3 |
 | G7. No dangling: the program language has no pointers and no storable reference; a borrowed resource reference cannot escape its scope | 5.1, 9.4, 13.2 |
 | G8. Fallible operations cannot be ignored: every stored status or result is consumed on every path before it is overwritten or goes out of scope; the result must be known ok at every reachable `value()` call; input-extracted locals require a validating input guard | 14, 18.6, 18.7 |
-| G9. Bounded blocking: every delay and wait has a target cap; an over-long wait never blocks | 26.2 |
-| G10. One floating semantics: IEEE 754 binary32 with round-to-nearest-even on every target; the FPU configuration is fixed by the build | 19.4, 22.2 |
+| G9. Bounded blocking: every delay and wait has a target cap; an over-long wait never blocks | 24.2 |
+| G10. One floating semantics: IEEE 754 binary32 with round-to-nearest-even on every target; the FPU configuration is fixed by the build | 19.4, 25.2 |
 | G11. Determinate termination: every checked runtime error ends with the target's `runtime_error_status` or a trap; failure of `out` at normal termination ends with `output_error_status`, or, on a target that cannot deliver an exit status, is reported by its runner as an output error | 16, 18.5 |
 | G12. No data races: the profile supplies no threads, no atomics, and no asynchronous facility | 12 |
 
@@ -94,12 +100,12 @@ that rule in the following form.
 
 Two builds of one program are compared:
 
-- the **checks build** of section 22.2: the checker-produced program unit plus
+- the **checks build** of section 25.2: the checker-produced program unit plus
   the checked operations unit, with the modules and runtime of the target;
 - the **comparison build**: the original `.bcpp` source compiled as ordinary
   C++20 with named modules, against the same module and runtime
   implementations (including the same start-up and shutdown behavior of
-  section 18.5), under the compilation requirements of section 22.2, without
+  section 18.5), under the compilation requirements of section 25.2, without
   the checked operations unit.
 
 **Equivalence.** For every execution that has no undefined behavior in the
@@ -124,7 +130,7 @@ The rest of this section classifies what the profile adds.
   no synchronization eventually terminates, so such a loop that never
   terminates has undefined behavior. A `while (true)` loop (section 10.2) that
   never takes an exit is given meaning by the compilation requirements of
-  section 22.2, which both builds share: the program does not terminate.
+  section 25.2, which both builds share: the program does not terminate.
 - **One deliberate exception.** `float` division by zero has defined results
   (infinity or NaN) on implementations whose floating types follow IEEE 754.
   This profile makes it a checked runtime error (sections 15 and 19.4), so it
@@ -132,7 +138,8 @@ The rest of this section classifies what the profile adds.
   excluded from the equivalence.
 - **Library contracts (not ISO undefined behavior).** `value()` on a failed
   result, an out-of-range `at` or `set`, `basic::exit_code` outside 0 to 255,
-  and pool exhaustion are defined by the library as checked runtime errors in
+  `basic::math::pow` with a zero base and a negative exponent, and pool
+  exhaustion are defined by the library as checked runtime errors in
   both builds. They are part of the library contract, not added meaning.
 - **Exit status.** `main` may return only an integer literal in 0 to 255 or
   `basic::exit_code(expression)` (section 9.3). In ordinary C++, `return 256`
@@ -174,7 +181,7 @@ ordinary C++20 code, tools, or builds changes by the profile's existence.
 ## 2. Terms
 
 - **Application source**: the single program file, using extension `.bcpp`.
-- **Checker**: the profile checker, run before compilation (section 22.1).
+- **Checker**: the profile checker, run before compilation (section 25.1).
 - **Core module**: a module supplied for every profile program: `basic` and
   `basic.stdio`.
 - **Standard module**: a profile library module that may be imported without a
@@ -316,11 +323,14 @@ imported.
 Target modules are present only when the selected target supplies them.
 The target modules are:
 
-| Module | Capability | Sandbox needed |
-|---|---|---|
-| `basic.console` | interactive terminal control | no |
-| `basic.files` | path access | yes |
-| `basic.time` | clock, delay, timer | no |
+| Module | Capability | Sandbox needed | Specified in |
+|---|---|---|---|
+| `basic.console` | interactive terminal control | no | section 22 |
+| `basic.files` | path access | yes (section 25.4) | section 23 |
+| `basic.time` | clock, delay, timer | no | section 24 |
+
+A target supplies any subset of them. No other target module is defined by
+this specification.
 
 A module omitted from a target configuration is rejected at import time. A
 capability module whose operations are denied by the sandbox is still accepted
@@ -358,7 +368,7 @@ Application source may name only:
 
 `basic::Console` is not in the catalogue: it is the type of the module-owned
 object `basic::console::console`, which a program uses but whose type it never
-names (section 23.1).
+names (section 22.1).
 
 Application source must not define classes, unions, enums, aliases, typedefs,
 template specializations, arrays, pointers, pointer-to-member types, or
@@ -706,8 +716,8 @@ class.
   assigned.
 - An ill-formed reference parameter is rejected with `BCPP-09-4-REF-FORM`.
 
-This is the only way a resource reaches a function; sections 13.2, 20.4, 24.4,
-25.1, and 26.3 state the per-module forms.
+This is the only way a resource reaches a function; sections 13.2, 20.4, 21.4,
+23.1, and 24.3 state the per-module forms.
 
 ## 10. Statements
 
@@ -1072,7 +1082,8 @@ in trap mode:
 - `int / -1` when `int` is the minimum signed value;
 - `int % -1` when `int` is the minimum signed value;
 - negation of `int` minimum;
-- `float` division by zero when `basic.math` is used;
+- `float` division by zero when `basic.math` is used, and
+  `basic::math::pow` with a zero base and a negative exponent;
 - `basic::exit_code` argument outside 0 to 255;
 - `value()` reached on a failed result;
 - `basic::failure(basic::StatusCode::ok)`, or a result constructed from an `ok`
@@ -1279,7 +1290,7 @@ function.
 
 `err` is unbuffered. Each insertion reaches the device before the insertion
 returns. `out` may be buffered. It is flushed by `basic::stdio::endl`, before each
-console write (section 23.4), at normal termination (section 18.5), and, in
+console write (section 22.4), at normal termination (section 18.5), and, in
 reporting mode, before a checked-runtime-error diagnostic (section 16.1),
 where flush failures are ignored.
 
@@ -1505,8 +1516,11 @@ argument to `basic::exit_code`.
 | `basic::math::atan2(float y, float x)` | two-argument arctangent |
 
 These functions return plain `float`. They do not return status or result
-types and they are not checked runtime errors. Domain and range outcomes are
-IEEE values, for example NaN or infinity. They do not set or read
+types. Domain and range outcomes are IEEE values, for example NaN or infinity,
+with one exception: `basic::math::pow` with a zero base (either sign) and a
+negative exponent is a checked runtime error (section 15). That case is a
+division by zero, and it follows `float` division by zero (section 19.4)
+instead of silently returning an infinity. `pow(0.0f, 0.0f)` is `1.0f`. They do not set or read
 program-visible errno or floating-point exception flags.
 
 `abs`, `floor`, and `ceil` are exact. `sqrt` is correctly rounded. `pow`,
@@ -1610,7 +1624,7 @@ exceed `basic::array::storage_bytes`. The runtime also checks pool reservation.
 A storage proof failure is fatal. Stack use is governed by section 20.5.
 
 **Pool accounting contract.** This contract applies to arrays and, with the
-`list_*` keys, to lists (section 24.6).
+`list_*` keys, to lists (section 21.6).
 
 - The charge for one object of element class `C` and length `n` is
   `round_up(pool_object_overhead_bytes + n * array_elem_C, pool_alignment)`.
@@ -1678,22 +1692,345 @@ stack(path) = sum of frame_bound(f) for each function f on the path
   The proof is complete only in the build, after frame sizes are known. A
   program is not built if the bound exceeds `stack_bytes`.
 
-## 21. Target module catalogue
+## 21. Module `basic.list`
 
-This specification defines three target modules:
+### 21.1 List classes
 
-| Module | Capability | Specified in |
+`basic.list` provides fixed-capacity growable lists:
+
+| Class | Element |
+|---|---|
+| `basic::list::Int` | `int` |
+| `basic::list::Byte` | `basic::byte` |
+| `basic::list::Char` | `char` |
+| `basic::list::Bool` | `bool` |
+| `basic::list::String` | `basic::String` |
+| `basic::list::Float` | `float`, requiring `basic.math` |
+
+No list classes exist for structs, other arrays, other lists, status, results,
+or resources.
+
+| Constant | Type | Meaning |
 |---|---|---|
-| `basic.console` | interactive terminal control | section 23 |
-| `basic.files` | path access; requires a sandbox (section 22.4) | section 25 |
-| `basic.time` | clock, delay, timer | section 26 |
+| `basic::list::max_length` | `int` | maximum list capacity accepted by the module |
+| `basic::list::storage_bytes` | `int` | list pool reservation supplied by the target |
 
-A target supplies any subset of them. No other target module is defined by
-this specification.
+These constants come from the target configuration.
 
-## 22. Checker, build, target configuration, and sandbox
+### 21.2 Creation
 
-### 22.1 Checker duties
+A list is created with braces, a capacity, and an optional initial value:
+
+```cpp
+basic::list::Int scores{10};
+basic::list::String names{3, "?"};
+```
+
+The capacity must be a compile-time constant in the same style as array
+lengths: an integer literal or a `const int` local initialized from an integer
+literal. The capacity must be at least 1 and at most
+`basic::list::max_length`.
+
+A capacity that is not such a constant is rejected with
+`BCPP-24-2-CAPACITY-CONST`, and one outside the allowed range with
+`BCPP-24-2-CAPACITY`. The optional initial value,
+when present, has the element type. A list's capacity never changes.
+
+Without an initial value the list is empty (`size()` is 0). With an initial
+value, `size()` equals the capacity and every element has that value.
+
+The creation capacity is the `n` of the pool charge (section 20.4). A list
+reserves storage for its full capacity at creation, even while `size()` is 0.
+
+### 21.3 Access
+
+| Method | Result | Meaning |
+|---|---|---|
+| `size()` | `int` | current live count |
+| `capacity()` | `int` | creation capacity |
+| `is_index(int)` | `bool` | true for 0 to `size() - 1` |
+| `at(int)` | element | checked read |
+| `set(int, value)` | `void` | checked write |
+
+`at` and `set` check the index against `size()`. An out-of-range index is a
+checked runtime error. The checker rejects a literal index that is negative or
+at least the list's capacity, since such an index can never be valid
+(`BCPP-24-3-INDEX-CONST`).
+
+There is no subscript operator.
+
+### 21.4 Resources
+
+Lists are resources and follow section 13.2. They may be passed to application
+functions only as a documented resource parameter (`basic::list::T&`, section
+9.4). A list must not be returned from a function, stored, copied, or assigned.
+
+### 21.5 Growth
+
+| Method | Result | Failure codes |
+|---|---|---|
+| `append(value)` | `basic::Status` | `capacity` when full |
+| `insert(int index, value)` | `basic::Status` | `range` when the index is not 0 to `size()`; `capacity` when full |
+| `remove(int index)` | `basic::Status` | `range` when the index is not 0 to `size() - 1` |
+
+`insert` checks the index first: an index outside 0 to `size()` returns `range`
+even when the list is also full. A failed growth operation leaves the list
+unchanged. Discarding a returned
+`basic::Status` is rejected.
+
+### 21.6 Storage
+
+Lists allocate from the same target pool machinery used by `basic.array`, with
+a separate configuration reservation named by `list_storage_bytes`. The pool
+accounting contract of section 20.4 applies unchanged, using the `list_elem_*`
+keys. The checker computes peak list storage along the call graph and rejects a program
+whose lists could exceed the list share. The runtime also checks creation and
+pool exhaustion.
+
+## 22. Module `basic.console`
+
+### 22.1 Console resource
+
+`basic.console` provides `basic::Console` and one predefined object:
+
+```cpp
+import basic.console;
+
+// basic::console::console
+```
+
+A program must not declare, construct, copy, assign, return, store, or take
+as a parameter an object of type `basic::Console`.
+
+### 22.2 Colour and key constants
+
+Colour constants:
+
+| Constant | Value |
+|---|---:|
+| `basic::console::black` | 0 |
+| `basic::console::red` | 1 |
+| `basic::console::green` | 2 |
+| `basic::console::yellow` | 3 |
+| `basic::console::blue` | 4 |
+| `basic::console::magenta` | 5 |
+| `basic::console::cyan` | 6 |
+| `basic::console::white` | 7 |
+| `basic::console::default_colour` | 8 |
+
+Key constants:
+
+| Constant | Value |
+|---|---:|
+| `basic::console::key_none` | 0 |
+| `basic::console::key_up` | 1 |
+| `basic::console::key_down` | 2 |
+| `basic::console::key_left` | 3 |
+| `basic::console::key_right` | 4 |
+| `basic::console::key_enter` | 5 |
+| `basic::console::key_escape` | 6 |
+| `basic::console::key_backspace` | 7 |
+| `basic::console::key_tab` | 8 |
+
+### 22.3 Methods
+
+| Method | Result | Meaning |
+|---|---|---|
+| `move_to(int row, int col)` | `basic::Status` | move cursor |
+| `clear()` | `basic::Status` | clear screen |
+| `set_colour(int colour)` | `basic::Status` | set colour 0 to 8 |
+| `reset_colour()` | `basic::Status` | reset colour |
+| `show_cursor()` | `basic::Status` | show cursor |
+| `hide_cursor()` | `basic::Status` | hide cursor |
+| `poll_key()` | `int` | return key constant; never waits |
+
+Discarding a `basic::Status` from a fallible console method is rejected.
+
+`poll_key()` returns `basic::console::key_none` when no key is waiting. It is
+not fallible.
+
+Rows and columns are 0-based: row 0, column 0 is the top-left cell. `clear()`
+leaves the cursor at row 0, column 0. `set_colour` sets the foreground colour.
+`poll_key()` reads the terminal directly and does not consume input from
+`basic::stdio::in`.
+
+Fallible console operations return:
+
+- `range` for a row or column that is negative or outside the terminal (the
+  checker rejects a negative literal row or column with `BCPP-23-1-ARGUMENT`);
+- `invalid_argument` for a colour outside 0 to 8;
+- `unsupported` when the terminal does not support the operation;
+- `io_error` when the device rejects the write.
+
+### 22.4 Ordering with `basic.stdio`
+
+Console and stdio write to the same terminal. The console implementation
+flushes `out` before each console write so mixed `basic.stdio` and
+`basic.console` output has an observable order.
+
+## 23. Module `basic.files`
+
+### 23.1 Files as resources
+
+`basic.files` provides `basic::File`. A program declares a local file handle
+and opens it through `basic::files::open` or `basic::files::create`:
+
+```cpp
+basic::File handle{};
+basic::Status opened{basic::files::open("input.txt", handle)};
+```
+
+A `basic::File` must not be global, static, returned by value, copied,
+assigned, or stored in a struct field. It may be passed to an application
+function only as a documented resource parameter (`basic::File&`, section
+9.4).
+
+The destructor closes an open handle. Because a destructor cannot report
+status, programs that need observable close behavior call `close()`.
+
+### 23.2 Limits
+
+| Constant | Meaning |
+|---|---|
+| `basic::files::max_path_length` | maximum path length accepted by the module |
+| `basic::files::max_line_length` | maximum text-line length accepted by the module |
+| `basic::files::max_open` | maximum number of open handles (`files_max_open`) |
+
+These values come from the target configuration.
+
+### 23.3 Functions
+
+| Function | Result | Meaning |
+|---|---|---|
+| `basic::files::open(const String&, File&)` | `Status` | open existing path for reading and writing |
+| `basic::files::create(const String&, File&)` | `Status` | create path; fails if it already exists |
+| `basic::files::remove(const String&)` | `Status` | remove a path |
+| `basic::files::exists(const String&)` | `bool` | true only when the module can see the path |
+
+`open` opens read and write. A sandbox denial is reported by `open`, not
+deferred until a write. `create` uses the target's exclusive-create semantics
+and returns `already_exists` when the path exists. `exists` returns false for
+a missing path, an over-long path, or a denied path.
+
+- An empty path, or a path containing a zero code unit, returns
+  `invalid_argument` from a fallible path operation, and `false` from
+  `exists`.
+- `open` or `create` on a handle that is already open returns `busy` and
+  leaves the handle unchanged.
+- `remove` on a path that is open in this process returns `busy`.
+- An opened handle starts at offset 0. Reads and writes share one position.
+
+Common file status codes:
+
+| Situation | Status |
+|---|---|
+| path longer than `max_path_length` | `invalid_argument` for fallible path operations, `false` for `exists` |
+| path or file missing | `not_found` |
+| `create` target exists | `already_exists` |
+| permission, read-only filesystem, or sandbox denial | `permission` |
+| path already open in this process, or `files_max_open` handles already open | `busy` |
+| file not open | `invalid_argument` |
+| line longer than `max_line_length`, or longer than the destination `String` capacity | `capacity` |
+| end of file before bytes | `end_of_input` |
+| other system failure | `io_error` |
+
+### 23.4 Methods
+
+| Method | Result | Meaning |
+|---|---|---|
+| `is_open()` | `bool` | handle state |
+| `read_line(String&)` | `Status` | read one line without newline |
+| `write_line(const String&)` | `Status` | write text plus newline |
+| `read_byte(byte&)` | `Status` | read one byte |
+| `write_byte(byte)` | `Status` | write one byte |
+| `close()` | `Status` | close handle; closing an already-closed handle returns `ok` |
+
+All fallible file methods must be used; discarding their status is rejected.
+`read_line` restores the file position and returns `capacity` if the line is
+longer than `max_line_length` or does not fit the destination `String`. On any
+failure, the `String&` or `byte&` argument is left unchanged. `read_line` ends
+lines as `basic::stdio::read_line` does (section 18.4), including a last line
+with no `\n`. `write_line` returns `capacity` for text longer than
+`max_line_length`, and `invalid_argument` for text that contains `\n` or ends
+with `\r`, because `read_line` would remove that `\r` (section 18.4). A `\r`
+elsewhere in the text is written and read back unchanged. When several apply,
+`write_line` reports the first in this order: a handle that is not open
+(`invalid_argument`), text with `\n` or a trailing `\r` (`invalid_argument`),
+then text longer than `max_line_length` (`capacity`).
+
+### 23.5 Sandbox behavior
+
+`basic.files` is the capability module for which sandboxing matters. Importing
+it does not grant a path. The sandbox policy decides whether a path is
+writable or readable. A denied path returns `permission`.
+
+## 24. Module `basic.time`
+
+### 24.1 Time values
+
+`basic.time` provides:
+
+| Function | Result | Meaning |
+|---|---|---|
+| `basic::time::now_ms()` | `int` | milliseconds since program start, monotonic |
+| `basic::time::delay_ms(int)` | `Status` | wait up to a limit |
+| `basic::time::start(Timer&, int)` | `Status` | start a timer for a duration |
+
+It also provides `basic::time::Timer`.
+
+`now_ms()` is not wall-clock time. When the elapsed time would exceed
+`basic::int_max` (after about 24.86 days), reaching the call is a checked
+runtime error (section 15).
+
+### 24.2 Limits
+
+| Constant | Type | Meaning |
+|---|---|---|
+| `basic::time::max_delay_ms` | `int` | maximum `delay_ms` or timer duration accepted by the module |
+| `basic::time::max_wait_ms` | `int` | maximum `wait_ms` limit accepted by the module |
+
+These constants come from the target configuration. A delay, start duration,
+or wait longer than the matching limit returns `invalid_argument`. A negative
+millisecond argument returns `invalid_argument`.
+
+### 24.3 `Timer`
+
+`basic::time::Timer` is a resource and follows section 13.2. A program may
+declare a local timer, pass it to an application function only as a documented
+resource parameter (`basic::time::Timer&`, section 9.4), and use:
+
+| Method | Result | Meaning |
+|---|---|---|
+| `elapsed_ms()` | `int` | elapsed milliseconds, saturated at the started duration |
+| `remaining_ms()` | `int` | remaining milliseconds, or `0` when not running |
+| `is_running()` | `bool` | running state |
+| `wait_ms(int)` | `Status` | wait for the timer or until the limit |
+
+`wait_ms` checks its argument first: a negative limit, or one above
+`max_wait_ms`, returns `invalid_argument` whatever the timer state. With a
+valid limit it returns:
+
+- `invalid_argument` when the timer has never been started;
+- `ok` immediately when the timer has completed since its last `start`;
+- `ok` when the timer is completed by the wait;
+- `timeout` when the wait limit is smaller than the remaining timer time.
+
+Before the first `start`, `is_running()` is false and `elapsed_ms()` and
+`remaining_ms()` return 0. A timer stops running once its duration has passed,
+whether or not `wait_ms` was called. It may then be started again, and `start`
+resets its elapsed time. A timer measures from its own start, so the limit of
+`now_ms()` (section 24.1) does not affect it.
+
+`start` is a free library function and is the only documented way to fill a
+`Timer`. It returns `busy` when the timer is already running. Discarding the
+status of `delay_ms`, `start`, or `wait_ms` is rejected.
+
+A delay longer than the target limit must not perform an unbounded wait; it
+returns `invalid_argument` instead.
+
+## 25. Checker, build, target configuration, and sandbox
+
+### 25.1 Checker duties
 
 The profile checker runs before compilation and at least enforces:
 
@@ -1719,7 +2056,7 @@ checking, but the checker is what makes the profile a whitelist. The
 whole-unit analyses listed here are sound because the program is one closed
 application unit (sections 1.4 and 3.1).
 
-### 22.2 Build contract
+### 25.2 Build contract
 
 Application source has the extension `.bcpp` and is compiled as C++20.
 
@@ -1770,7 +2107,7 @@ and remove the loop at `-O2`.
 The optimization level is an implementation choice, but checked arithmetic
 and the floating rules must survive it.
 
-### 22.3 Target configuration file
+### 25.3 Target configuration file
 
 A target configuration file is a text file with one `key = value` per line and
 `#` comments. Unknown keys, duplicate keys, empty values, and missing required
@@ -1861,7 +2198,7 @@ The Cortex-M0+ example supplies:
 basic, basic.stdio, basic.array, basic.math, basic.list
 ```
 
-### 22.4 Sandbox
+### 25.4 Sandbox
 
 Sandboxing is a run policy, not a checker rule. It does not depend on the
 program's imports; the same policy applies to every profile program run under
@@ -1893,342 +2230,6 @@ that provides at least the protections listed above. An implementation with no s
 and `basic.list` do not need the sandbox. `basic.time` is not granted or
 withheld by the sandbox; its availability is a module-supply question.
 
-## 23. Module `basic.console`
-
-### 23.1 Console resource
-
-`basic.console` provides `basic::Console` and one predefined object:
-
-```cpp
-import basic.console;
-
-// basic::console::console
-```
-
-A program must not declare, construct, copy, assign, return, store, or take
-as a parameter an object of type `basic::Console`.
-
-### 23.2 Colour and key constants
-
-Colour constants:
-
-| Constant | Value |
-|---|---:|
-| `basic::console::black` | 0 |
-| `basic::console::red` | 1 |
-| `basic::console::green` | 2 |
-| `basic::console::yellow` | 3 |
-| `basic::console::blue` | 4 |
-| `basic::console::magenta` | 5 |
-| `basic::console::cyan` | 6 |
-| `basic::console::white` | 7 |
-| `basic::console::default_colour` | 8 |
-
-Key constants:
-
-| Constant | Value |
-|---|---:|
-| `basic::console::key_none` | 0 |
-| `basic::console::key_up` | 1 |
-| `basic::console::key_down` | 2 |
-| `basic::console::key_left` | 3 |
-| `basic::console::key_right` | 4 |
-| `basic::console::key_enter` | 5 |
-| `basic::console::key_escape` | 6 |
-| `basic::console::key_backspace` | 7 |
-| `basic::console::key_tab` | 8 |
-
-### 23.3 Methods
-
-| Method | Result | Meaning |
-|---|---|---|
-| `move_to(int row, int col)` | `basic::Status` | move cursor |
-| `clear()` | `basic::Status` | clear screen |
-| `set_colour(int colour)` | `basic::Status` | set colour 0 to 8 |
-| `reset_colour()` | `basic::Status` | reset colour |
-| `show_cursor()` | `basic::Status` | show cursor |
-| `hide_cursor()` | `basic::Status` | hide cursor |
-| `poll_key()` | `int` | return key constant; never waits |
-
-Discarding a `basic::Status` from a fallible console method is rejected.
-
-`poll_key()` returns `basic::console::key_none` when no key is waiting. It is
-not fallible.
-
-Rows and columns are 0-based: row 0, column 0 is the top-left cell. `clear()`
-leaves the cursor at row 0, column 0. `set_colour` sets the foreground colour.
-`poll_key()` reads the terminal directly and does not consume input from
-`basic::stdio::in`.
-
-Fallible console operations return:
-
-- `range` for a row or column that is negative or outside the terminal (the
-  checker rejects a negative literal row or column with `BCPP-23-1-ARGUMENT`);
-- `invalid_argument` for a colour outside 0 to 8;
-- `unsupported` when the terminal does not support the operation;
-- `io_error` when the device rejects the write.
-
-### 23.4 Ordering with `basic.stdio`
-
-Console and stdio write to the same terminal. The console implementation
-flushes `out` before each console write so mixed `basic.stdio` and
-`basic.console` output has an observable order.
-
-## 24. Module `basic.list`
-
-### 24.1 List classes
-
-`basic.list` provides fixed-capacity growable lists:
-
-| Class | Element |
-|---|---|
-| `basic::list::Int` | `int` |
-| `basic::list::Byte` | `basic::byte` |
-| `basic::list::Char` | `char` |
-| `basic::list::Bool` | `bool` |
-| `basic::list::String` | `basic::String` |
-| `basic::list::Float` | `float`, requiring `basic.math` |
-
-No list classes exist for structs, other arrays, other lists, status, results,
-or resources.
-
-| Constant | Type | Meaning |
-|---|---|---|
-| `basic::list::max_length` | `int` | maximum list capacity accepted by the module |
-| `basic::list::storage_bytes` | `int` | list pool reservation supplied by the target |
-
-These constants come from the target configuration.
-
-### 24.2 Creation
-
-A list is created with braces, a capacity, and an optional initial value:
-
-```cpp
-basic::list::Int scores{10};
-basic::list::String names{3, "?"};
-```
-
-The capacity must be a compile-time constant in the same style as array
-lengths: an integer literal or a `const int` local initialized from an integer
-literal. The capacity must be at least 1 and at most
-`basic::list::max_length`.
-
-A capacity that is not such a constant is rejected with
-`BCPP-24-2-CAPACITY-CONST`, and one outside the allowed range with
-`BCPP-24-2-CAPACITY`. The optional initial value,
-when present, has the element type. A list's capacity never changes.
-
-Without an initial value the list is empty (`size()` is 0). With an initial
-value, `size()` equals the capacity and every element has that value.
-
-The creation capacity is the `n` of the pool charge (section 20.4). A list
-reserves storage for its full capacity at creation, even while `size()` is 0.
-
-### 24.3 Access
-
-| Method | Result | Meaning |
-|---|---|---|
-| `size()` | `int` | current live count |
-| `capacity()` | `int` | creation capacity |
-| `is_index(int)` | `bool` | true for 0 to `size() - 1` |
-| `at(int)` | element | checked read |
-| `set(int, value)` | `void` | checked write |
-
-`at` and `set` check the index against `size()`. An out-of-range index is a
-checked runtime error. The checker rejects a literal index that is negative or
-at least the list's capacity, since such an index can never be valid
-(`BCPP-24-3-INDEX-CONST`).
-
-There is no subscript operator.
-
-### 24.4 Resources
-
-Lists are resources and follow section 13.2. They may be passed to application
-functions only as a documented resource parameter (`basic::list::T&`, section
-9.4). A list must not be returned from a function, stored, copied, or assigned.
-
-### 24.5 Growth
-
-| Method | Result | Failure codes |
-|---|---|---|
-| `append(value)` | `basic::Status` | `capacity` when full |
-| `insert(int index, value)` | `basic::Status` | `range` when the index is not 0 to `size()`; `capacity` when full |
-| `remove(int index)` | `basic::Status` | `range` when the index is not 0 to `size() - 1` |
-
-`insert` checks the index first: an index outside 0 to `size()` returns `range`
-even when the list is also full. A failed growth operation leaves the list
-unchanged. Discarding a returned
-`basic::Status` is rejected.
-
-### 24.6 Storage
-
-Lists allocate from the same target pool machinery used by `basic.array`, with
-a separate configuration reservation named by `list_storage_bytes`. The pool
-accounting contract of section 20.4 applies unchanged, using the `list_elem_*`
-keys. The checker computes peak list storage along the call graph and rejects a program
-whose lists could exceed the list share. The runtime also checks creation and
-pool exhaustion.
-
-## 25. Module `basic.files`
-
-### 25.1 Files as resources
-
-`basic.files` provides `basic::File`. A program declares a local file handle
-and opens it through `basic::files::open` or `basic::files::create`:
-
-```cpp
-basic::File handle{};
-basic::Status opened{basic::files::open("input.txt", handle)};
-```
-
-A `basic::File` must not be global, static, returned by value, copied,
-assigned, or stored in a struct field. It may be passed to an application
-function only as a documented resource parameter (`basic::File&`, section
-9.4).
-
-The destructor closes an open handle. Because a destructor cannot report
-status, programs that need observable close behavior call `close()`.
-
-### 25.2 Limits
-
-| Constant | Meaning |
-|---|---|
-| `basic::files::max_path_length` | maximum path length accepted by the module |
-| `basic::files::max_line_length` | maximum text-line length accepted by the module |
-| `basic::files::max_open` | maximum number of open handles (`files_max_open`) |
-
-These values come from the target configuration.
-
-### 25.3 Functions
-
-| Function | Result | Meaning |
-|---|---|---|
-| `basic::files::open(const String&, File&)` | `Status` | open existing path for reading and writing |
-| `basic::files::create(const String&, File&)` | `Status` | create path; fails if it already exists |
-| `basic::files::remove(const String&)` | `Status` | remove a path |
-| `basic::files::exists(const String&)` | `bool` | true only when the module can see the path |
-
-`open` opens read and write. A sandbox denial is reported by `open`, not
-deferred until a write. `create` uses the target's exclusive-create semantics
-and returns `already_exists` when the path exists. `exists` returns false for
-a missing path, an over-long path, or a denied path.
-
-- An empty path, or a path containing a zero code unit, returns
-  `invalid_argument` from a fallible path operation, and `false` from
-  `exists`.
-- `open` or `create` on a handle that is already open returns `busy` and
-  leaves the handle unchanged.
-- `remove` on a path that is open in this process returns `busy`.
-- An opened handle starts at offset 0. Reads and writes share one position.
-
-Common file status codes:
-
-| Situation | Status |
-|---|---|
-| path longer than `max_path_length` | `invalid_argument` for fallible path operations, `false` for `exists` |
-| path or file missing | `not_found` |
-| `create` target exists | `already_exists` |
-| permission, read-only filesystem, or sandbox denial | `permission` |
-| path already open in this process, or `files_max_open` handles already open | `busy` |
-| file not open | `invalid_argument` |
-| line longer than `max_line_length`, or longer than the destination `String` capacity | `capacity` |
-| end of file before bytes | `end_of_input` |
-| other system failure | `io_error` |
-
-### 25.4 Methods
-
-| Method | Result | Meaning |
-|---|---|---|
-| `is_open()` | `bool` | handle state |
-| `read_line(String&)` | `Status` | read one line without newline |
-| `write_line(const String&)` | `Status` | write text plus newline |
-| `read_byte(byte&)` | `Status` | read one byte |
-| `write_byte(byte)` | `Status` | write one byte |
-| `close()` | `Status` | close handle; closing an already-closed handle returns `ok` |
-
-All fallible file methods must be used; discarding their status is rejected.
-`read_line` restores the file position and returns `capacity` if the line is
-longer than `max_line_length` or does not fit the destination `String`. On any
-failure, the `String&` or `byte&` argument is left unchanged. `read_line` ends
-lines as `basic::stdio::read_line` does (section 18.4), including a last line
-with no `\n`. `write_line` returns `capacity` for text longer than
-`max_line_length`, and `invalid_argument` for text that contains `\n` or ends
-with `\r`, because `read_line` would remove that `\r` (section 18.4). A `\r`
-elsewhere in the text is written and read back unchanged. When several apply,
-`write_line` reports the first in this order: a handle that is not open
-(`invalid_argument`), text with `\n` or a trailing `\r` (`invalid_argument`),
-then text longer than `max_line_length` (`capacity`).
-
-### 25.5 Sandbox behavior
-
-`basic.files` is the capability module for which sandboxing matters. Importing
-it does not grant a path. The sandbox policy decides whether a path is
-writable or readable. A denied path returns `permission`.
-
-## 26. Module `basic.time`
-
-### 26.1 Time values
-
-`basic.time` provides:
-
-| Function | Result | Meaning |
-|---|---|---|
-| `basic::time::now_ms()` | `int` | milliseconds since program start, monotonic |
-| `basic::time::delay_ms(int)` | `Status` | wait up to a limit |
-| `basic::time::start(Timer&, int)` | `Status` | start a timer for a duration |
-
-It also provides `basic::time::Timer`.
-
-`now_ms()` is not wall-clock time. When the elapsed time would exceed
-`basic::int_max` (after about 24.86 days), reaching the call is a checked
-runtime error (section 15).
-
-### 26.2 Limits
-
-| Constant | Type | Meaning |
-|---|---|---|
-| `basic::time::max_delay_ms` | `int` | maximum `delay_ms` or timer duration accepted by the module |
-| `basic::time::max_wait_ms` | `int` | maximum `wait_ms` limit accepted by the module |
-
-These constants come from the target configuration. A delay, start duration,
-or wait longer than the matching limit returns `invalid_argument`. A negative
-millisecond argument returns `invalid_argument`.
-
-### 26.3 `Timer`
-
-`basic::time::Timer` is a resource and follows section 13.2. A program may
-declare a local timer, pass it to an application function only as a documented
-resource parameter (`basic::time::Timer&`, section 9.4), and use:
-
-| Method | Result | Meaning |
-|---|---|---|
-| `elapsed_ms()` | `int` | elapsed milliseconds, saturated at the started duration |
-| `remaining_ms()` | `int` | remaining milliseconds, or `0` when not running |
-| `is_running()` | `bool` | running state |
-| `wait_ms(int)` | `Status` | wait for the timer or until the limit |
-
-`wait_ms` checks its argument first: a negative limit, or one above
-`max_wait_ms`, returns `invalid_argument` whatever the timer state. With a
-valid limit it returns:
-
-- `invalid_argument` when the timer has never been started;
-- `ok` immediately when the timer has completed since its last `start`;
-- `ok` when the timer is completed by the wait;
-- `timeout` when the wait limit is smaller than the remaining timer time.
-
-Before the first `start`, `is_running()` is false and `elapsed_ms()` and
-`remaining_ms()` return 0. A timer stops running once its duration has passed,
-whether or not `wait_ms` was called. It may then be started again, and `start`
-resets its elapsed time. A timer measures from its own start, so the limit of
-`now_ms()` (section 26.1) does not affect it.
-
-`start` is a free library function and is the only documented way to fill a
-`Timer`. It returns `busy` when the timer is already running. Discarding the
-status of `delay_ms`, `start`, or `wait_ms` is rejected.
-
-A delay longer than the target limit must not perform an unbounded wait; it
-returns `invalid_argument` instead.
-
 ## Appendix A. Diagnostic identifiers
 
 A conforming checker, or for the stack proof of section 20.5 the build,
@@ -2240,7 +2241,7 @@ by the constructs, names, or quantities involved.
 
 | Id | Spec area | Severity | Message |
 |---|---|---|---|
-| `BCPP-00-PARSE` | 22 | error | parse error: {0} |
+| `BCPP-00-PARSE` | 25 | error | parse error: {0} |
 | `BCPP-03-1-HEADER-IMPORT` | 3.2 | error | import declarations must import a module name; #include is not available |
 | `BCPP-03-1-IMPORT-STD` | 3.2 | error | import std; is not available; use the basic.* modules |
 | `BCPP-03-1-NO-MODULE` | 3.2 | error | module {0} is not supplied by target {1} |
@@ -2362,24 +2363,24 @@ by the constructs, names, or quantities involved.
 | `BCPP-20-5-STORAGE` | 20.4 | error | the program's arrays need {0} bytes; the target supplies {1}{2} |
 | `BCPP-20-5-STACK` | 20.5 | error | the call path needs {0} bytes of stack; the target supplies {1}{2}; or, when no bound can be established: cannot establish a stack bound for {0} |
 | `BCPP-23-1-MEMBER` | 13.1 | error | {0} has no member {1} |
-| `BCPP-23-1-ARGUMENT` | 13.1, 23.3 | error | {0} has an argument list that is not documented or is out of range |
-| `BCPP-23-2-RESOURCE` | 23.1 | error | basic::Console is a resource and cannot be copied, assigned, returned, stored, or declared |
-| `BCPP-24-2-INIT-FORM` | 24.2 | error | a list is created with a capacity and an optional initial value |
-| `BCPP-24-2-CAPACITY` | 24.2 | error | a list capacity must be between 1 and {0} |
-| `BCPP-24-2-CAPACITY-CONST` | 24.2 | error | a list capacity must be an integer literal or a literal-initialized const int |
-| `BCPP-24-3-INDEX` | 24.3 | error | a list index must be an int expression |
-| `BCPP-24-3-INDEX-CONST` | 24.3 | error | a provably out-of-range list index is rejected; index {0} against capacity {1} |
-| `BCPP-24-4-NO-ASSIGN` | 24.4 | error | a list cannot be assigned, copied, returned, or stored in a struct |
-| `BCPP-24-4-NO-REF` | 24.4, 9.4 | error | a list reaches a function only as a basic::list reference parameter |
-| `BCPP-24-5-STORAGE` | 24.6 | error | the program's lists need {0} bytes; the target supplies {1}{2} |
-| `BCPP-25-1-NO-ASSIGN` | 25.1 | error | a file cannot be assigned, copied, returned, or stored in a struct |
+| `BCPP-23-1-ARGUMENT` | 13.1, 22.3 | error | {0} has an argument list that is not documented or is out of range |
+| `BCPP-23-2-RESOURCE` | 22.1 | error | basic::Console is a resource and cannot be copied, assigned, returned, stored, or declared |
+| `BCPP-24-2-INIT-FORM` | 21.2 | error | a list is created with a capacity and an optional initial value |
+| `BCPP-24-2-CAPACITY` | 21.2 | error | a list capacity must be between 1 and {0} |
+| `BCPP-24-2-CAPACITY-CONST` | 21.2 | error | a list capacity must be an integer literal or a literal-initialized const int |
+| `BCPP-24-3-INDEX` | 21.3 | error | a list index must be an int expression |
+| `BCPP-24-3-INDEX-CONST` | 21.3 | error | a provably out-of-range list index is rejected; index {0} against capacity {1} |
+| `BCPP-24-4-NO-ASSIGN` | 21.4 | error | a list cannot be assigned, copied, returned, or stored in a struct |
+| `BCPP-24-4-NO-REF` | 21.4, 9.4 | error | a list reaches a function only as a basic::list reference parameter |
+| `BCPP-24-5-STORAGE` | 21.6 | error | the program's lists need {0} bytes; the target supplies {1}{2} |
+| `BCPP-25-1-NO-ASSIGN` | 23.1 | error | a file cannot be assigned, copied, returned, or stored in a struct |
 | `BCPP-25-1-MEMBER` | 13.1 | error | {0} has no member {1} |
 | `BCPP-25-1-ARGUMENT` | 13.1 | error | {0} is not documented for that argument list |
-| `BCPP-25-1-NO-REF` | 25.1, 9.4 | error | a file reaches a function only as a basic::File reference parameter |
-| `BCPP-26-1-NO-ASSIGN` | 26.3 | error | a timer cannot be assigned, copied, returned, or stored in a struct |
+| `BCPP-25-1-NO-REF` | 23.1, 9.4 | error | a file reaches a function only as a basic::File reference parameter |
+| `BCPP-26-1-NO-ASSIGN` | 24.3 | error | a timer cannot be assigned, copied, returned, or stored in a struct |
 | `BCPP-26-1-MEMBER` | 13.1 | error | {0} has no member {1} |
 | `BCPP-26-1-ARGUMENT` | 13.1 | error | {0} is not documented for that argument list |
-| `BCPP-26-1-NO-REF` | 26.3, 9.4 | error | a timer reaches a function only as a basic::time::Timer reference parameter |
+| `BCPP-26-1-NO-REF` | 24.3, 9.4 | error | a timer reaches a function only as a basic::time::Timer reference parameter |
 
 ## References
 
