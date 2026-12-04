@@ -15,8 +15,9 @@ file: src/fs.cpp
 
 mm.fs.native and mm.fs.local on Linux: a directory of the host's file system
 as an mm.fs volume, through the C++ standard library alone --
-std::filesystem, with its std::error_code overloads, for the tree, and
-std::filebuf for the bytes. mm.fs.local mounts the device map's directory.0,
+std::filesystem, with its std::error_code overloads, for the tree. CreateNew
+keeps the C stream from its exclusive open. Other dispositions use
+std::filebuf. mm.fs.local mounts the device map's directory.0,
 or the working directory, writable, when the map names none.
 
 The volume keeps mm.fs's Volume rules that Linux itself would not: a file

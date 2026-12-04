@@ -165,33 +165,32 @@ Closing fence
 
 # The Linux provider
 
-platform.linux.fs serves both interfaces through the C++ standard library
-alone: std::filesystem, with its std::error_code overloads, for the tree,
-and std::filebuf for the bytes. Four volumes may be attached at once, each
-with 32 open files and 8 open directories.
+platform.linux.fs uses the std::error_code overloads of std::filesystem for
+directory operations. File handles use a C stream for CreateNew and a
+std::filebuf for the other dispositions. Four volumes may be attached at
+once, each with 32 open files and 8 open directories.
 
 - mm.fs.local mounts the device map's directory.0, read-only unless
   directory.0.writable is yes, or, when the map names no directory, the
   working directory, writable. A map that failed to resolve is BadArgument,
   as for every Linux provider.
-- Opening decides from status() first, because std::filebuf before C++23
-  has no no-replace mode: CreateNew checks for the file, and a file that
-  must be made or emptied is made by a separate truncating open. Another
-  process could create the file between the two; mm.fs's one-caller promise
-  covers this program, not the host.
+- CreateNew uses std::fopen in exclusive binary update mode ("w+bx") and
+  retains the returned std::FILE* for the lifetime of the handle. If a file
+  appears after the initial lookup and before the exclusive open, CreateNew
+  returns Exists and preserves the existing contents.
 - A file open for both reading and writing is repositioned between a write
   and a read, as a C stream must be.
 - rename checks the target first, because std::filesystem::rename replaces
   it; remove and rename of anything open beneath the path is Busy; a file
   open for writing cannot be opened again.
-- Offsets are std::streamoff, sixty-four bits in libstdc++ on every Linux
-  lane, the 32-bit Arm one included.
+- The std::filebuf path uses std::streamoff for offsets. CreateNew handles
+  use std::fseek and std::ftell, whose offset type is long.
 - modified is last_write_time converted with std::chrono::clock_cast; the
   mm.fs clock is not used, because the kernel stamps files itself.
   read_only is the volume's flag or a missing owner write permission.
-- sync is std::filebuf::pubsync: the bytes reach the kernel. The standard
-  library has no fsync, so this provider does not promise they survive a
-  power cut.
+- sync delivers buffered writes to the kernel through std::fflush after
+  output on a CreateNew handle, or std::filebuf::pubsync on other handles.
+  Durability across a power cut depends on the host.
 - Errors map from std::errc in one table: no_such_file_or_directory
   NotFound, file_exists Exists, not_a_directory NotDirectory, is_a_directory
   IsDirectory, directory_not_empty NotEmpty, no_space_on_device NoSpace,

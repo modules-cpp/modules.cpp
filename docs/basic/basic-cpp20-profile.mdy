@@ -479,7 +479,7 @@ The target modules are:
 | Module | Capability | Sandbox needed | Specified in |
 |---|---|---|---|
 | `basic.console` | interactive terminal control | no | section 21 |
-| `basic.files` | path access | yes (section 24.4) | section 22 |
+| `basic.files` | path access | hosted targets only (section 24.4) | section 22 |
 | `basic.time` | clock, delay, timer | no | section 23 |
 
 A target supplies any subset of them. No other target module is defined by
@@ -2046,13 +2046,14 @@ then text longer than `max_line_length` (`capacity`).
 
 ### 22.5 Sandbox behavior
 
-`basic.files` is the capability module for which sandboxing matters. Importing
-it does not grant a path. The sandbox policy decides whether a path is
-writable or readable, and guarantees the exclusive access of section 24.4
-that the file operations rely on. A path whose lookup the sandbox denies returns
-`permission`, and so does a visible path the sandbox will not open for
-writing; the order of section 22.3 decides between `permission` and the other
-codes.
+On a hosted target, the sandbox policy determines which paths the program
+may read or write. It enforces exclusive access to every writable path
+reachable through `basic.files` (section 24.4). A denied lookup or a denial
+of write access to a visible path returns `permission`, subject to the
+failure order in section 22.3.
+
+A bare-metal target may supply `basic.files` without a sandbox when the
+program alone owns its file volume for the duration of the run (section 24.4).
 
 ## 23. Module `basic.time`
 

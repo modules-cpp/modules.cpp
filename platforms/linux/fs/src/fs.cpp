@@ -204,7 +204,8 @@ bool DirectoryVolume::open_beneath(const std::filesystem::path& full) const {
 }
 
 bool DirectoryVolume::synced(FileSlot& slot) {
-    if (slot.stream != nullptr) return std::fflush(slot.stream) == 0;
+    // fflush is defined on an update stream only if its last operation was not input.
+    if (slot.stream != nullptr) return !slot.writing || std::fflush(slot.stream) == 0;
     return slot.buffer.pubsync() == 0;
 }
 
