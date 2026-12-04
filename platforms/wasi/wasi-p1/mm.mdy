@@ -1,0 +1,24 @@
+---
+mm: 1.2
+kind: sdk
+name: wasi-p1
+target: wasm32-wasip1
+compiler-family: clang
+runtime: wasi-libc
+---
+
+# wasi-p1
+
+The WASI Preview 1 command SDK: `wasm32-wasip1` built with the wasi-sdk
+target-prefixed Clang drivers (`wasm32-wasip1-clang++` and
+`wasm32-wasip1-clang`), linked by `wasm-ld` into a core WebAssembly module,
+and run with `wasmtime run`. The drivers find their own sysroot, so this
+manifest names no host path; put the SDK's `bin` directory on the tool search
+path, as `test-wasm32-wasip1.sh` does.
+
+```sh
+./configure --target wasm32-wasip1 --sdk wasi-p1 --runner wasmtime
+```
+
+No platform providers are bound yet. Ordinary commands and self-contained
+tests run with no directory grant.

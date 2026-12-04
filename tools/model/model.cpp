@@ -275,6 +275,7 @@ int main(int argc, char** argv) {
             case models::PlatformSystem::Posix: platform_name = "POSIX"; break;
             case models::PlatformSystem::Linux: platform_name = "linux"; break;
             case models::PlatformSystem::BareMetal: platform_name = "bare-metal"; break;
+            case models::PlatformSystem::Wasi: platform_name = "wasi"; break;
             case models::PlatformSystem::Unknown: break;
         }
         std::cout << "  platform       " << platform_name << "\n";

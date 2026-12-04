@@ -1350,6 +1350,7 @@ bool parse_definitions(Project& project, const std::filesystem::path& root,
             else if (runtime == "newlib") sdk.runtime = mm::configure::PlatformRuntime::Newlib;
             else if (runtime == "picolibc") sdk.runtime = mm::configure::PlatformRuntime::Picolibc;
             else if (runtime == "none") sdk.runtime = mm::configure::PlatformRuntime::None;
+            else if (runtime == "wasi-libc") sdk.runtime = mm::configure::PlatformRuntime::WasiLibc;
             else {
                 std::cerr << policy.tool << ": " << node.manifest.string()
                           << ": unsupported runtime: " << runtime << "\n";
@@ -1397,8 +1398,8 @@ bool parse_definitions(Project& project, const std::filesystem::path& root,
             if (!definition_responsibilities(doc, node.manifest, sdk.provides, policy.tool) ||
                 !definition_providers(doc, node.manifest, sdk.providers, policy.tool))
                 return false;
-            const bool hosted = *mm::configure::target_system(sdk.target) ==
-                                mm::configure::PlatformSystem::Linux;
+            const bool hosted =
+                mm::configure::hosted_system(*mm::configure::target_system(sdk.target));
             if (hosted && !sdk.provides.empty()) {
                 std::cerr << policy.tool << ": " << node.manifest.string()
                           << ": hosted SDK cannot declare provides\n";

@@ -12,8 +12,8 @@ export module models.platform;
 
 export namespace models {
 
-enum class PlatformSystem { Posix, Linux, BareMetal, Unknown };
-enum class PlatformRuntime { Unknown, Glibc, Newlib, Picolibc, None };
+enum class PlatformSystem { Posix, Linux, BareMetal, Wasi, Unknown };
+enum class PlatformRuntime { Unknown, Glibc, Newlib, Picolibc, None, WasiLibc };
 enum class LinkOwnership { Project, External };
 enum class PlatformResponsibility {
     ResetVector,

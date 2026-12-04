@@ -2,6 +2,7 @@
 mm: 1.1
 kind: test
 name: parse
+option: buildable-target yes
 use: mm.test
 use: mm.parse
 unit: tests/mm/parse/dialect.cpp
@@ -21,3 +22,9 @@ Cursor scanning for both dialects, Sink callback wiring, fragment
 production, operator tokenization, line-ending behavior, dollar/quote
 skipping, IoNumber detection, excluded-construct rejection, and error
 recovery.
+
+The suite opts back in to target lanes (`buildable-target yes`, overriding
+the `tests/mm` default). It is self-contained: it needs no platform provider,
+no file system, and no host directory, so any target with a runner can run
+it. It is the reference suite of the WASI command lanes, which cannot use
+`--target-host`.

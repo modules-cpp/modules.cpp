@@ -439,7 +439,9 @@ int compile_library(const Toolchain& toolchain, const LibraryDefinition& library
     }
 
     // The C++ flags carry the build's optimisation, debugging, and processor
-    // arguments, which C needs too; only the language standard is C++'s own.
+    // arguments, which C needs too. The language standard and the RTTI and
+    // exception switches are C++'s own: a C driver warns that they are unused,
+    // which -Werror turns into a failure.
     std::string flags;
     std::size_t at = 0;
     const auto& arguments = toolchain.compiler.arguments;
@@ -449,7 +451,10 @@ int compile_library(const Toolchain& toolchain, const LibraryDefinition& library
         auto end = arguments.find(' ', begin);
         if (end == std::string::npos) end = arguments.size();
         const auto word = arguments.substr(begin, end - begin);
-        if (!word.starts_with("-std=")) flags += " " + word;
+        const bool cxx_only = word.starts_with("-std=") || word == "-frtti" ||
+                              word == "-fno-rtti" || word == "-fexceptions" ||
+                              word == "-fno-exceptions" || word == "-fwasm-exceptions";
+        if (!cxx_only) flags += " " + word;
         at = end;
     }
 

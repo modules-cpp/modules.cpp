@@ -10,4 +10,5 @@ folder: arm-linux-gnueabihf
 folder: pico
 folder: m68k-linux-external
 folder: linux
+folder: wasi
 ---

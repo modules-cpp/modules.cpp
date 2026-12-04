@@ -98,7 +98,9 @@ bool write_toolchain_cmake(const std::filesystem::path& destination,
     }
 
     const std::string_view system_name =
-        platform.system == mm::configure::PlatformSystem::BareMetal ? "Generic" : "Linux";
+        platform.system == mm::configure::PlatformSystem::BareMetal ? "Generic"
+        : platform.system == mm::configure::PlatformSystem::Wasi    ? "WASI"
+                                                                    : "Linux";
 
     std::ostringstream out;
     out << "set(CMAKE_SYSTEM_NAME " << system_name << ")\n";

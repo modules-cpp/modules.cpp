@@ -26,6 +26,7 @@ std::string_view platform_system_name(PlatformSystem system) {
         case PlatformSystem::Posix: return "POSIX";
         case PlatformSystem::Linux: return "linux";
         case PlatformSystem::BareMetal: return "bare-metal";
+        case PlatformSystem::Wasi: return "wasi";
         case PlatformSystem::Unknown: return "unknown";
     }
     return "unknown";
@@ -38,6 +39,7 @@ std::string_view platform_runtime_name(PlatformRuntime runtime) {
         case PlatformRuntime::Newlib: return "newlib";
         case PlatformRuntime::Picolibc: return "picolibc";
         case PlatformRuntime::None: return "none";
+        case PlatformRuntime::WasiLibc: return "wasi-libc";
     }
     return "unknown";
 }
@@ -72,7 +74,11 @@ std::string normalized_target(std::string_view target) {
         fields.push_back(target.substr(start, next - start));
         start = next + 1;
     }
-    if (fields.size() < 4 || fields[1] != "unknown") return std::string(target);
+    // The WASI SDK drivers report a three-field triple, wasm32-unknown-wasipN;
+    // only that wasm32 spelling is collapsed among three-field triples, so
+    // every other three-field triple keeps its vendor field.
+    const bool wasm = fields.size() == 3 && fields[0] == "wasm32";
+    if ((fields.size() < 4 && !wasm) || fields[1] != "unknown") return std::string(target);
 
     std::string result;
     for (std::size_t i = 0; i < fields.size(); ++i) {
@@ -94,7 +100,15 @@ std::optional<PlatformSystem> target_system(std::string_view target) {
         return PlatformSystem::Linux;
     if (canonical == "arm-none-eabi" || canonical == "riscv32-pico-elf")
         return PlatformSystem::BareMetal;
+    // Preview 1 commands and Preview 2 components. Preview 3, the threads
+    // variant, and the retired unqualified wasm32-wasi are not supported.
+    if (canonical == "wasm32-wasip1" || canonical == "wasm32-wasip2")
+        return PlatformSystem::Wasi;
     return std::nullopt;
+}
+
+bool hosted_system(PlatformSystem system) {
+    return system == PlatformSystem::Linux || system == PlatformSystem::Wasi;
 }
 
 namespace {
@@ -535,6 +549,15 @@ std::optional<RunnerSettings> runner_profile(std::string_view profile,
             runner.prefix_arguments = {"-L", platform->runtime_prefix->string()};
         return runner;
     }
+    // A WASI command runs under Wasmtime with no directory grant and no host
+    // environment; the image is positional and guest arguments follow it.
+    if (profile == "wasmtime" && platform != nullptr &&
+        platform->system == PlatformSystem::Wasi) {
+        RunnerSettings runner;
+        runner.invocation = "wasmtime";
+        runner.prefix_arguments = {"run"};
+        return runner;
+    }
     if (platform == nullptr) return std::nullopt;
     const auto* machine_entry = find_runner_machine(profile, target, platform->machine);
     if (machine_entry == nullptr) return std::nullopt;
@@ -663,6 +686,47 @@ std::string_view compiler_workaround_flags(CompilerFamily family, std::string_vi
 std::string_view firmware_compile_flags(PlatformSystem system) {
     if (system != PlatformSystem::BareMetal) return {};
     return "-fno-exceptions -fno-rtti -fno-unwind-tables -fno-asynchronous-unwind-tables";
+}
+
+std::string_view wasi_compile_flags(PlatformSystem system) {
+    if (system != PlatformSystem::Wasi) return {};
+    return "-mcpu=lime1 -fno-exceptions -fno-rtti -fno-fast-math -ffp-contract=off";
+}
+
+std::string_view wasi_link_flags(PlatformSystem system) {
+    if (system != PlatformSystem::Wasi) return {};
+    return "--no-wasm-opt -Wl,--stack-first,-z,stack-size=65536";
+}
+
+std::string_view wasi_test_compile_flags() {
+    return "-fwasm-exceptions -mllvm -wasm-use-legacy-eh=false -fexceptions -frtti";
+}
+
+std::string_view wasi_test_link_flags() {
+    return "-fwasm-exceptions -Wl,--stack-first,-z,stack-size=1048576";
+}
+
+std::string wasi_test_link_arguments(std::string_view production_link_arguments) {
+    // One effective stack size per link: drop the production stack word and
+    // append the test's own. -lunwind is not here; it belongs after the
+    // objects, among the link inputs.
+    std::string result;
+    std::size_t at = 0;
+    while (at < production_link_arguments.size()) {
+        const auto begin = production_link_arguments.find_first_not_of(' ', at);
+        if (begin == std::string_view::npos) break;
+        auto end = production_link_arguments.find(' ', begin);
+        if (end == std::string_view::npos) end = production_link_arguments.size();
+        const auto word = production_link_arguments.substr(begin, end - begin);
+        if (!word.starts_with("-Wl,--stack-first,-z,stack-size=")) {
+            if (!result.empty()) result += ' ';
+            result += word;
+        }
+        at = end;
+    }
+    if (!result.empty()) result += ' ';
+    result += wasi_test_link_flags();
+    return result;
 }
 
 std::string_view target_diagnostic_flags(CompilerFamily family,

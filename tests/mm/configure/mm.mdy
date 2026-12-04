@@ -9,6 +9,7 @@ use: mm.test
 unit: tests/mm/configure/write_configuration.cpp
 unit: tests/mm/configure/options.cpp
 unit: tests/mm/configure/options_cli.cpp
+unit: tests/mm/configure/wasi.cpp
 unit: tests/main.cpp
 ---
 

@@ -20,8 +20,8 @@ export namespace mm::configure {
 enum class CompilerFamily { Gcc, Clang };
 enum class CompilerSelection { Host, Cross };
 enum class Build { Debug, Release };
-enum class PlatformSystem { Posix, Linux, BareMetal, Unknown };
-enum class PlatformRuntime { Unknown, Glibc, Newlib, Picolibc, None };
+enum class PlatformSystem { Posix, Linux, BareMetal, Wasi, Unknown };
+enum class PlatformRuntime { Unknown, Glibc, Newlib, Picolibc, None, WasiLibc };
 enum class Responsibility { ResetVector, InitialStack, MemoryLayout, RuntimeInit, Syscalls };
 
 [[nodiscard]] std::string_view platform_system_name(PlatformSystem system);
@@ -35,6 +35,11 @@ enum class Responsibility { ResetVector, InitialStack, MemoryLayout, RuntimeInit
 [[nodiscard]] bool same_target(std::string_view left, std::string_view right);
 
 [[nodiscard]] std::optional<PlatformSystem> target_system(std::string_view target);
+
+// A hosted system's C runtime and execution environment own startup, the
+// stack, memory layout, and system calls: Linux, and a WASI runtime. Bare
+// metal is the one system whose SDK and board supply those themselves.
+[[nodiscard]] bool hosted_system(PlatformSystem system);
 
 struct BuildDefaults {
     int optimize;
@@ -123,6 +128,26 @@ struct CompilerRequest {
 // exceptions and RTTI back on for its own builds, since mm.test reports a
 // failed expectation by throwing.
 [[nodiscard]] std::string_view firmware_compile_flags(PlatformSystem system);
+
+// Compile and link flags a WASI lane adds to every production build: the pinned lime1 WebAssembly feature set that the
+// SDK's prebuilt libraries already require, no exceptions or RTTI (the SDK
+// links its no-exception C++ libraries by default), no value-changing
+// floating-point optimization or contraction, and a 64 KiB shadow stack
+// placed first in linear memory. --no-wasm-opt keeps the link independent of
+// whatever wasm-opt happens to be on PATH: the SDK driver otherwise runs it
+// after an optimized link, and an older wasm-opt rejects the lime1 features.
+// Nothing on any other system.
+[[nodiscard]] std::string_view wasi_compile_flags(PlatformSystem system);
+[[nodiscard]] std::string_view wasi_link_flags(PlatformSystem system);
+
+// The test tool's WASI counterparts: mm.test reports a failed expectation by
+// throwing, which on WebAssembly needs the standard exception-handling
+// proposal (not Clang 23's legacy default) on every C++ unit of the test, the
+// unwinder at link time, and a larger shadow stack, which replaces the
+// production stack rather than adding a second one.
+[[nodiscard]] std::string_view wasi_test_compile_flags();
+[[nodiscard]] std::string_view wasi_test_link_flags();
+[[nodiscard]] std::string wasi_test_link_arguments(std::string_view production_link_arguments);
 
 // Compile flags that quiet a target's diagnostics carrying no information
 // for this project, and nothing otherwise. GCC on 32-bit ARM is the only

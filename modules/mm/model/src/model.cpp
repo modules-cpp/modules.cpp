@@ -1300,6 +1300,7 @@ models::PlatformSystem model_system(mm::configure::PlatformSystem value) {
         case Source::Posix: return Target::Posix;
         case Source::Linux: return Target::Linux;
         case Source::BareMetal: return Target::BareMetal;
+        case Source::Wasi: return Target::Wasi;
         case Source::Unknown: return Target::Unknown;
     }
     return Target::Unknown;
@@ -1314,6 +1315,7 @@ models::PlatformRuntime model_runtime(mm::configure::PlatformRuntime value) {
         case Source::Newlib: return Target::Newlib;
         case Source::Picolibc: return Target::Picolibc;
         case Source::None: return Target::None;
+        case Source::WasiLibc: return Target::WasiLibc;
     }
     return Target::Unknown;
 }

@@ -316,6 +316,7 @@ std::optional<mm::configure::PlatformSystem> parse_system(std::string_view value
     using S = mm::configure::PlatformSystem;
     if (value == "linux") return S::Linux;
     if (value == "bare-metal") return S::BareMetal;
+    if (value == "wasi") return S::Wasi;
     if (value == "unknown") return S::Unknown;
     return std::nullopt;
 }
@@ -327,6 +328,7 @@ std::optional<mm::configure::PlatformRuntime> parse_runtime(std::string_view val
     if (value == "newlib") return R::Newlib;
     if (value == "picolibc") return R::Picolibc;
     if (value == "none") return R::None;
+    if (value == "wasi-libc") return R::WasiLibc;
     return std::nullopt;
 }
 

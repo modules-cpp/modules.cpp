@@ -60,8 +60,8 @@ void repository_exposes_platform_definitions() {
     auto loaded = mm::model::Loaded::load(".", ok);
     const auto sdks = loaded.repository().sdks();
     const auto boards = loaded.repository().boards();
-    mm::test::expect(ok && sdks.size() == 9,
-                     "expected all nine SDK definitions from the manifest walk");
+    mm::test::expect(ok && sdks.size() == 10,
+                     "expected all ten SDK definitions from the manifest walk");
     mm::test::expect(boards.size() == 38,
                      "expected all thirty-eight board definitions from the manifest walk");
 

@@ -115,16 +115,32 @@ std::string link_flags(mm::configure::Build build, mm::configure::CompilerFamily
     return flags;
 }
 
-mm::configure::CompilerSettings compiler_settings(const mm::build::Toolchain& toolchain,
-                                                   mm::configure::Build build) {
+// A retained lane's flags are rebuilt from its platform's system, so a
+// reconfiguration of the other lane keeps the lane's system flags (firmware
+// or WASI) rather than dropping them.
+mm::configure::CompilerSettings compiler_settings(
+    const mm::build::Toolchain& toolchain, mm::configure::Build build,
+    mm::configure::PlatformSystem system = mm::configure::PlatformSystem::Posix) {
+    std::string compile = compile_flags(build, toolchain.family, toolchain.target,
+                                        toolchain.compiler.invocation);
+    std::string link = link_flags(build, toolchain.family, toolchain.target);
+    for (const auto extra : {mm::configure::firmware_compile_flags(system),
+                             mm::configure::wasi_compile_flags(system)}) {
+        if (extra.empty()) continue;
+        compile += ' ';
+        compile += extra;
+    }
+    if (const auto extra = mm::configure::wasi_link_flags(system); !extra.empty()) {
+        link += ' ';
+        link += extra;
+    }
     return {
         toolchain.family,
         toolchain.compiler.invocation,
         toolchain.target,
         "POSIX",
-        compile_flags(build, toolchain.family, toolchain.target,
-                      toolchain.compiler.invocation),
-        link_flags(build, toolchain.family, toolchain.target),
+        compile,
+        link,
         toolchain.c_compiler.invocation,
     };
 }
@@ -157,6 +173,30 @@ bool existing_directory(const std::optional<std::filesystem::path>& path) {
     if (!path) return true;
     std::error_code ec;
     return std::filesystem::is_directory(*path, ec) && !ec;
+}
+
+// A WASI lane's drivers must find their own sysroot and lane linker: the
+// command startup object resolves through the sysroot, and Preview 1 links
+// with wasm-ld while Preview 2 links components with wasm-component-ld. The
+// build archives nothing, so no archiver is required.
+bool verify_wasi_toolchain(std::string_view cxx, std::string_view target) {
+    const auto quoted = mm::build::shell_quote(std::filesystem::path(cxx));
+    std::string output;
+    std::error_code ec;
+    if (!run_driver_command(quoted + " -print-file-name=crt1-command.o", output) ||
+        !std::filesystem::is_regular_file(output, ec) || ec) {
+        std::cerr << "configure: " << cxx << " cannot find crt1-command.o in its sysroot\n";
+        return false;
+    }
+    const std::string linker = mm::configure::same_target(target, "wasm32-wasip2")
+                                   ? "wasm-component-ld"
+                                   : "wasm-ld";
+    if (!run_driver_command(quoted + " -print-prog-name=" + linker, output) ||
+        !available_program(output)) {
+        std::cerr << "configure: " << cxx << " cannot find its lane linker " << linker << "\n";
+        return false;
+    }
+    return true;
 }
 
 bool probe_specs(std::string_view compiler, std::string_view profile) {
@@ -417,9 +457,15 @@ int main(int argc, char** argv) {
         return mm::build::exit_usage;
     }
 
+    // A WASI target's only toolchain is the SDK's target-prefixed Clang, so
+    // it is the default there, ahead of the cross-GCC fallback.
+    const bool wasi_lane = target_lane &&
+                           mm::configure::target_system(target) ==
+                               mm::configure::PlatformSystem::Wasi;
     const std::string requested = compilers.empty()
-                                      ? (target_lane ? target + "-g++"
-                                                     : (apple_host() ? "clang++" : "gcc"))
+                                      ? (wasi_lane ? target + "-clang++"
+                                         : target_lane ? target + "-g++"
+                                                       : (apple_host() ? "clang++" : "gcc"))
                                       : compilers.front();
     const auto compiler = mm::configure::parse_compiler(requested);
     if (!compiler) {
@@ -535,6 +581,17 @@ int main(int argc, char** argv) {
             std::cerr << "configure: unsupported target platform: " << target << "\n";
             return mm::build::exit_usage;
         }
+        // A WASI command never runs natively on the build machine.
+        if (wasi_lane && options.seen("--target-host")) {
+            std::cerr << "configure: --target-host is not supported for WASI target "
+                      << target << "\n";
+            return mm::build::exit_usage;
+        }
+        if (wasi_lane && !runners.empty() && runners.front() == "native") {
+            std::cerr << "configure: runner native is not supported for WASI target " << target
+                      << "; use --runner wasmtime\n";
+            return mm::build::exit_usage;
+        }
         if (sdks.empty() && boards.empty()) {
             std::cerr << "configure: target " << target
                       << " requires --sdk or --board; compatible SDKs:";
@@ -575,7 +632,11 @@ int main(int argc, char** argv) {
         }
         settings.host_debugger = debugger_settings(existing.host_toolchain());
         if (const auto* cross = existing.cross_toolchain()) {
-            settings.cross = compiler_settings(*cross, *build);
+            const auto* retained_platform = existing.configured_target_platform();
+            settings.cross = compiler_settings(
+                *cross, *build,
+                retained_platform != nullptr ? retained_platform->system
+                                             : mm::configure::PlatformSystem::Posix);
             if (roots.managed_external) {
                 settings.cross->compile_flags = cross->compiler.arguments;
                 settings.cross->link_flags = cross->linker.arguments;
@@ -647,7 +708,24 @@ int main(int argc, char** argv) {
                       << (candidate.empty() ? "cannot derive candidate C driver for " + compiler->invocation : err)
                       << "\n";
             return mm::build::exit_manifest;
+        } else if (wasi_lane) {
+            std::cerr << "configure: WASI target " << target
+                      << " requires the SDK's paired C driver: "
+                      << (candidate.empty() ? "cannot derive one for " + compiler->invocation
+                                            : err)
+                      << "\n";
+            return mm::build::exit_manifest;
         }
+    }
+    if (wasi_lane) {
+        const auto probe = mm::configure::probe_compiler(compiler->invocation, run_driver_command);
+        if (!probe || !mm::configure::same_target(probe->target_triple, target)) {
+            std::cerr << "configure: compiler " << compiler->invocation << " targets "
+                      << (probe ? probe->target_triple : std::string("nothing it can report"))
+                      << ", not " << target << "\n";
+            return mm::build::exit_usage;
+        }
+        if (!verify_wasi_toolchain(compiler->invocation, target)) return mm::build::exit_manifest;
     }
 
     if (roots.managed_external && !has_configuration && target_lane && options.seen("--target-host")) {
@@ -680,12 +758,23 @@ int main(int argc, char** argv) {
         settings.target_has_host_capability = options.seen("--target-host");
         std::string cross_flags =
             compile_flags(*build, compiler->family, target, compiler->invocation);
+        std::string cross_link_flags = link_flags(*build, compiler->family, target);
         if (selected_platform) {
             if (const auto firmware =
                     mm::configure::firmware_compile_flags(selected_platform->system);
                 !firmware.empty()) {
                 cross_flags += ' ';
                 cross_flags += firmware;
+            }
+            if (const auto wasi = mm::configure::wasi_compile_flags(selected_platform->system);
+                !wasi.empty()) {
+                cross_flags += ' ';
+                cross_flags += wasi;
+            }
+            if (const auto wasi = mm::configure::wasi_link_flags(selected_platform->system);
+                !wasi.empty()) {
+                cross_link_flags += ' ';
+                cross_link_flags += wasi;
             }
         }
         settings.cross = mm::configure::CompilerSettings{
@@ -694,7 +783,7 @@ int main(int argc, char** argv) {
             target,
             "POSIX",
             cross_flags,
-            link_flags(*build, compiler->family, target),
+            cross_link_flags,
             c_driver,
         };
         settings.cross_runner.reset();

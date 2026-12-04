@@ -1,0 +1,20 @@
+---
+mm: 1.1
+kind: dir
+name: wasi-platform
+option: core no
+read-only: core
+folder: wasi-p1
+---
+
+# WASI platform
+
+The WebAssembly System Interface target. A WASI command runs under a WASI
+runtime, here Wasmtime, with no host filesystem access unless a run grants a
+directory. The tree is non-core, like `platforms/linux`, so core modules never
+depend on it; projects reach its providers only through SDK bindings.
+
+`wasi-p1` is the Preview 1 command lane, `wasm32-wasip1`. Platform providers
+for `mm.stdio`, `mm.fs.local`, and `mm.rtc` are bound as they are implemented;
+until then, a project that needs one of those interfaces is reported
+unavailable before compilation.

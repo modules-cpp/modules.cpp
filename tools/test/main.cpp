@@ -117,13 +117,24 @@ int main(int argc, char** argv) {
     // reports a failed expectation by throwing, so a test build turns both
     // back on.
     // Every module of a test is compiled here with these same flags, so the
-    // module interfaces agree.
-    auto toolchain = *toolchain_ptr;
-    if (toolchain.compiler.arguments.find("-fno-exceptions") != std::string::npos)
-        toolchain.compiler.arguments += " -fexceptions -frtti -funwind-tables";
-    const auto build_dir = *lane_directory / "tests" / name;
+    // module interfaces agree. The platform is resolved first: a WASI lane
+    // needs the standard WebAssembly exception-handling proposal, the
+    // unwinder, and a larger stack instead of the generic switches, and these
+    // are set before any module cache or provider is compiled.
     const auto* platform = target_lane ? configuration.configured_target_platform()
                                        : &configuration.host_platform();
+    auto toolchain = *toolchain_ptr;
+    const bool wasi_lane =
+        platform != nullptr && platform->system == mm::configure::PlatformSystem::Wasi;
+    if (wasi_lane) {
+        toolchain.compiler.arguments += ' ';
+        toolchain.compiler.arguments += mm::configure::wasi_test_compile_flags();
+        toolchain.linker.arguments =
+            mm::configure::wasi_test_link_arguments(toolchain.linker.arguments);
+    } else if (toolchain.compiler.arguments.find("-fno-exceptions") != std::string::npos) {
+        toolchain.compiler.arguments += " -fexceptions -frtti -funwind-tables";
+    }
+    const auto build_dir = *lane_directory / "tests" / name;
 
     auto project = mm::build::load_project(".", {.tool = "test", .warn_options = true});
     if (!project.ok) return mm::build::exit_manifest;
@@ -310,6 +321,8 @@ int main(int argc, char** argv) {
         if (!mm::build::library_link_inputs(".", project.libraries, tree, reached,
                                             link_inputs, "test"))
             return mm::build::exit_manifest;
+        // The WebAssembly unwinder, after the objects, for mm.test's throw.
+        if (wasi_lane) link_inputs.push_back("unwind");
         if (const int status =
                 mm::build::link(toolchain, objects, binary, link_inputs,
                                 &context);
