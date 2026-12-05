@@ -49,6 +49,8 @@ Status from(mm::stdio::Status s) {
         case mm::stdio::Status::Busy: return Status::Busy;
         case mm::stdio::Status::Timeout: return Status::Timeout;
         case mm::stdio::Status::TransportError: return Status::TransportError;
+        // Arduino's Serial has no end of input: available() stays 0.
+        case mm::stdio::Status::EndOfInput: return Status::Ok;
     }
     return Status::Unsupported;
 }
@@ -136,6 +138,9 @@ bool fill_ring() {
     const std::size_t space = ring_capacity - ring_count_;
     std::size_t read_count = 0;
     const auto status = console.read(std::span{temp, space}, read_count);
+    // The end of input is not a failure to Serial: nothing more arrives, and
+    // available() stays 0.
+    if (status == mm::stdio::Status::EndOfInput) return true;
     if (status != mm::stdio::Status::Ok) {
         record_failure(from(status), "Serial.read");
         return false;

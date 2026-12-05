@@ -11,7 +11,9 @@ enum class Status {
     NotInitialized,
     Busy,
     Timeout,
-    TransportError
+    TransportError,
+    // read only: the input has ended and nothing more will arrive. Sticky.
+    EndOfInput
 };
 
 }

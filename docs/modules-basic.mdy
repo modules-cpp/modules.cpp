@@ -69,10 +69,18 @@ bundled under the root `folder: tests`.
   found, and if the transport has not delivered it yet it keeps the same failed
   state and reports the honest stop; a sticky device error is reported unchanged
   and is not cleared; `status(stream)` reports the recorded failure unchanged.
-  An Ok read of zero bytes means "nothing ready yet", not an end-of-input:
-  the read reports `timeout`, retains the partial token or line across the
-  calls (a retry resumes it), and leaves the stream usable — a try-again stop
-  records no recoverable state, so the stream stays usable. Token reads stop
+  An Ok read of zero bytes means "nothing ready yet", not an end-of-input.
+  On a console that can wait (mm.stdio's `wait_readable`), the stream waits
+  up to `basic.config`'s `stdio_input_wait_ms` (1000; 0 never waits) and
+  reads again; on one that answers `Unsupported`, or when the wait ends
+  empty, the read reports `timeout`, retains the partial token or line across
+  the calls (a retry resumes it), and leaves the stream usable — a try-again
+  stop records no recoverable state. The transport's `EndOfInput` ends the
+  input after every byte before it has been read: a token or line already
+  begun completes with it (spec 18.4's last line with no `\n`), and the end
+  becomes the sticky `end_of_input` on the next read that finds nothing, or
+  at once for a read that had collected nothing; `clear_input` after a
+  format failure on the last line discards it and returns `ok`. Token reads stop
   before the trailing whitespace so `clear_input` discards only the bad line.
   Short writes are output failures — a transport that answers Ok with fewer
   bytes than asked for is reported as `io_error`, never as success. The
@@ -80,10 +88,7 @@ bundled under the root `folder: tests`.
   `basic::runtime::register_flush` at static-init time (so `fail()` never runs
   unflushed) and registers the §18.5 normal-exit output check via `std::atexit` —
   a flush failure at normal exit flushes `err`, writes an unbuffered diagnostic,
-  and exits with `output_error_status`. Note that the mm.stdio contract has no
-  terminal end-of-input signal — an empty read is "nothing ready yet", so the
-  adapter cannot report one and reports `timeout` instead; a device error is
-  the closest terminal state and is sticky.
+  and exits with `output_error_status`. A device error is sticky as well, as `io_error`.
 - `basic.files` (spec 22): `open`/`create`/`remove`/`exists` and the `File`
   resource (`is_open`, `read_line`, `write_line`, `read_byte`, `write_byte`,
   `close`) over mm.fs. The line discipline (a `\n` boundary, max path/line

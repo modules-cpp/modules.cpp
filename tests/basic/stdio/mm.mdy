@@ -5,6 +5,7 @@ name: stdio
 use: mm.test
 use: mm.stdio
 use: basic.stdio
+use: basic.config
 unit: tests/basic/stdio/stdio.cpp
 unit: tests/main.cpp
 ---

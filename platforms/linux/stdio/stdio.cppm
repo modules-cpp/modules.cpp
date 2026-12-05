@@ -6,6 +6,7 @@ module;
 #include <chrono>
 #include <csignal>
 #include <cstddef>
+#include <cstdint>
 #include <fcntl.h>
 #include <poll.h>
 #include <span>
@@ -156,28 +157,60 @@ public:
         if (!initialized_) return mm::stdio::Status::NotInitialized;
         if (input_lost_) return mm::stdio::Status::TransportError;
         // count changes only on Ok: every failure below leaves it untouched.
+        // An empty destination asks for nothing and cannot establish the end.
+        if (data.empty()) {
+            count = 0;
+            return mm::stdio::Status::Ok;
+        }
+        if (ended()) return mm::stdio::Status::EndOfInput;
         pollfd descriptor{STDIN_FILENO, POLLIN, 0};
         int ready;
         do ready = ::poll(&descriptor, 1, 0); while (ready < 0 && errno == EINTR);
         if (ready < 0) return mm::stdio::Status::TransportError;
-        if (descriptor.revents & (POLLHUP | POLLERR | POLLNVAL)) {
+        if (descriptor.revents & (POLLERR | POLLNVAL)) {
             input_lost_ = true;
             return mm::stdio::Status::TransportError;
         }
-        if (ready == 0 || !(descriptor.revents & POLLIN)) {
+        // A hang-up is not a loss: a writer that sent its last bytes and
+        // closed has left them queued, so the read below drains them, and
+        // only a read that returns nothing is the end of input.
+        if (ready == 0 || !(descriptor.revents & (POLLIN | POLLHUP))) {
             count = 0;
             return mm::stdio::Status::Ok;
         }
         ssize_t got;
         do got = ::read(STDIN_FILENO, data.data(), data.size());
         while (got < 0 && errno == EINTR);
-        if (got >= 0) { count = static_cast<std::size_t>(got); return mm::stdio::Status::Ok; }
+        if (got > 0) { count = static_cast<std::size_t>(got); return mm::stdio::Status::Ok; }
+        if (got == 0) {
+            end_input();
+            return mm::stdio::Status::EndOfInput;
+        }
         if (errno == EAGAIN || errno == EWOULDBLOCK) {
             count = 0;
             return mm::stdio::Status::Ok;
         }
         if (errno == EPIPE || errno == EIO || errno == EBADF) input_lost_ = true;
         return mm::stdio::Status::TransportError;
+    }
+
+    // poll on standard input. A hang-up counts as readable: the read it
+    // promises either drains what is queued or reports the end.
+    [[nodiscard]] mm::stdio::Status wait_readable(std::uint32_t timeout_ms) override {
+        if (!initialized_) return mm::stdio::Status::NotInitialized;
+        if (input_lost_ || ended()) return mm::stdio::Status::Ok;
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::milliseconds(timeout_ms);
+        while (true) {
+            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+                deadline - std::chrono::steady_clock::now());
+            pollfd descriptor{STDIN_FILENO, POLLIN, 0};
+            const int ready = ::poll(&descriptor, 1,
+                                     left.count() > 0 ? static_cast<int>(left.count()) : 0);
+            if (ready > 0) return mm::stdio::Status::Ok;
+            if (ready == 0) return mm::stdio::Status::Timeout;
+            if (errno != EINTR) return mm::stdio::Status::TransportError;
+        }
     }
 
     [[nodiscard]] mm::stdio::Status flush() override {
@@ -192,9 +225,33 @@ public:
     }
 
 private:
+    // The end of input belongs to the object standard input was when it
+    // ended: a descriptor redirected since then, as the tests do, starts
+    // fresh, the way Output follows a redirected standard output.
+    void end_input() {
+        struct stat now{};
+        ended_ = ::fstat(STDIN_FILENO, &now) == 0;
+        end_dev_ = now.st_dev;
+        end_ino_ = now.st_ino;
+        end_rdev_ = now.st_rdev;
+    }
+    [[nodiscard]] bool ended() {
+        if (!ended_) return false;
+        struct stat now{};
+        if (::fstat(STDIN_FILENO, &now) == 0 && now.st_dev == end_dev_ &&
+            now.st_ino == end_ino_ && now.st_rdev == end_rdev_)
+            return true;
+        ended_ = false;
+        return false;
+    }
+
     bool initialized_ = false;
     bool output_lost_ = false;
     bool input_lost_ = false;
+    bool ended_ = false;
+    dev_t end_dev_ = 0;
+    ino_t end_ino_ = 0;
+    dev_t end_rdev_ = 0;
     Output output_;
 };
 

@@ -29,6 +29,18 @@ answer for a transport that may have nobody on the other end.
 read with nothing available is Ok with a count of zero, as no contact is in
 mm.touch. Nothing waiting is an answer.
 
+The end of input is a different answer, EndOfInput: a read asking for at least
+one byte finds that nothing more will ever arrive. It comes only after every
+byte that arrived before the end has been read -- a writer that sends a last
+token and closes delivers the token first -- and it is sticky. A read into an
+empty span asks for nothing, so it answers Ok with zero and never establishes
+the end.
+
+wait_readable is an optional, bounded wait for read to have something to
+report: bytes, the end, or a failure. A console that can wait answers Ok or
+Timeout; one that cannot answers Unsupported, and its caller keeps polling
+read as before.
+
 connected is a query rather than a wait. A caller that wants to wait polls it
 and bounds the loop itself; putting a timeout here would push one policy onto
 every platform. A console that cannot tell whether anything is listening answers

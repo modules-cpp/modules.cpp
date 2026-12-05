@@ -3,6 +3,7 @@
 module;
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 
 export module mm.stdio:platform;
@@ -25,7 +26,20 @@ public:
     }
 
     // count zero is Ok: nothing waiting is an answer, not a failure.
+    // EndOfInput when a read asking for at least one byte finds the input
+    // ended -- every byte that arrived before the end has been delivered --
+    // and on every read after that. count changes only on Ok. A read into
+    // an empty span asks for nothing, answers Ok with count zero, and never
+    // establishes the end.
     [[nodiscard]] virtual Status read(std::span<std::byte>, std::size_t&) {
+        return Status::Unsupported;
+    }
+
+    // Waits at most timeout_ms for a read to have something to report:
+    // bytes, the end of input, or a failure. Ok means the next read will not
+    // be an idle one; Timeout means nothing came. A console that cannot wait
+    // answers Unsupported, and its caller falls back to polling read.
+    [[nodiscard]] virtual Status wait_readable(std::uint32_t /*timeout_ms*/) {
         return Status::Unsupported;
     }
 

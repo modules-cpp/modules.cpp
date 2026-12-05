@@ -1,0 +1,24 @@
+---
+mm: 1.1
+kind: test
+name: stdio-linux
+option: core no
+use: mm.test
+use: mm.stdio
+use: basic
+use: basic.stdio
+use: platform.linux.stdio
+unit: tests/basic/stdio-linux/stdio.cpp
+unit: tests/main.cpp
+---
+
+# basic.stdio over the Linux console
+
+basic.stdio's `in` over platform.linux.stdio and a real pipe on standard
+input, where tests/basic/stdio uses a stand-in console. The case that matters:
+a writer sends a last token and closes before the reader first polls. The
+hang-up must not discard the queued token -- Basic reads it, and only then
+the sticky end_of_input. A second case reads tokens delivered in fragments
+by a writer that pauses, which the console's wait carries across.
+
+It imports a platform module, so, like tests/mm/linux, it is not core.

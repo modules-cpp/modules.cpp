@@ -31,11 +31,13 @@ import mm.stdio;
 // - input functions return results and consume a bad token, while `>>`
 //   leaves `in` in a failed state until `clear_input`.
 // - a zero-byte Ok read from the transport is "nothing ready yet", not an
-//   end-of-input: the read reports timeout, keeps the partial token/line
-//   retained across calls, and leaves the stream usable, so a caller can
-//   retry once bytes arrive.  The transport has no end-of-input signal, so
-//   the adapter cannot report one — a device error is the closest terminal
-//   state and is sticky.
+//   end-of-input.  On a console that can wait, the stream waits up to
+//   basic::config::stdio_input_wait_ms and reads again; otherwise, or when
+//   the wait ends empty, the read reports timeout, keeps the partial
+//   token/line retained across calls, and leaves the stream usable.
+// - the transport's EndOfInput ends the input.  A token or line already
+//   begun completes with it; the end becomes the sticky end_of_input on the
+//   next read that finds nothing left, or at once when a read had nothing.
 
 export namespace basic::stdio {
 
@@ -45,6 +47,7 @@ export namespace basic::stdio {
 constexpr int output_buffer_capacity = 1024;
 constexpr int input_capacity = 1024;
 constexpr int remainder_capacity = basic::config::string_capacity;
+constexpr int input_wait_ms = basic::config::stdio_input_wait_ms;
 
 enum class StreamKind { out, err, in };
 
@@ -84,6 +87,10 @@ public:
     // flushes the console; `in` reports invalid_argument.
     [[nodiscard]] basic::Status flush();
 
+    // One byte of input.  end_of_input the first time the transport ends
+    // is not yet sticky -- a token or line already begun completes with it
+    // -- and the caller that has nothing to return makes it sticky with
+    // end_input().  Every later call reports the sticky end.
     basic::Status read_byte(char& c);
 
     StreamKind kind_;
@@ -129,6 +136,11 @@ private:
     // Retains the partial token/line so a retry resumes it after the
     // transport answers "nothing ready".
     void stash_partial_token(const basic::String& text);
+    // Records the sticky end_of_input and returns it.
+    basic::Status end_input();
+    // read_byte, with an end of input made sticky at once: for a read that
+    // has collected nothing it could complete.
+    basic::Status read_byte_or_end(char& c);
     bool ensure_initialized();
 
     // `out`'s buffer.
@@ -149,6 +161,8 @@ private:
     // follows (spec 18.4), kept as content otherwise.  Retained with the
     // partial line across a "nothing ready" stop.
     bool pending_cr_ = false;
+    // The transport reported EndOfInput; the pending bytes are all there is.
+    bool input_ended_ = false;
     enum class FailState { ok, format, sticky };
     FailState fail_state_ = FailState::ok;
     basic::Status sticky_status_ = basic::Status{};

@@ -4,6 +4,9 @@
 #include <chrono>
 #include <csignal>
 #include <cstddef>
+#include <cstring>
+#include <span>
+#include <string_view>
 #include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -180,24 +183,141 @@ void write_failure_leaves_written_alone() {
            "lost output stays lost, and still leaves written alone");
 }
 
-void read_failure_leaves_count_alone() {
-    // A fresh provider state is not reachable from the test, and the console
-    // above has recorded its output as lost; input is a separate record, so
-    // the read paths are still live.
+// A pipe whose writer has closed with nothing sent is an ordinary end of
+// input, not a lost transport: EndOfInput, with count left alone, and
+// sticky for that input.
+void an_empty_closed_pipe_is_the_end() {
     auto& console = mm::stdio::selected_console();
+    expect(console.initialize() == mm::stdio::Status::Ok, "console initializes");
     int ends[2]{};
     expect(::pipe(ends) == 0, "a pipe opens");
-    ::close(ends[1]);  // no writer: the read end reports hang-up
+    ::close(ends[1]);
     std::array<std::byte, 8> buffer{};
     std::size_t count = 77;
-    mm::stdio::Status status;
+    mm::stdio::Status first;
+    mm::stdio::Status second;
     {
         BorrowedDescriptor stdin_is_closed(STDIN_FILENO, ends[0]);
-        status = console.read(buffer, count);
+        first = console.read(buffer, count);
+        second = console.read(buffer, count);
     }
     ::close(ends[0]);
-    expect(status == mm::stdio::Status::TransportError && count == 77,
-           "a hung-up input is TransportError and count keeps its sentinel");
+    expect(first == mm::stdio::Status::EndOfInput && count == 77,
+           "an empty, closed pipe is EndOfInput and count keeps its sentinel");
+    expect(second == mm::stdio::Status::EndOfInput, "and the end is sticky");
+}
+
+// The regression: the writer sends a final token and closes before the
+// reader polls. The hang-up must not discard what is queued: the token is
+// read first, and only the read after it is the end.
+void a_final_token_is_read_before_the_end() {
+    auto& console = mm::stdio::selected_console();
+    expect(console.initialize() == mm::stdio::Status::Ok, "console initializes");
+    int ends[2]{};
+    expect(::pipe(ends) == 0, "a pipe opens");
+    constexpr std::string_view token = "42 final";
+    expect(::write(ends[1], token.data(), token.size()) ==
+               static_cast<ssize_t>(token.size()),
+           "the writer sends its last token");
+    ::close(ends[1]);
+    std::array<std::byte, 64> buffer{};
+    std::size_t count = 0;
+    std::size_t after = 77;
+    mm::stdio::Status read;
+    mm::stdio::Status end;
+    {
+        BorrowedDescriptor stdin_has_a_token(STDIN_FILENO, ends[0]);
+        read = console.read(buffer, count);
+        end = console.read(buffer, after);
+    }
+    ::close(ends[0]);
+    expect(read == mm::stdio::Status::Ok && count == token.size() &&
+               std::memcmp(buffer.data(), token.data(), token.size()) == 0,
+           "the queued token is read despite the hang-up");
+    expect(end == mm::stdio::Status::EndOfInput && after == 77, "then the end");
+}
+
+void an_empty_destination_cannot_establish_the_end() {
+    auto& console = mm::stdio::selected_console();
+    expect(console.initialize() == mm::stdio::Status::Ok, "console initializes");
+    int ends[2]{};
+    expect(::pipe(ends) == 0, "a pipe opens");
+    ::close(ends[1]);
+    std::array<std::byte, 8> buffer{};
+    std::size_t empty_count = 77;
+    std::size_t count = 77;
+    mm::stdio::Status empty;
+    mm::stdio::Status real;
+    {
+        BorrowedDescriptor stdin_is_closed(STDIN_FILENO, ends[0]);
+        empty = console.read(std::span<std::byte>{}, empty_count);
+        real = console.read(buffer, count);
+    }
+    ::close(ends[0]);
+    expect(empty == mm::stdio::Status::Ok && empty_count == 0,
+           "a read asking for nothing is Ok with nothing");
+    expect(real == mm::stdio::Status::EndOfInput,
+           "and the end is still there for a real read");
+}
+
+// A redirected standard input is a new input: an end recorded for the old
+// one does not carry over.
+void the_end_belongs_to_one_input() {
+    auto& console = mm::stdio::selected_console();
+    expect(console.initialize() == mm::stdio::Status::Ok, "console initializes");
+    int first[2]{};
+    int second[2]{};
+    expect(::pipe(first) == 0 && ::pipe(second) == 0, "two pipes open");
+    ::close(first[1]);
+    expect(::write(second[1], "x", 1) == 1, "the second pipe holds a byte");
+    std::array<std::byte, 8> buffer{};
+    std::size_t count = 0;
+    mm::stdio::Status ended;
+    mm::stdio::Status fresh;
+    {
+        BorrowedDescriptor stdin_is_first(STDIN_FILENO, first[0]);
+        ended = console.read(buffer, count);
+    }
+    {
+        BorrowedDescriptor stdin_is_second(STDIN_FILENO, second[0]);
+        fresh = console.read(buffer, count);
+    }
+    ::close(first[0]);
+    ::close(second[0]);
+    ::close(second[1]);
+    expect(ended == mm::stdio::Status::EndOfInput, "the first input ends");
+    expect(fresh == mm::stdio::Status::Ok && count == 1, "the second input reads its byte");
+}
+
+void waiting_reports_bytes_the_end_or_a_timeout() {
+    auto& console = mm::stdio::selected_console();
+    expect(console.initialize() == mm::stdio::Status::Ok, "console initializes");
+    int ends[2]{};
+    expect(::pipe(ends) == 0, "a pipe opens");
+    mm::stdio::Status idle;
+    mm::stdio::Status bytes;
+    mm::stdio::Status hung_up;
+    std::chrono::steady_clock::duration took{};
+    {
+        BorrowedDescriptor stdin_is_the_pipe(STDIN_FILENO, ends[0]);
+        const auto start = std::chrono::steady_clock::now();
+        idle = console.wait_readable(50);
+        took = std::chrono::steady_clock::now() - start;
+        expect(::write(ends[1], "y", 1) == 1, "a byte arrives");
+        bytes = console.wait_readable(1000);
+        std::array<std::byte, 8> buffer{};
+        std::size_t count = 0;
+        expect(console.read(buffer, count) == mm::stdio::Status::Ok && count == 1,
+               "and is read");
+        ::close(ends[1]);
+        hung_up = console.wait_readable(1000);
+    }
+    ::close(ends[0]);
+    expect(idle == mm::stdio::Status::Timeout && took >= std::chrono::milliseconds(45) &&
+               took < std::chrono::seconds(2),
+           "an idle pipe with a live writer times out at its bound");
+    expect(bytes == mm::stdio::Status::Ok, "a waiting byte is readable");
+    expect(hung_up == mm::stdio::Status::Ok, "a closed writer is readable: the end is ready");
 }
 
 void write_returns_when_the_reader_stops_reading() {
@@ -238,7 +358,13 @@ const mm::test::case_ cases[]{
     {"signals do not stretch the deadline", &write_returns_under_a_storm_of_signals},
     {"full socket does not block", &write_to_a_full_socket_returns},
     {"write failure preserves written", &write_failure_leaves_written_alone},
-    {"read failure preserves count", &read_failure_leaves_count_alone},
+    {"an empty closed pipe is the end", &an_empty_closed_pipe_is_the_end},
+    {"a final token is read before the end", &a_final_token_is_read_before_the_end},
+    {"an empty destination cannot establish the end",
+     &an_empty_destination_cannot_establish_the_end},
+    {"the end belongs to one input", &the_end_belongs_to_one_input},
+    {"waiting reports bytes, the end, or a timeout",
+     &waiting_reports_bytes_the_end_or_a_timeout},
 };
 const mm::test::registrar reg{"platform.linux.stdio", cases};
 

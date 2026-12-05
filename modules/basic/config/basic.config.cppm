@@ -61,6 +61,10 @@ constexpr int files_max_open = 8;
 constexpr int time_max_delay_ms = 1000;
 constexpr int time_max_wait_ms = 1000;
 
+// basic.stdio: how long one read of `in` waits for input, on a console that
+// can wait, before it reports timeout. 0 never waits.
+constexpr int stdio_input_wait_ms = 1000;
+
 // The configuration-load checks of spec 24.3 that a constant can carry.
 static_assert(level == 1 || level == 2, "level is 1 or 2");
 static_assert(termination_mode == termination_reporting ||
@@ -89,5 +93,7 @@ static_assert(array_elem_string >= string_capacity + 4 &&
 static_assert(files_max_open >= 1 && files_max_open <= 4096, "files_max_open range");
 static_assert(time_max_delay_ms >= 1 && time_max_delay_ms <= 60000, "time_max_delay_ms range");
 static_assert(time_max_wait_ms >= 1 && time_max_wait_ms <= 60000, "time_max_wait_ms range");
+static_assert(stdio_input_wait_ms >= 0 && stdio_input_wait_ms <= 60000,
+              "stdio_input_wait_ms range");
 
 }  // namespace basic::config

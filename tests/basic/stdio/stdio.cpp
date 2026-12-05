@@ -5,13 +5,16 @@
 // is what makes the stream discipline observable: overflow of the buffer,
 // a reader that stops reading, and a transport error are all visible.
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 import mm.stdio;
 import mm.test;
 import basic;
+import basic.config;
 import basic.stdio;
 
 namespace {
@@ -48,6 +51,12 @@ public:
     [[nodiscard]] mm::stdio::Status read(std::span<std::byte> data,
                                          std::size_t& count) override {
         if (!initialized) return mm::stdio::Status::NotInitialized;
+        // The contract: an empty request never establishes the end, and the
+        // end comes only once every queued byte has been read.
+        if (ended && !data.empty() && consumed == pending.size()) {
+            ++read_calls;
+            return mm::stdio::Status::EndOfInput;
+        }
         const auto available = pending.size() - consumed;
         auto take = data.size() < static_cast<std::size_t>(available)
                          ? data.size()
@@ -71,6 +80,26 @@ public:
         return mm::stdio::Status::Ok;
     }
 
+    // Unsupported unless a case scripts it: Deliver appends `later` (and
+    // ends the input when end_later is set) and answers Ok, as bytes
+    // arriving during the wait; Timeout answers Timeout.
+    enum class Wait { Unsupported, Deliver, Timeout };
+    [[nodiscard]] mm::stdio::Status wait_readable(std::uint32_t timeout_ms) override {
+        if (!initialized) return mm::stdio::Status::NotInitialized;
+        ++wait_calls;
+        last_wait_ms = timeout_ms;
+        switch (wait) {
+            case Wait::Unsupported: return mm::stdio::Status::Unsupported;
+            case Wait::Timeout: return mm::stdio::Status::Timeout;
+            case Wait::Deliver:
+                for (const char c : later) pending.push_back(static_cast<std::byte>(c));
+                later.clear();
+                if (end_later) ended = true;
+                return mm::stdio::Status::Ok;
+        }
+        return mm::stdio::Status::Unsupported;
+    }
+
     void reset() {
         initialized = false;
         capacity = 1024;
@@ -85,6 +114,12 @@ public:
         consumed = 0;
         flushes = 0;
         forced = mm::stdio::Status::Ok;
+        ended = false;
+        wait = Wait::Unsupported;
+        later.clear();
+        end_later = false;
+        wait_calls = 0;
+        last_wait_ms = 0;
     }
 
     bool initialized = false;
@@ -100,6 +135,12 @@ public:
     std::size_t consumed = 0;
     std::size_t flushes = 0;
     mm::stdio::Status forced = mm::stdio::Status::Ok;
+    bool ended = false;
+    Wait wait = Wait::Unsupported;
+    std::string later;
+    bool end_later = false;
+    std::size_t wait_calls = 0;
+    std::uint32_t last_wait_ms = 0;
 };
 
 StandConsole stand;
@@ -147,6 +188,8 @@ void constants_are_pinned() {
     expect(input_capacity == 1024, "input is 1024");
     static_assert(output_buffer_capacity == 1024);
     static_assert(input_capacity == 1024);
+    static_assert(input_wait_ms == basic::config::stdio_input_wait_ms);
+    expect(input_wait_ms == 1000, "an idle read waits up to 1000 ms where it can");
 }
 
 // ---------------------------------------------------------------------------
@@ -622,8 +665,164 @@ void the_oversized_token_path_preserves_the_following_line() {
     expect(next.value() == 42, "the oversized token was consumed — the next is 42");
 }
 
+// ---------------------------------------------------------------------------
+// the end of input
+// ---------------------------------------------------------------------------
+
+[[nodiscard]] std::string_view as_view(const basic::String& value) {
+    return std::string_view(basic::detail::data(value), value.length());
+}
+
+// The writer sent a last token and closed: the token is read whole, the
+// stream is still good, and only the read after it is the sticky end.
+void the_final_token_is_read_before_the_end() {
+    reset();
+    offer_bytes("41 42");
+    stand.ended = true;
+    const auto first = read_int(in);
+    const auto last = read_int(in);
+    expect(first.ok() && first.value() == 41 && last.ok() && last.value() == 42,
+           "both tokens are read, the last one ended by the end of input");
+    expect(ok(status(in)), "the stream is good after the final token");
+    const auto end = read_int(in);
+    expect(!end.ok() && end.status().code() == basic::StatusCode::end_of_input,
+           "the next read is end_of_input");
+    const auto again = read_word(in);
+    expect(!again.ok() && again.status().code() == basic::StatusCode::end_of_input &&
+               status(in).code() == basic::StatusCode::end_of_input,
+           "and the end is sticky");
+    expect(clear_input(in).code() == basic::StatusCode::end_of_input,
+           "clear_input reports it unchanged");
+}
+
+// The extraction form, which the input guard checks: the final token
+// validates, and the extraction after it fails with the sticky end.
+void the_final_extraction_succeeds_then_ends() {
+    reset();
+    offer_bytes("7");
+    stand.ended = true;
+    int value = 0;
+    in >> value;
+    expect(value == 7 && ok(status(in)), "the final token extracts and the stream is good");
+    int next = 3;
+    in >> next;
+    expect(next == 3 && status(in).code() == basic::StatusCode::end_of_input,
+           "the next extraction leaves its target and reports end_of_input");
+}
+
+void the_last_line_without_a_newline_is_a_line() {
+    reset();
+    offer_bytes("first\nlast");
+    stand.ended = true;
+    const auto first = read_line(in);
+    const auto last = read_line(in);
+    expect(first.ok() && as_view(first.value()) == "first", "the first line reads");
+    expect(last.ok() && as_view(last.value()) == "last", "the unterminated last line is a line");
+    const auto end = read_line(in);
+    expect(!end.ok() && end.status().code() == basic::StatusCode::end_of_input,
+           "with nothing left, read_line is end_of_input");
+}
+
+void a_lone_carriage_return_at_the_end_is_content() {
+    reset();
+    offer_bytes("x\r");
+    stand.ended = true;
+    const auto line = read_line(in);
+    expect(line.ok() && as_view(line.value()) == "x\r",
+           "a \\r with no \\n after it, at the end, stays in the line");
+}
+
+void an_empty_input_ends_at_once() {
+    reset();
+    offer_bytes("");
+    stand.ended = true;
+    const auto result = read_char(in);
+    expect(!result.ok() && result.status().code() == basic::StatusCode::end_of_input &&
+               status(in).code() == basic::StatusCode::end_of_input,
+           "a read with nothing at all is the sticky end straight away");
+}
+
+// Fragments: a partial token kept across an idle read, finished by bytes
+// and the end arriving later.
+void a_partial_token_survives_an_idle_read_and_ends_whole() {
+    reset();
+    offer_bytes("4");
+    const auto idle = read_int(in);
+    expect(!idle.ok() && idle.status().code() == basic::StatusCode::timeout && ok(status(in)),
+           "an idle read is a try-again that keeps the stream good");
+    offer_more_bytes("2");
+    stand.ended = true;
+    const auto whole = read_int(in);
+    expect(whole.ok() && whole.value() == 42, "the token resumes and the end completes it");
+    expect(read_int(in).status().code() == basic::StatusCode::end_of_input, "then the end");
+}
+
+void recovery_on_the_last_line_completes_at_the_end() {
+    reset();
+    offer_bytes("x tail");
+    stand.ended = true;
+    int value = 0;
+    in >> value;
+    expect(status(in).code() == basic::StatusCode::format, "a bad token sets the format state");
+    expect(clear_input(in).ok() && ok(status(in)),
+           "clear_input discards the rest of the last line and clears it");
+    expect(read_word(in).status().code() == basic::StatusCode::end_of_input,
+           "and the next read is the end");
+}
+
+// ---------------------------------------------------------------------------
+// waiting
+// ---------------------------------------------------------------------------
+
+void a_console_that_can_wait_is_waited_for() {
+    reset();
+    stand.wait = StandConsole::Wait::Deliver;
+    stand.later = "123 ";
+    const auto result = read_int(in);
+    expect(result.ok() && result.value() == 123,
+           "an idle read waits once, then reads what arrived");
+    expect(stand.wait_calls == 1 && stand.last_wait_ms == 1000,
+           "one wait, bounded by stdio_input_wait_ms");
+}
+
+void a_wait_that_ends_empty_is_a_try_again() {
+    reset();
+    offer_bytes("5");
+    stand.wait = StandConsole::Wait::Timeout;
+    const auto result = read_int(in);
+    expect(!result.ok() && result.status().code() == basic::StatusCode::timeout &&
+               ok(status(in)),
+           "a wait that ends empty is the same try-again");
+    stand.wait = StandConsole::Wait::Deliver;
+    stand.later = "6";
+    stand.end_later = true;
+    const auto whole = read_int(in);
+    expect(whole.ok() && whole.value() == 56,
+           "the partial token survives, and the end during a wait completes it");
+}
+
+void a_console_that_cannot_wait_falls_back() {
+    reset();
+    offer_bytes("");
+    const auto result = read_int(in);
+    expect(!result.ok() && result.status().code() == basic::StatusCode::timeout &&
+               stand.wait_calls == 1,
+           "Unsupported from the wait keeps the timeout fallback");
+}
+
 const mm::test::case_ cases[] = {
     {"the constants are pinned", &constants_are_pinned},
+    {"the final token is read before the end", &the_final_token_is_read_before_the_end},
+    {"the final extraction succeeds, then ends", &the_final_extraction_succeeds_then_ends},
+    {"the last line without a newline is a line", &the_last_line_without_a_newline_is_a_line},
+    {"a lone carriage return at the end is content", &a_lone_carriage_return_at_the_end_is_content},
+    {"an empty input ends at once", &an_empty_input_ends_at_once},
+    {"a partial token survives an idle read and ends whole",
+     &a_partial_token_survives_an_idle_read_and_ends_whole},
+    {"recovery on the last line completes at the end", &recovery_on_the_last_line_completes_at_the_end},
+    {"a console that can wait is waited for", &a_console_that_can_wait_is_waited_for},
+    {"a wait that ends empty is a try-again", &a_wait_that_ends_empty_is_a_try_again},
+    {"a console that cannot wait falls back", &a_console_that_cannot_wait_falls_back},
     {"every is_space character separates tokens", &every_is_space_character_separates_tokens},
     {"read_line removes a carriage return before the newline", &read_line_removes_a_carriage_return},
     {"a literal inserts its full extent", &a_literal_inserts_its_full_extent},

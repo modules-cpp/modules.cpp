@@ -191,6 +191,11 @@ void provider(CommandContext& context, CommandResult& result,
             result.error = Status::ReadError;
             diagnostic(context, "mcu: transport error\n");
             return;
+        case mm::stdio::Status::EndOfInput:
+            result.status = 74;
+            result.error = Status::ReadError;
+            diagnostic(context, "mcu: end of input\n");
+            return;
     }
 }
 
