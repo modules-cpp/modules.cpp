@@ -5,7 +5,10 @@ name: wasi-platform
 option: core no
 read-only: core
 folder: wasi-p1
+folder: wasi-p2
 folder: fs
+folder: fs-p1
+folder: fs-p2
 folder: stdio
 folder: rtc
 ---
@@ -17,8 +20,12 @@ runtime, here Wasmtime, with no host filesystem access unless a run grants a
 directory. The tree is non-core, like `platforms/linux`, so core modules never
 depend on it; projects reach its providers only through SDK bindings.
 
-`wasi-p1` is the Preview 1 command lane, `wasm32-wasip1`. `fs` is
-`platform.wasi.fs`, the `mm.fs.local` provider over a run's "." grant.
+`wasi-p1` is the Preview 1 command lane, `wasm32-wasip1`, and `wasi-p2` the
+Preview 2 component lane, `wasm32-wasip2`; both share these providers. `fs`
+is `platform.wasi.fs`, the shared `mm.fs.local` implementation over a run's "."
+grant, and
+`fs-p1` and `fs-p2` are the providers each SDK binds: platform.wasi.fs's
+provider with that preview's grant check.
 `stdio` is `platform.wasi.stdio`, the console over standard input and
 output. `rtc` is `platform.wasi.rtc`, the read-only wall clock. A project that
 needs any other platform interface is reported unavailable before

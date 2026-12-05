@@ -13,22 +13,29 @@ option: buildable-host no
 
 # platform.wasi.fs
 
-mm.fs.local on WASI Preview 1: the directory a run grants as the guest's
-working directory, ".", as an mm.fs volume. The volume is mm.fs.directory's
+mm.fs.local on WASI: the directory a run grants as the guest's working
+directory, ".", as an mm.fs volume. The volume is mm.fs.directory's
 DirectoryVolume with containment on; this module supplies the WASI half of
-it and decides whether the volume may be written.
+it -- the error table and the metadata -- and GrantedLocal, the provider
+class. It is not a provider itself: platform.wasi.fs.p1 and
+platform.wasi.fs.p2, which the wasi-p1 and wasi-p2 SDKs bind, each hold one
+GrantedLocal with their preview's grant check and register it. A provider an
+SDK declares is unavailable on the lanes that do not select it, so the shared
+code lives here, where both can use it.
 
 A run with no "." grant has no local storage, and mount answers NotFound,
 which a program treats as "skip". mm.fs.native stays unbound: a WASI guest
 names no host path, so it has no arbitrary host directory to mount.
 
 Write access comes from the grant and from what the runtime answers. At
-mount, the grant's rights are read with fd_fdstat_get; a grant without the
-rights to create files or to write them mounts read-only. After that, a
-refusal is mapped from WASI's error constants: EACCES, EROFS, and
-ENOTCAPABLE are ReadOnly, and EPERM -- what a lookup escaping the grant
-answers -- is NotFound, as a path outside the root is on every directory
-volume. ENOSYS, which space answers, is Unsupported.
+mount, a preview that can read the grant's rights does: Preview 1's check
+reads them with fd_fdstat_get, and a grant without the rights to create files
+or to write them mounts read-only. Preview 2's libc has no rights call, so
+there the grant is taken as writable. After that, a refusal is mapped from
+WASI's error constants: EACCES, EROFS, and ENOTCAPABLE are ReadOnly, and EPERM
+-- what a lookup escaping the grant answers -- is NotFound, as a path outside
+the root is on every directory volume. ENOSYS, which space answers, is
+Unsupported.
 
 A file's time comes from std::chrono::file_clock::to_sys; libc++ has no
 clock_cast. WASI reports no owner permission bits, so read_only in a Stat is

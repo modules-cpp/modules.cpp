@@ -191,7 +191,8 @@ linux-x86_64   platform.linux.fs          platform.linux.fs  platform.linux.fs.l
 linux-aarch64  platform.linux.fs          platform.linux.fs  platform.linux.fs.littlefs platform.linux.fs.fat
 pico-arm       platform.pico.fs.littlefs  (none)             platform.pico.fs.littlefs  platform.pico.fs.fat
 pico-riscv     platform.pico.fs.littlefs  (none)             platform.pico.fs.littlefs  platform.pico.fs.fat
-wasi-p1        platform.wasi.fs           (none)             (none)                     (none)
+wasi-p1        platform.wasi.fs.p1        (none)             (none)                     (none)
+wasi-p2        platform.wasi.fs.p2        (none)             (none)                     (none)
 Closing fence
 
 # The directory volume: mm.fs.directory
@@ -214,15 +215,20 @@ BadArgument, and the position is unchanged.
 
 # The WASI provider
 
-platform.wasi.fs binds mm.fs.local on wasi-p1 to mm.fs.directory's volume
-over the run's "." grant, which the guest sees as "/", with containment on.
+platform.wasi.fs is mm.fs.local over the run's "." grant, which the guest
+sees as "/", on mm.fs.directory's volume with containment on. The SDKs bind
+thin providers that hold its GrantedLocal: platform.wasi.fs.p1 on wasi-p1,
+which reads the grant's rights, and platform.wasi.fs.p2 on wasi-p2, whose libc
+has no rights call.
 
 - No "." grant is NotFound: the program has no local storage and skips.
   ./run --target --private-volume grants an empty one; a test's fixture:
   declarations grant one holding the fixtures.
-- Write access comes from the grant's rights, read with fd_fdstat_get at
-  mount -- path_create_file on the directory and fd_write inherited -- and
-  then from operation results: EACCES, EROFS, and ENOTCAPABLE are ReadOnly.
+- Write access comes from the grant's rights where the preview can read
+  them -- Preview 1's fd_fdstat_get at mount, path_create_file on the
+  directory and fd_write inherited -- and then from operation results:
+  EACCES, EROFS, and ENOTCAPABLE are ReadOnly. Preview 2 takes the grant as
+  writable and relies on the results alone.
 - EPERM, which the runtime answers for a lookup that would leave the grant
   (through a link, since mm.fs has already removed ".."), is NotFound.
 - space answers ENOSYS, which is Unsupported.

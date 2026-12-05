@@ -1,0 +1,34 @@
+---
+mm: 1.2
+kind: sdk
+name: wasi-p2
+target: wasm32-wasip2
+compiler-family: clang
+runtime: wasi-libc
+platform-provider: mm.fs.local platform.wasi.fs.p2
+platform-provider: mm.stdio platform.wasi.stdio
+platform-provider: mm.rtc platform.wasi.rtc
+---
+
+# wasi-p2
+
+The WASI Preview 2 command SDK: `wasm32-wasip2` built with the wasi-sdk
+target-prefixed Clang drivers (`wasm32-wasip2-clang++` and
+`wasm32-wasip2-clang`), linked by `wasm-component-ld` into a component that
+exports `wasi:cli/run`, and run with `wasmtime run`. The drivers find their own
+sysroot, so this manifest names no host path; put the SDK's `bin` directory on
+the tool search path, as `test-wasm32-wasip2.sh` does.
+
+```sh
+./configure --target wasm32-wasip2 --sdk wasi-p2 --runner wasmtime
+```
+
+The providers are Preview 1's, with one difference: Preview 2's libc has no
+call for a directory grant's rights, so `mm.fs.local` is bound to
+`platform.wasi.fs.p2`, which takes the grant as writable and maps a refused
+write to ReadOnly from the operation's result. `mm.stdio` is
+`platform.wasi.stdio` and `mm.rtc` is `platform.wasi.rtc`. A reader that goes
+away answers EPIPE here rather than EIO; both are lost output.
+
+A Preview 2 command reports every nonzero return from `main` as 1;
+`std::_Exit` keeps the status, 0 to 255.

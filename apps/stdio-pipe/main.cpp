@@ -1,6 +1,7 @@
 // Pawel Wodnicki (C) 2026
 // 32bitmicro LLC (C) 2026
 #include <array>
+#include <cstdlib>
 #include <cstddef>
 #include <cstring>
 #include <span>
@@ -73,7 +74,9 @@ int flood(unsigned long total) {
 int main(int argc, char** argv) {
     if (argc >= 2 && std::strcmp(argv[1], "tokens") == 0) return tokens();
     unsigned long total = 0;
+    // flood's statuses are what the host checks, and a WASI Preview 2 command
+    // reports every nonzero return from main as 1; std::_Exit keeps them.
     if (argc >= 3 && std::strcmp(argv[1], "flood") == 0 && parse_count(argv[2], total))
-        return flood(total);
+        std::_Exit(flood(total));
     return 2;
 }

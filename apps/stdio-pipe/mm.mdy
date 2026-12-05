@@ -24,7 +24,8 @@ It exits 0 when every byte was accepted and flush succeeds. When the reader
 goes away it checks that a second write and flush fail the same way -- lost
 output stays lost -- and exits 74, or 75 if they did not. A short write is
 reported as 76: a console that cannot bound its writes, as on WASI, must
-never answer with one.
+never answer with one. flood ends with std::_Exit, because a WASI Preview 2
+command reports every nonzero return from main as 1.
 
 Exit codes:
 

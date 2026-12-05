@@ -5,7 +5,7 @@ name: wasi-p1
 target: wasm32-wasip1
 compiler-family: clang
 runtime: wasi-libc
-platform-provider: mm.fs.local platform.wasi.fs
+platform-provider: mm.fs.local platform.wasi.fs.p1
 platform-provider: mm.stdio platform.wasi.stdio
 platform-provider: mm.rtc platform.wasi.rtc
 ---
@@ -23,7 +23,8 @@ path, as `test-wasm32-wasip1.sh` does.
 ./configure --target wasm32-wasip1 --sdk wasi-p1 --runner wasmtime
 ```
 
-`mm.fs.local` is bound to `platform.wasi.fs`, the run's "." grant:
+`mm.fs.local` is bound to `platform.wasi.fs.p1`, the run's "." grant with
+its Preview 1 rights read at mount:
 `./run --target --private-volume` supplies one, and a test's `fixture:`
 declarations stage one. Ordinary commands and self-contained tests run with
 no directory grant, and `mm.fs.local` then answers NotFound. `mm.fs.native`

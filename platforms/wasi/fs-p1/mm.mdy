@@ -1,0 +1,17 @@
+---
+mm: 1.2
+kind: module
+name: wasi-fs-p1
+module: platform.wasi.fs.p1
+use: mm.fs.local
+use: platform.wasi.fs
+file: fs.cppm
+option: buildable-host no
+---
+
+# platform.wasi.fs.p1
+
+mm.fs.local on WASI Preview 1, which the wasi-p1 SDK binds: one
+platform.wasi.fs GrantedLocal, registered, whose grant check reads the
+grant's rights with fd_fdstat_get. A grant without the rights to create files
+or to write them mounts read-only. Everything else is platform.wasi.fs.

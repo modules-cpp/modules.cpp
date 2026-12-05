@@ -1,0 +1,18 @@
+---
+mm: 1.2
+kind: module
+name: wasi-fs-p2
+module: platform.wasi.fs.p2
+use: mm.fs.local
+use: platform.wasi.fs
+file: fs.cppm
+option: buildable-host no
+---
+
+# platform.wasi.fs.p2
+
+mm.fs.local on WASI Preview 2, which the wasi-p2 SDK binds: one
+platform.wasi.fs GrantedLocal, registered, with no grant check. Preview 2's
+libc has no call for a directory grant's rights, so the grant is taken as
+writable, and a write the runtime refuses answers ReadOnly from its own
+result. Everything else is platform.wasi.fs.

@@ -8,7 +8,6 @@ module;
 #include <cstdint>
 #include <filesystem>
 #include <system_error>
-#include <wasi/api.h>
 #include <wasi/libc-find-relpath.h>
 
 module platform.wasi.fs;
@@ -47,13 +46,12 @@ mm::fs::Status status_of(std::error_code error) {
 }
 
 bool writable_rights(std::uint64_t base, std::uint64_t inheriting) {
-    return (base & __WASI_RIGHTS_PATH_CREATE_FILE) != 0 &&
-           (inheriting & __WASI_RIGHTS_FD_WRITE) != 0;
+    return (base & right_path_create_file) != 0 && (inheriting & right_fd_write) != 0;
 }
 
 }  // namespace platform::wasi::fs_testing
 
-namespace platform::wasi::fs_provider {
+namespace platform::wasi::fs {
 
 namespace {
 
@@ -73,38 +71,34 @@ void metadata(const std::filesystem::path& full, const std::filesystem::file_sta
     stat.modified = seconds > 0 ? static_cast<std::uint64_t>(seconds) : 0;
 }
 
-}  // namespace
-
 const mm::fs::directory::Host host{&status_of, &metadata};
+
+}  // namespace
 
 // The run's "." grant, found the way wasi-libc resolves a relative path.
 // No grant is NotFound: the program has no local storage. The guest sees
 // the grant as its working directory, "/".
-Status LocalProvider::attach(const mm::fs::local::Options& options, mm::fs::Volume*& attached) {
-    if (volume.in_use()) return Status::TooMany;
+Status GrantedLocal::attach(const mm::fs::local::Options& options, mm::fs::Volume*& attached) {
+    if (volume_.in_use()) return Status::TooMany;
     const char* prefix = nullptr;
     char relative_buffer[8] = {};
     char* relative = relative_buffer;
     const int grant =
         __wasilibc_find_relpath(".", &prefix, &relative, sizeof relative_buffer);
     if (grant < 0) return Status::NotFound;
-    __wasi_fdstat_t rights{};
-    if (__wasi_fd_fdstat_get(static_cast<__wasi_fd_t>(grant), &rights) != __WASI_ERRNO_SUCCESS)
-        return Status::TransportError;
-    const bool writable =
-        fs_testing::writable_rights(rights.fs_rights_base, rights.fs_rights_inheriting);
+    const bool writable = check_ == nullptr || check_(grant);
     std::error_code error;
     const auto root = std::filesystem::current_path(error);
     if (error) return status_of(error);
-    const auto status = volume.attach(root, options.read_only || !writable, true, host);
-    if (status == Status::Ok) attached = &volume;
+    const auto status = volume_.attach(root, options.read_only || !writable, true, host);
+    if (status == Status::Ok) attached = &volume_;
     return status;
 }
 
-Status LocalProvider::detach(mm::fs::Volume& attached) {
-    if (&attached != &volume || !volume.in_use()) return Status::BadArgument;
-    volume.detach();
+Status GrantedLocal::detach(mm::fs::Volume& attached) {
+    if (&attached != &volume_ || !volume_.in_use()) return Status::BadArgument;
+    volume_.detach();
     return Status::Ok;
 }
 
-}  // namespace platform::wasi::fs_provider
+}  // namespace platform::wasi::fs
