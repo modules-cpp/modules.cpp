@@ -2,6 +2,7 @@
 // 32bitmicro LLC (C) 2026
 import mm.test;
 import basic;
+import basic.runtime;
 
 namespace {
 
@@ -25,7 +26,7 @@ void the_constants_are_pinned() {
     expect(int_max == 2147483647, "int_max is 2147483647");
     expect(runtime_error_status == 70, "runtime_error_status is 70");
     expect(output_error_status == 74, "output_error_status is 74");
-    expect(runtime_error_status == basic::runtime_error_status,
+    expect(basic::runtime_error_status == basic::runtime::runtime_error_status,
            "runtime status is carried from basic.runtime");
 }
 

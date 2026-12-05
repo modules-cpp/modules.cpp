@@ -3,6 +3,7 @@ mm: 1.1
 kind: test
 name: stdio-linux
 option: core no
+option: buildable-target no
 use: mm.test
 use: mm.stdio
 use: basic
@@ -21,4 +22,6 @@ hang-up must not discard the queued token -- Basic reads it, and only then
 the sticky end_of_input. A second case reads tokens delivered in fragments
 by a writer that pauses, which the console's wait carries across.
 
-It imports a platform module, so, like tests/mm/linux, it is not core.
+It imports a platform module, so, like tests/mm/linux, it is not core, and
+it runs on the host lane only (`buildable-target no`): another target links
+its own console, not this one.

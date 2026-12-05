@@ -150,6 +150,9 @@ void functions_return_ieee_values() {
 
 void float_streams_through_stdio() {
     using namespace basic::stdio;
+    // Reselected here: a lane that binds a console provider registers it at
+    // static initialization too, in an order a test may not rely on.
+    mm::stdio::set_console(stand);
     stand.accepted.clear();
     out << 2.5f << " " << basic::math::FloatResult{1.0e20f} << " "
         << basic::math::FloatResult{basic::failure(basic::StatusCode::range)};

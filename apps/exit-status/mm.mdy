@@ -1,0 +1,16 @@
+---
+mm: 1.2
+kind: app
+name: exit-status
+file: main.cpp
+---
+
+# exit-status
+
+A portable program that ends with the status it is given, for measuring what
+a lane's runner reports to the host. It uses no module and no provider.
+
+exit-status return N returns N from main; exit-status exit N calls
+std::_Exit(N). N is 0 to 255. A missing or malformed argument returns 99.
+test-wasm32-wasip1.sh runs it for 0, 1, 70, 74, 125, 126, and 255 both ways
+and compares the host statuses with the lane's documented mapping.

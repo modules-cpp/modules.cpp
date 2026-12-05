@@ -1,0 +1,116 @@
+name: build-wasi
+
+# The WASI command lanes (drafts/plan-wasi-target.mdy steps 7-8).
+# Each build runs in its own job: the native tools are bootstrapped and their
+# host regression suites run, then test-wasm32-wasip1.sh builds and runs the
+# wasm32-wasip1 lane with pinned, checksum-verified tools and leaves a report.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Pinned tools. The arm64 runner matches the toolchain the gate was
+  # qualified with; each archive is checked against its SHA-256 before use.
+  WASI_SDK_URL: https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-arm64-linux.tar.gz
+  WASI_SDK_SHA256: f7e243dff54d60bcc576e94d6166b69f410f2500ae4a9ceef34315be10e77971
+  WASI_SDK_DIR: wasi-sdk-34.0-arm64-linux
+  WASMTIME_URL: https://github.com/bytecodealliance/wasmtime/releases/download/v49.0.3/wasmtime-v49.0.3-aarch64-linux.tar.xz
+  WASMTIME_SHA256: 880fcb026da88ad7fc1713d572b0d03d139758b7da96cd3cb8c9cbf847a521df
+  WASMTIME_DIR: wasmtime-v49.0.3-aarch64-linux
+  WABT_URL: https://github.com/WebAssembly/wabt/releases/download/1.0.42/wabt-1.0.42-linux-arm64.tar.gz
+  WABT_SHA256: a7632c1cc66f70886441842ecf5a2ffa91a98c79e026059458451234ad013ea8
+  WABT_DIR: wabt-1.0.42
+
+jobs:
+  wasip1:
+    name: wasm32-wasip1 (${{ matrix.build }})
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [debug, release]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # As build-ubuntu.yml: GCC 15 for the native tools (GCC 14 ICEs on this
+      # codebase), cppcheck for tests/mm/configure and ./check.sh, and
+      # libusb for tests/mm/linux.
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          if ! apt-cache show g++-15 2>/dev/null | grep -qx 'Package: g++-15'; then
+            sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
+            sudo apt-get update
+          fi
+          sudo apt-get install -y g++-15 cppcheck libusb-1.0-0-dev
+          sudo update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-15 100
+          sudo update-alternatives --install /usr/bin/c++ c++ /usr/bin/g++-15 100
+          test "$(c++ -dumpversion)" = "$(g++ -dumpversion)"
+
+      - name: Fetch pinned WASI tools
+        run: |
+          set -eu
+          tools="$RUNNER_TEMP/wasi"
+          mkdir -p "$tools"
+          cd "$tools"
+          fetch() {
+            curl -fsSL --retry 3 -o "$2" "$1"
+            echo "$3  $2" | sha256sum -c -
+          }
+          fetch "$WASI_SDK_URL" wasi-sdk.tar.gz "$WASI_SDK_SHA256"
+          fetch "$WASMTIME_URL" wasmtime.tar.xz "$WASMTIME_SHA256"
+          fetch "$WABT_URL" wabt.tar.gz "$WABT_SHA256"
+          tar -xzf wasi-sdk.tar.gz
+          tar -xJf wasmtime.tar.xz
+          tar -xzf wabt.tar.gz
+          echo "MM_WASI_SDK=$tools/$WASI_SDK_DIR" >> "$GITHUB_ENV"
+          echo "WASMTIME=$tools/$WASMTIME_DIR/wasmtime" >> "$GITHUB_ENV"
+          echo "MM_WABT=$tools/$WABT_DIR/bin" >> "$GITHUB_ENV"
+          "$tools/$WASMTIME_DIR/wasmtime" --version
+          cat "$tools/$WASI_SDK_DIR/VERSION"
+
+      - name: Vendor Linux littlefs and FatFs
+        run: |
+          sh platforms/linux/littlefs/vendor.sh
+          sh platforms/linux/fatfs/vendor.sh
+
+      - name: Bootstrap from source
+        run: ./bootstrap.sh
+
+      - name: Configure the host
+        run: ./configure --host --compiler gcc-15 --build ${{ matrix.build }}
+
+      - name: Build the native tools
+        run: ./build.sh
+
+      # The host suites the WASI work changed: configure and the runner
+      # policy, the filesystem and its Linux provider, the console contract
+      # and Basic's input over it.
+      - name: Host regression suites
+        run: |
+          set -eu
+          for suite in tests/mm/configure tests/mm/run tests/mm/build tests/mm/fs \
+                       tests/mm/stdio tests/mm/linux tests/basic/stdio \
+                       tests/basic/stdio-linux tests/basic/files; do
+            ./test "$suite"
+          done
+
+      - name: Check the C++20 rules
+        run: ./check.sh
+
+      - name: wasm32-wasip1 gate
+        env:
+          MM_WASI_REPORT: ${{ runner.temp }}/wasi-report
+        run: ./test-wasm32-wasip1.sh ${{ matrix.build }}
+
+      - name: Archive the lane report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wasi-report-wasm32-wasip1-${{ matrix.build }}
+          path: ${{ runner.temp }}/wasi-report
+          if-no-files-found: warn

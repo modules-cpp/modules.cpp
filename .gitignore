@@ -73,6 +73,8 @@ drafts/
 
 # local test and debug scripts
 test-*.sh
+# the WASI Preview 1 gate, which CI runs (.github/workflows/build-wasi.yml)
+!/test-wasm32-wasip1.sh
 debug-*.sh
 
 # local release scripts

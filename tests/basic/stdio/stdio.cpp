@@ -152,6 +152,10 @@ struct Register {
 const Register registered;
 
 void reset() {
+    // Reselected every case: a lane that binds a console provider registers
+    // it at static initialization too, and the order of the two registrations
+    // is not something a test may rely on.
+    mm::stdio::set_console(stand);
     stand.reset();
     out = Stream(StreamKind::out);
     err = Stream(StreamKind::err);
