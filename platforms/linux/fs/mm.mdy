@@ -4,6 +4,7 @@ kind: module
 name: linux-fs
 module: platform.linux.fs
 use: mm.fs
+use: mm.fs.directory
 use: mm.fs.local
 use: mm.fs.native
 use: platform.linux.map
@@ -14,17 +15,13 @@ file: src/fs.cpp
 # platform.linux.fs
 
 mm.fs.native and mm.fs.local on Linux: a directory of the host's file system
-as an mm.fs volume, through the C++ standard library alone --
-std::filesystem, with its std::error_code overloads, for the tree. CreateNew
-keeps the C stream from its exclusive open. Other dispositions use
-std::filebuf. mm.fs.local mounts the device map's directory.0,
-or the working directory, writable, when the map names none.
+as an mm.fs volume. The volume itself is mm.fs.directory's DirectoryVolume,
+the standard-library implementation every directory-backed provider shares;
+this module supplies the Linux half -- how a std::error_code maps to a
+Status, and how a file's time and owner permission become a Stat -- and
+decides which directory each volume is. mm.fs.local mounts the device map's
+directory.0, or the working directory, writable, when the map names none;
+mm.fs.native mounts any absolute directory.
 
-The volume keeps mm.fs's Volume rules that Linux itself would not: a file
-open for writing cannot be opened again, removed, or renamed, and rename
-never replaces a target. contain_symlinks treats a link whose target lies
-outside the root as absent. sync hands the bytes to the kernel; the standard
-library has no fsync, so it does not promise they survive a power cut.
-
-Four volumes may be attached at once, each with 32 open files and 8 open
-directories.
+Four volumes may be attached at once; mm.fs.directory sets each one's limit
+of 32 open files and 8 open directories.

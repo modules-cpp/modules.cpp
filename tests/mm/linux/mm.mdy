@@ -21,6 +21,7 @@ use: platform.linux.mcu
 use: platform.linux.rtc
 use: mm.fs
 use: mm.fs.mcu
+use: mm.fs.directory
 use: mm.fs.conformance
 use: mm.fs.local
 use: mm.fs.native

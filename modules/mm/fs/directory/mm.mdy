@@ -1,0 +1,35 @@
+---
+mm: 1.2
+kind: module
+name: fs-directory
+module: mm.fs.directory
+use: mm.fs
+file: directory.cppm
+file: src/directory.cpp
+---
+
+# mm.fs.directory
+
+A directory of the platform's own file system as an mm.fs volume, written
+against the C++ standard library alone: std::filesystem for the tree, a C
+stream from fopen's exclusive "w+bx" for a CreateNew handle, and
+std::filebuf for every other handle. It is the shared part of every
+directory-backed provider -- platform.linux.fs today -- and holds no
+platform code.
+
+What only the platform knows comes from the provider through Host, a pair of
+function pointers: how a host error maps to a Status, and how the host's
+metadata, a file's time and its owner's write permission, becomes a Stat.
+The provider also owns the volumes it attaches and decides which directory
+each one is.
+
+DirectoryVolume keeps mm.fs's Volume rules that a host would not: a file open
+for writing cannot be opened again, removed, or renamed, and rename never
+replaces a target. contain_symlinks treats an entry whose links resolve
+outside the root as absent; containment compares whole path components, so a
+sibling directory sharing the root's name as a prefix is outside it. A seek
+to an offset the position type cannot hold -- long for a C stream, 32 bits on
+some targets, std::streamoff for a filebuf -- is BadArgument before any
+conversion and leaves the position unchanged.
+
+32 files and 8 directories may be open on one volume.

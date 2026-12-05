@@ -1,6 +1,9 @@
 // Pawel Wodnicki (C) 2026
 // 32bitmicro LLC (C) 2026
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <limits>
 #include <array>
 #include <cstddef>
 #include <filesystem>
@@ -14,6 +17,7 @@
 import mm.fs;
 import mm.fs.mcu;
 import mm.fs.conformance;
+import mm.fs.directory;
 import mm.fs.local;
 import mm.fs.native;
 import mm.mcu;
@@ -388,6 +392,229 @@ void map_flash_keys_parse_and_validate() {
            "an erase block that is not whole program units is refused");
 }
 
+[[nodiscard]] std::string text_of(std::span<const std::byte> data) {
+    return std::string{reinterpret_cast<const char*>(data.data()), data.size()};
+}
+
+// A write after a read and a read after a write, on both kinds of handle: a
+// CreateNew handle's C stream and a reopened file's filebuf. Each must be
+// repositioned between the two directions, which the volume does itself.
+void reads_and_writes_alternate_on_both_streams() {
+    clear();
+    const mm::test::scoped_tree tree{"linux_fs_transitions"};
+    expect(mm::fs::native::mount("/host", tree.root().string()) == Status::Ok, "it mounts");
+    std::size_t count = 0;
+    std::array<std::byte, 2> two{};
+
+    mm::fs::File created;
+    expect(mm::fs::open("/host/stream.txt", Access::ReadWrite, Disposition::CreateNew, created) ==
+               Status::Ok &&
+               created.write(bytes("abcdef"), count) == Status::Ok && created.seek(0) == Status::Ok,
+           "a CreateNew handle writes and seeks back");
+    expect(created.read(two, count) == Status::Ok && count == 2 && text_of(two) == "ab",
+           "it reads");
+    expect(created.write(bytes("XY"), count) == Status::Ok && count == 2,
+           "then writes where the read stopped");
+    expect(created.read(two, count) == Status::Ok && count == 2 && text_of(two) == "ef",
+           "then reads on after the write");
+    expect(created.close() == Status::Ok, "it closes");
+    expect(read_host_file(tree.root() / "stream.txt") == "abXYef", "the C stream's file is right");
+
+    write_host_file(tree.root() / "buffer.txt", "abcdef");
+    mm::fs::File reopened;
+    expect(mm::fs::open("/host/buffer.txt", Access::ReadWrite, Disposition::OpenExisting,
+                        reopened) == Status::Ok,
+           "an existing file reopens for reading and writing");
+    expect(reopened.read(two, count) == Status::Ok && text_of(two) == "ab" &&
+               reopened.write(bytes("XY"), count) == Status::Ok &&
+               reopened.read(two, count) == Status::Ok && text_of(two) == "ef",
+           "the filebuf alternates the same way");
+    expect(reopened.close() == Status::Ok, "it closes");
+    expect(read_host_file(tree.root() / "buffer.txt") == "abXYef", "the filebuf's file is right");
+    expect(mm::fs::native::unmount("/host") == Status::Ok, "it unmounts");
+}
+
+void append_writes_at_the_end_on_both_streams() {
+    clear();
+    const mm::test::scoped_tree tree{"linux_fs_append"};
+    expect(mm::fs::native::mount("/host", tree.root().string()) == Status::Ok, "it mounts");
+    std::size_t count = 0;
+
+    mm::fs::File created;
+    expect(mm::fs::open("/host/stream.txt", Access::Append, Disposition::CreateNew, created) ==
+               Status::Ok &&
+               created.write(bytes("abc"), count) == Status::Ok && created.seek(0) == Status::Ok &&
+               created.write(bytes("d"), count) == Status::Ok && created.close() == Status::Ok,
+           "a CreateNew append handle writes, seeks to 0, and writes again");
+    expect(read_host_file(tree.root() / "stream.txt") == "abcd",
+           "the second write went to the end");
+
+    write_host_file(tree.root() / "buffer.txt", "abc");
+    mm::fs::File reopened;
+    expect(mm::fs::open("/host/buffer.txt", Access::Append, Disposition::OpenExisting, reopened) ==
+               Status::Ok &&
+               reopened.seek(0) == Status::Ok && reopened.write(bytes("d"), count) == Status::Ok &&
+               reopened.close() == Status::Ok,
+           "a reopened append handle seeks to 0 and writes");
+    expect(read_host_file(tree.root() / "buffer.txt") == "abcd", "the write went to the end");
+    expect(mm::fs::native::unmount("/host") == Status::Ok, "it unmounts");
+}
+
+void a_duplicate_create_keeps_the_first_file() {
+    clear();
+    const mm::test::scoped_tree tree{"linux_fs_duplicate"};
+    expect(mm::fs::native::mount("/host", tree.root().string()) == Status::Ok, "it mounts");
+    std::size_t count = 0;
+    mm::fs::File first;
+    expect(mm::fs::open("/host/once.txt", Access::Write, Disposition::CreateNew, first) ==
+               Status::Ok &&
+               first.write(bytes("first"), count) == Status::Ok,
+           "the first CreateNew writes");
+    mm::fs::File second;
+    expect(mm::fs::open("/host/once.txt", Access::Write, Disposition::CreateNew, second) ==
+               Status::Exists,
+           "a second CreateNew while the first is open is Exists");
+    expect(first.close() == Status::Ok, "the first closes");
+    expect(mm::fs::open("/host/once.txt", Access::Write, Disposition::CreateNew, second) ==
+               Status::Exists,
+           "and after it closes, still Exists");
+    expect(read_host_file(tree.root() / "once.txt") == "first", "the first file is untouched");
+    expect(mm::fs::native::unmount("/host") == Status::Ok, "it unmounts");
+}
+
+// /dev/full accepts the buffered write and fails it at close with ENOSPC:
+// the close reports it, and the handle is released all the same.
+void a_failed_close_reports_and_releases() {
+    clear();
+    std::error_code error;
+    if (!std::filesystem::exists("/dev/full", error)) {
+        expect(false, "/dev/full is needed for this case");
+        return;
+    }
+    expect(mm::fs::native::mount("/x", "/dev") == Status::Ok, "/dev mounts");
+    mm::fs::File file;
+    std::size_t count = 0;
+    expect(mm::fs::open("/x/full", Access::Write, Disposition::OpenExisting, file) == Status::Ok &&
+               file.write(bytes("abc"), count) == Status::Ok,
+           "a write to /dev/full is buffered");
+    expect(file.close() == Status::NoSpace, "the close fails with NoSpace");
+    expect(!file.is_open() && file.close() == Status::BadArgument, "and the handle is released");
+    expect(mm::fs::open("/x/full", Access::Write, Disposition::OpenExisting, file) == Status::Ok &&
+               file.close() == Status::Ok,
+           "the path opens again: nothing is left counted as open");
+    expect(mm::fs::native::unmount("/x") == Status::Ok, "it unmounts");
+}
+
+// Containment compares whole components: a link to the root itself is
+// inside, and a sibling whose name begins with the root's is outside. Open
+// files are matched the same way, so "ab/f" does not keep "a" busy.
+void containment_compares_whole_components() {
+    clear();
+    const mm::test::scoped_tree parent{"linux_fs_prefix"};
+    const auto root = parent.root() / "root";
+    const auto sibling = parent.root() / "root-sibling";
+    std::error_code error;
+    std::filesystem::create_directories(root / "a", error);
+    std::filesystem::create_directories(root / "ab", error);
+    std::filesystem::create_directories(sibling, error);
+    write_host_file(sibling / "secret.txt", "outside");
+    write_host_file(root / "ab/f.txt", "inside");
+    std::filesystem::create_directory_symlink(root, root / "self", error);
+    std::filesystem::create_symlink("../root-sibling/secret.txt", root / "sideways", error);
+    expect(!error, "the fixture's links are made");
+
+    expect(mm::fs::native::mount("/host", root.string()) == Status::Ok, "it mounts");
+    mm::fs::Stat stat;
+    expect(mm::fs::stat("/host/self", stat) == Status::Ok && stat.kind == mm::fs::Kind::Directory,
+           "a link to the root itself is inside");
+    expect(mm::fs::stat("/host/sideways", stat) == Status::NotFound,
+           "a link into a sibling sharing the root's prefix is outside");
+    mm::fs::File file;
+    expect(mm::fs::open("/host/ab/f.txt", Access::Read, Disposition::OpenExisting, file) ==
+               Status::Ok,
+           "a file under ab opens");
+    expect(mm::fs::remove("/host/a") == Status::Ok,
+           "an open file under ab does not keep a busy");
+    expect(file.close() == Status::Ok, "it closes");
+    expect(mm::fs::native::unmount("/host") == Status::Ok, "it unmounts");
+}
+
+void stat_converts_a_known_file_time() {
+    clear();
+    const mm::test::scoped_tree tree{"linux_fs_time"};
+    write_host_file(tree.root() / "dated.txt", "x");
+    constexpr std::int64_t known = 1'700'000'000;    // 2023-11-14T22:13:20Z
+    const std::chrono::sys_seconds when{std::chrono::seconds{known}};
+    std::error_code error;
+    std::filesystem::last_write_time(tree.root() / "dated.txt",
+                                     std::chrono::clock_cast<std::chrono::file_clock>(when), error);
+    expect(!error, "the host file's time is set");
+    expect(mm::fs::native::mount("/host", tree.root().string()) == Status::Ok, "it mounts");
+    mm::fs::Stat stat;
+    expect(mm::fs::stat("/host/dated.txt", stat) == Status::Ok &&
+               stat.modified == static_cast<std::uint64_t>(known),
+           "stat reports the time as seconds since 1970");
+    expect(mm::fs::native::unmount("/host") == Status::Ok, "it unmounts");
+}
+
+// Just beyond 2 GiB, without writing anything: on LP64 both a C stream's
+// long and a filebuf's streamoff hold it. 2^63 fits neither, and is refused
+// with the position left where it was.
+void seeks_beyond_two_gib_and_refuses_out_of_range() {
+    clear();
+    const mm::test::scoped_tree tree{"linux_fs_large_seek"};
+    expect(mm::fs::native::mount("/host", tree.root().string()) == Status::Ok, "it mounts");
+    constexpr std::uint64_t beyond = (std::uint64_t{1} << 31) + 1;
+    constexpr std::uint64_t too_far = std::uint64_t{1} << 63;
+    std::uint64_t at = 0;
+
+    mm::fs::File created;
+    expect(mm::fs::open("/host/sparse.bin", Access::ReadWrite, Disposition::CreateNew, created) ==
+               Status::Ok,
+           "a CreateNew handle opens");
+    expect(created.seek(beyond) == Status::Ok && created.tell(at) == Status::Ok && at == beyond,
+           "the C stream seeks beyond 2 GiB and tells it back");
+    expect(created.seek(too_far) == Status::BadArgument,
+           "an offset beyond long is refused");
+    expect(created.tell(at) == Status::Ok && at == beyond, "and the position is kept");
+    expect(created.close() == Status::Ok, "it closes");
+
+    mm::fs::File reopened;
+    expect(mm::fs::open("/host/sparse.bin", Access::ReadWrite, Disposition::OpenExisting,
+                        reopened) == Status::Ok,
+           "the file reopens");
+    expect(reopened.seek(beyond) == Status::Ok && reopened.tell(at) == Status::Ok && at == beyond,
+           "the filebuf seeks beyond 2 GiB and tells it back");
+    expect(reopened.seek(too_far) == Status::BadArgument,
+           "an offset beyond streamoff is refused");
+    expect(reopened.tell(at) == Status::Ok && at == beyond, "and the position is kept");
+    expect(reopened.close() == Status::Ok, "it closes");
+
+    std::error_code error;
+    expect(std::filesystem::file_size(tree.root() / "sparse.bin", error) == 0 && !error,
+           "nothing was written");
+    expect(mm::fs::native::unmount("/host") == Status::Ok, "it unmounts");
+}
+
+// The check a 32-bit long target makes before narrowing, exercised here
+// with that target's limit.
+void the_offset_check_uses_the_position_types_range() {
+    using mm::fs::directory::offset_fits;
+    constexpr auto long32 = static_cast<std::uint64_t>(std::numeric_limits<std::int32_t>::max());
+    constexpr auto long64 = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+    expect(offset_fits(long32, long32) && !offset_fits(long32 + 2, long32),
+           "2 GiB + 1 does not fit a 32-bit long");
+    expect(offset_fits(long32 + 2, long64) && !offset_fits(long64 + 1, long64),
+           "it fits a 64-bit one, and 2^63 does not");
+}
+
+void a_volume_needs_the_hosts_error_table() {
+    const mm::test::scoped_tree tree{"linux_fs_hostless"};
+    mm::fs::directory::DirectoryVolume volume;
+    expect(volume.attach(tree.root(), false, true, {}) == Status::BadArgument && !volume.in_use(),
+           "a volume without status_of is refused");
+}
+
 const mm::test::case_ cases[] = {
     {"CreateNew keeps its exclusive open", &create_new_keeps_its_exclusive_open},
     {"map directory keys parse and validate", &map_directory_keys_parse_and_validate},
@@ -400,6 +627,15 @@ const mm::test::case_ cases[] = {
     {"errors map to Status", &errors_map_to_status},
     {"the flash region is an image file", &the_flash_region_is_an_image_file},
     {"map flash keys parse and validate", &map_flash_keys_parse_and_validate},
+    {"reads and writes alternate on both streams", &reads_and_writes_alternate_on_both_streams},
+    {"append writes at the end on both streams", &append_writes_at_the_end_on_both_streams},
+    {"a duplicate create keeps the first file", &a_duplicate_create_keeps_the_first_file},
+    {"a failed close reports and releases", &a_failed_close_reports_and_releases},
+    {"containment compares whole components", &containment_compares_whole_components},
+    {"stat converts a known file time", &stat_converts_a_known_file_time},
+    {"seeks beyond 2 GiB and refuses out of range", &seeks_beyond_two_gib_and_refuses_out_of_range},
+    {"the offset check uses the position type's range", &the_offset_check_uses_the_position_types_range},
+    {"a volume needs the host's error table", &a_volume_needs_the_hosts_error_table},
 };
 
 const mm::test::registrar reg{"platform.linux.fs", cases};

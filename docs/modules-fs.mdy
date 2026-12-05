@@ -13,7 +13,8 @@ release: v1.3.4
 status: official gives the implemented portions of this document the same
 authority as the other specifications. This document specifies mm.fs, the
 portable file interface; mm.fs.mcu, mm.mcu's devices as mm.fs devices;
-mm.fs.conformance, the checks every volume is held to; the mount interfaces mm.fs.local and mm.fs.native; and platform.linux.fs,
+mm.fs.conformance, the checks every volume is held to; mm.fs.directory,
+the standard-library directory volume providers share; the mount interfaces mm.fs.local and mm.fs.native; and platform.linux.fs,
 their Linux provider; mm.fs.littlefs and platform.pico.fs.littlefs, littlefs
 on Pico; mm.fs.fat and platform.pico.fs.fat, FAT on Pico; and
 platform.linux.fs.littlefs and platform.linux.fs.fat, littlefs and FAT on
@@ -192,12 +193,31 @@ pico-arm       platform.pico.fs.littlefs  (none)             platform.pico.fs.li
 pico-riscv     platform.pico.fs.littlefs  (none)             platform.pico.fs.littlefs  platform.pico.fs.fat
 Closing fence
 
+# The directory volume: mm.fs.directory
+
+mm.fs.directory's DirectoryVolume is a directory of the platform's own file
+system as an mm.fs volume, written against the C++ standard library alone
+and shared by every directory-backed provider. It holds the tree operations,
+both kinds of file handle, containment, and the Volume rules below. What
+only the platform knows comes from the provider as Host, two function
+pointers: status_of, required, maps a std::error_code -- errno values
+arrive in std::generic_category -- to a Status; metadata, optional, sets a
+Stat's modified time and read_only from the host's own metadata. The
+provider owns its volumes and chooses each one's root. Each volume holds 32
+open files and 8 open directories.
+
+Seek offsets are checked against the position type before they are
+converted: long for a C stream, which is 32 bits on some targets, and
+std::streamoff for a std::filebuf. An offset the type cannot hold is
+BadArgument, and the position is unchanged.
+
 # The Linux provider
 
-platform.linux.fs uses the std::error_code overloads of std::filesystem for
-directory operations. File handles use a C stream for CreateNew and a
-std::filebuf for the other dispositions. Four volumes may be attached at
-once, each with 32 open files and 8 open directories.
+platform.linux.fs binds mm.fs.local and mm.fs.native to mm.fs.directory's
+volume, with the Linux error table and metadata below. It uses the
+std::error_code overloads of std::filesystem for directory operations. File
+handles use a C stream for CreateNew and a std::filebuf for the other
+dispositions. Four volumes may be attached at once.
 
 - mm.fs.local mounts the device map's directory.0, read-only unless
   directory.0.writable is yes, or, when the map names no directory, the
@@ -454,7 +474,16 @@ tests/mm/linux runs the same checks over platform.linux.fs on a temporary
 directory, and checks that files are the host's files both ways, that
 symlinks stay inside the root, that a read-only volume refuses every write,
 that roots are checked, that mm.fs.local mounts the working directory, the
-directory.N map keys, and the errc table. Dropping the provider's rename
+directory.N map keys, and the errc table. Over mm.fs.directory's volume it
+checks reads and writes alternating on a CreateNew C stream and on a
+reopened filebuf, append on both, a duplicate create, a failed close on
+/dev/full that still releases the handle, containment by whole components
+(a link to the root is inside, one into a sibling sharing the root's prefix
+is outside, and an open file under ab does not keep a busy), a known file
+time converted to seconds, a seek just beyond 2 GiB told back on both
+streams without writing, the refusal of 2^63 with the position kept, the
+offset check at a 32-bit long's limit, and a volume refused without an
+error table. Dropping the provider's rename
 target check makes the Linux conformance run fail on exactly that check.
 
 tests/mm/linux also runs the conformance checks over Linux's littlefs on a
