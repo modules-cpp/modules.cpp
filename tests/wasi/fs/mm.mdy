@@ -1,0 +1,25 @@
+---
+mm: 1.5
+kind: test
+name: wasi-fs
+fixture: tests/wasi/fs/fixtures
+use: mm.test
+use: mm.fs
+use: mm.fs.conformance
+use: mm.fs.directory
+use: mm.fs.local
+use: platform.wasi.fs
+unit: tests/wasi/fs/fs.cpp
+unit: tests/main.cpp
+---
+
+# platform.wasi.fs, granted
+
+mm.fs.local over a run's "." grant. The fixture is what gives the guest a
+working directory: the runner stages tests/wasi/fs/fixtures, an existing file
+and a folder, in a fresh private root and grants it as ".". The suite runs
+the conformance checks there, opens, creates, and removes against missing
+files, a directory, an existing file, and lookups the runtime denies, and
+checks the seek range of both stream kinds on a 32-bit long, the time
+conversion, the unsupported space query, the error table, and the rights
+rule.

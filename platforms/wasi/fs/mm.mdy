@@ -1,0 +1,42 @@
+---
+mm: 1.2
+kind: module
+name: wasi-fs
+module: platform.wasi.fs
+use: mm.fs
+use: mm.fs.directory
+use: mm.fs.local
+file: fs.cppm
+file: src/fs.cpp
+option: buildable-host no
+---
+
+# platform.wasi.fs
+
+mm.fs.local on WASI Preview 1: the directory a run grants as the guest's
+working directory, ".", as an mm.fs volume. The volume is mm.fs.directory's
+DirectoryVolume with containment on; this module supplies the WASI half of
+it and decides whether the volume may be written.
+
+A run with no "." grant has no local storage, and mount answers NotFound,
+which a program treats as "skip". mm.fs.native stays unbound: a WASI guest
+names no host path, so it has no arbitrary host directory to mount.
+
+Write access comes from the grant and from what the runtime answers. At
+mount, the grant's rights are read with fd_fdstat_get; a grant without the
+rights to create files or to write them mounts read-only. After that, a
+refusal is mapped from WASI's error constants: EACCES, EROFS, and
+ENOTCAPABLE are ReadOnly, and EPERM -- what a lookup escaping the grant
+answers -- is NotFound, as a path outside the root is on every directory
+volume. ENOSYS, which space answers, is Unsupported.
+
+A file's time comes from std::chrono::file_clock::to_sys; libc++ has no
+clock_cast. WASI reports no owner permission bits, so read_only in a Stat is
+the volume's own flag.
+
+A grant other than "." whose guest path is a top-level directory, such as a
+scratch /tmp, takes precedence for that directory: wasi-libc resolves a path
+to the grant with the longest matching prefix. A run that grants both sees
+that directory's contents under the local volume's /tmp.
+
+One volume may be attached at a time.

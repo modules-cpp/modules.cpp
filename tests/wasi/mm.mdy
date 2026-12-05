@@ -1,0 +1,15 @@
+---
+mm: 1.1
+kind: dir
+name: wasi-tests
+option: buildable-host no
+option: core no
+folder: fs
+folder: fs-ungranted
+---
+
+# WASI platform tests
+
+Suites for the WASI platform providers. They run only on a WASI lane, through
+the runner, with exactly the grants each manifest declares. They import the providers
+themselves, so, like the Linux platform tests, they are not core.

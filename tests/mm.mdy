@@ -6,4 +6,5 @@ folder: mm
 folder: boards
 folder: target
 folder: basic
+folder: wasi
 ---

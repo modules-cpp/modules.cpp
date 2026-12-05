@@ -1,0 +1,19 @@
+---
+mm: 1.5
+kind: test
+name: wasi-fs-ungranted
+use: mm.test
+use: mm.fs
+use: mm.fs.local
+use: platform.wasi.fs
+unit: tests/wasi/fs-ungranted/fs.cpp
+unit: tests/main.cpp
+---
+
+# platform.wasi.fs, ungranted
+
+The same provider with no grant at all: mm.fs.local answers NotFound, the
+"no local storage" a program skips on, and nothing is mounted.
+
+Neither suite uses mm.fs.native: WASI binds no provider for it, so a test or
+program that declares it is unavailable on the lane (77) before compilation.

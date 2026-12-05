@@ -191,6 +191,7 @@ linux-x86_64   platform.linux.fs          platform.linux.fs  platform.linux.fs.l
 linux-aarch64  platform.linux.fs          platform.linux.fs  platform.linux.fs.littlefs platform.linux.fs.fat
 pico-arm       platform.pico.fs.littlefs  (none)             platform.pico.fs.littlefs  platform.pico.fs.fat
 pico-riscv     platform.pico.fs.littlefs  (none)             platform.pico.fs.littlefs  platform.pico.fs.fat
+wasi-p1        platform.wasi.fs           (none)             (none)                     (none)
 Closing fence
 
 # The directory volume: mm.fs.directory
@@ -210,6 +211,32 @@ Seek offsets are checked against the position type before they are
 converted: long for a C stream, which is 32 bits on some targets, and
 std::streamoff for a std::filebuf. An offset the type cannot hold is
 BadArgument, and the position is unchanged.
+
+# The WASI provider
+
+platform.wasi.fs binds mm.fs.local on wasi-p1 to mm.fs.directory's volume
+over the run's "." grant, which the guest sees as "/", with containment on.
+
+- No "." grant is NotFound: the program has no local storage and skips.
+  ./run --target --private-volume grants an empty one; a test's fixture:
+  declarations grant one holding the fixtures.
+- Write access comes from the grant's rights, read with fd_fdstat_get at
+  mount -- path_create_file on the directory and fd_write inherited -- and
+  then from operation results: EACCES, EROFS, and ENOTCAPABLE are ReadOnly.
+- EPERM, which the runtime answers for a lookup that would leave the grant
+  (through a link, since mm.fs has already removed ".."), is NotFound.
+- space answers ENOSYS, which is Unsupported.
+- long is 32 bits: a CreateNew handle's C stream refuses an offset beyond
+  2 GiB - 1 with BadArgument and keeps its position; other handles use
+  std::filebuf, whose 64-bit std::streamoff reaches it.
+- modified comes from std::chrono::file_clock::to_sys, since libc++ has no
+  clock_cast; WASI reports no owner permission bits, so read_only is the
+  volume's own flag.
+- mm.fs.native, mm.fs.littlefs, mm.fs.fat, and the hardware devices stay
+  unbound: a program or test that declares one is unavailable (77).
+- A second grant at a top-level guest path, such as a scratch /tmp, takes
+  that path over inside the local volume, because wasi-libc resolves a path
+  to the grant with the longest matching prefix.
 
 # The Linux provider
 
@@ -485,6 +512,14 @@ streams without writing, the refusal of 2^63 with the position kept, the
 offset check at a 32-bit long's limit, and a volume refused without an
 error table. Dropping the provider's rename
 target check makes the Linux conformance run fail on exactly that check.
+
+tests/wasi/fs runs on a WASI lane with its fixture staged as the run's "."
+grant: the conformance checks in the grant; open, create, and remove against
+a missing file, a directory, an existing file, and a lookup through a link
+that leaves the grant; the 32-bit long seek refusal and the filebuf's
+2 GiB + 1; the time conversion; Unsupported space; the WASI error table; and
+the rights rule. tests/wasi/fs-ungranted runs with no grant and checks that
+mm.fs.local answers NotFound and mounts nothing.
 
 tests/mm/linux also runs the conformance checks over Linux's littlefs on a
 RAM flash device and on the emulated W25Q through mm.spiflash -- requiring
