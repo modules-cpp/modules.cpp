@@ -250,12 +250,46 @@ run_test_target tests/mm/usb/ || exit $?
 case "$(uname -s)" in
     Darwin)
         echo "Skipping tests/mm/linux/: Linux DRM headers are unavailable on macOS"
+        echo "Skipping tests/basic/stdio-linux/: it drives the Linux console"
         ;;
     MSYS*|MINGW*|CYGWIN*)
         echo "Skipping tests/mm/linux/: Linux DRM headers are unavailable on Windows"
+        echo "Skipping tests/basic/stdio-linux/: it drives the Linux console"
         ;;
     *)
         run_test_target tests/mm/linux/ || exit $?
+        run_test_target tests/basic/stdio-linux/ || exit $?
+        ;;
+esac
+run_test_target tests/basic/runtime/ || exit $?
+run_test_target tests/basic/basic/ || exit $?
+run_test_target tests/basic/time/ || exit $?
+run_test_target tests/basic/stdio/ || exit $?
+run_test_target tests/basic/files/ || exit $?
+run_test_target tests/basic/console/ || exit $?
+run_test_target tests/basic/array/ || exit $?
+run_test_target tests/basic/list/ || exit $?
+run_test_target tests/basic/math/ || exit $?
+# The WASI provider suites build only for a wasm32 target, and run there
+# through test-wasm32-wasip1.sh and test-wasm32-wasip2.sh with their grants.
+# On the host lane they are unavailable (77) and skipped like any other. No
+# manifest key names a target system, so a non-WASI target lane is skipped
+# here: there they would compile WASI headers and fail rather than skip.
+selected_target=$(sed -n 's/^cross-target: //p' out/config.mdy 2>/dev/null)
+target_selected=false
+if [ "$lane" = --target ] ||
+   { [ -z "$lane" ] && [ -f out/config.mdy ] && ! grep -qx 'target-compiler: host' out/config.mdy; }; then
+    target_selected=true
+fi
+case "$target_selected:$selected_target" in
+    true:wasm32-*|false:*)
+        run_test_target tests/wasi/fs/ || exit $?
+        run_test_target tests/wasi/fs-ungranted/ || exit $?
+        run_test_target tests/wasi/rtc/ || exit $?
+        ;;
+    *)
+        echo "Skipping tests/wasi/: the selected target, $selected_target, is not WASI"
+        skipped_suites=$((skipped_suites + 3))
         ;;
 esac
 run_test_target libraries/demo/test/ || exit $?

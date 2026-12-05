@@ -181,19 +181,19 @@ void test_invocations_match_the_real_test_sh() {
     // The function definition line is run_test_target( with no following
     // space, so the spaced form counts exactly the suite invocations.
     const std::size_t suites = count_occurrences(content, "run_test_target ");
-    mm::test::expect(suites == 42,
-                     "expected test.sh to invoke the test runner 42 times; "
+    mm::test::expect(suites == 55,
+                     "expected test.sh to invoke the test runner 55 times; "
                      "update the model's branch suite counts if this changed");
     mm::test::expect(content.find("tests/mm/linux/") != std::string::npos,
                      "expected test.sh to skip tests/mm/linux/ on macOS");
 
-    // Branch 0 runs every suite; branch 1 (Darwin) skips exactly the linux
-    // suite.
+    // Branch 0 runs every suite; branch 1 (Darwin) skips exactly the two
+    // Linux-only suites, tests/mm/linux and tests/basic/stdio-linux.
     mm::test::expect(count_tool(*test_operation, 0, "test") == static_cast<int>(suites),
                      "expected test's non-Darwin branch to invoke the test "
                      "runner once per suite");
-    mm::test::expect(count_tool(*test_operation, 1, "test") == static_cast<int>(suites) - 1,
-                     "expected test's Darwin branch to skip exactly the linux suite");
+    mm::test::expect(count_tool(*test_operation, 1, "test") == static_cast<int>(suites) - 2,
+                     "expected test's Darwin branch to skip exactly the two Linux-only suites");
 
     // The staged and installed tools checked before the suites run.
     mm::test::expect(count_tool(*test_operation, 0, "build0") == 2,
