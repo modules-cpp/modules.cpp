@@ -11,7 +11,10 @@
 
 #include <filesystem>
 #include <fstream>
+#include <string>
 #include <string_view>
+#include <tuple>
+#include <vector>
 
 import mm.build;
 import mm.test;
@@ -698,21 +701,84 @@ void parse_unit_splits_path_and_module_name() {
     expect(tabbed.module_name == "xx.b", "tabs separate the name as well");
 }
 
+void reads_test_fixture_and_scratch_declarations() {
+    const auto load = [](std::string_view name, std::string_view version, std::string_view kind,
+                         std::string_view keys) {
+        const mm::test::scoped_tree tree{name};
+        tree.manifest_raw("", std::string("mm: ") + std::string(version) +
+                                  "\nkind: project\nname: p\nfolder: t\n");
+        const std::string body = std::string("mm: ") + std::string(version) + "\nkind: " +
+                                 std::string(kind) + "\nname: t\n" +
+                                 (kind == "test" ? "unit: t.cpp\n" : "file: t.cpp\n") +
+                                 std::string(keys);
+        tree.manifest_raw("t", body);
+        auto loaded = mm::build::load_tree(tree.root());
+        bool single = false;
+        auto direct = kind == "test"
+                          ? mm::build::load_test(tree.root() / "t/mm.mdy", single)
+                          : mm::build::BuildableNode{};
+        return std::tuple{std::move(loaded), single, std::move(direct)};
+    };
+
+    {
+        const auto [loaded, single, direct] =
+            load("fixture15", "1.5", "test",
+                 "fixture: data/a\nfixture: data/b/\nscratch: /tmp\n");
+        expect(loaded.ok && loaded.tests.size() == 1, "fixture: and scratch: load at mm: 1.5");
+        expect(loaded.ok && loaded.tests.front().fixtures ==
+                                std::vector<std::string>{"data/a", "data/b"} &&
+                   loaded.tests.front().scratch,
+               "the walk records the fixtures, without a trailing slash, and scratch");
+        expect(single && direct.fixtures.size() == 2 && direct.scratch,
+               "load_test records them the same way");
+    }
+    {
+        const auto [loaded, single, direct] = load("fixturenone", "1.5", "test", "");
+        expect(loaded.ok && loaded.tests.front().fixtures.empty() &&
+                   !loaded.tests.front().scratch,
+               "a test without them needs no directory");
+    }
+    const struct {
+        std::string_view name;
+        std::string_view version;
+        std::string_view kind;
+        std::string_view keys;
+        std::string_view why;
+    } rejected[] = {
+        {"fixture14", "1.4", "test", "fixture: data\n", "fixture: requires mm: 1.5"},
+        {"scratch14", "1.4", "test", "scratch: /tmp\n", "scratch: requires mm: 1.5"},
+        {"fixtureapp", "1.5", "app", "fixture: data\n", "fixture: is valid only on a test"},
+        {"fixtureabs", "1.5", "test", "fixture: /etc\n", "an absolute fixture"},
+        {"fixtureup", "1.5", "test", "fixture: data/../../x\n", "a climbing fixture"},
+        {"fixturedot", "1.5", "test", "fixture: .\n", "the whole project as a fixture"},
+        {"fixturetwice", "1.5", "test", "fixture: data\nfixture: data/\n", "a repeated fixture"},
+        {"scratchelse", "1.5", "test", "scratch: /var/tmp\n", "a scratch other than /tmp"},
+        {"scratchtwice", "1.5", "test", "scratch: /tmp\nscratch: /tmp\n", "two scratch values"},
+    };
+    for (const auto& c : rejected) {
+        const auto [loaded, single, direct] = load(c.name, c.version, c.kind, c.keys);
+        expect(!loaded.ok, std::string("the walk rejects ") + std::string(c.why));
+        if (c.kind == "test")
+            expect(!single, std::string("load_test rejects ") + std::string(c.why));
+    }
+}
+
 void version_rule_table_drives_the_supported_versions_string() {
-    expect(std::size(mm::build::manifest_versions) == 5, "five versions are supported");
+    expect(std::size(mm::build::manifest_versions) == 6, "six versions are supported");
     expect(!mm::build::manifest_versions[0].rejects_unknown_keys,
            "1.0 predates strict key checking");
     for (std::size_t i = 1; i < std::size(mm::build::manifest_versions); ++i)
         expect(mm::build::manifest_versions[i].rejects_unknown_keys,
                "later versions reject unknown keys");
-    expect(mm::build::supported_manifest_versions() == "1.0, 1.1, 1.2, 1.3, 1.4",
+    expect(mm::build::supported_manifest_versions() == "1.0, 1.1, 1.2, 1.3, 1.4, 1.5",
            "the supported string lists every version in order");
     const auto* v12 = mm::build::manifest_version("1.2");
     expect(v12 != nullptr && v12->number == 12, "a version name finds its rule");
     expect(mm::build::manifest_version("9.9") == nullptr,
            "an unknown version finds no rule");
     expect(std::string(mm::build::manifest_version_name(13)) == "1.3" &&
-               std::string(mm::build::manifest_version_name(14)) == "1.4",
+               std::string(mm::build::manifest_version_name(14)) == "1.4" &&
+               std::string(mm::build::manifest_version_name(15)) == "1.5",
            "a version number spells its name");
     expect(std::string(mm::build::manifest_version_name(-1)) == "unknown",
            "a foreign number spells unknown");
@@ -740,6 +806,7 @@ const mm::test::case_ cases[] = {
     { "accepts duplicate name across kinds",  &rejects_duplicate_name_across_kinds },
     { "accepts doc without files",            &accepts_doc_without_files },
     { "accepts mm: 1.3 version",              &accepts_mm_13_version },
+    { "reads test fixture and scratch declarations", &reads_test_fixture_and_scratch_declarations },
     { "rejects sketch: under mm: 1.2",        &rejects_sketch_key_under_mm_12 },
     { "rejects sketch: on non-app kind",      &rejects_sketch_key_on_non_app_kind },
     { "accepts sketch app and records sketches", &accepts_sketch_app_and_records_sketches },

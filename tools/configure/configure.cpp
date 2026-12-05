@@ -157,6 +157,7 @@ std::optional<mm::configure::RunnerSettings> runner_settings(
         .image_arguments = source.image_arguments,
         .suffix_arguments = source.suffix_arguments,
         .forwards_arguments = source.forwards_arguments,
+        .directory_arguments = source.directory_arguments,
     };
 }
 

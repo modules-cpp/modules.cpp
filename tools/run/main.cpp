@@ -14,18 +14,24 @@ int main(int argc, char** argv) {
     mm::app::Options options("run");
     options.flag("--host");
     options.flag("--target");
+    options.flag("--private-volume");
     options.separator();
-    options.help("run [-v|--verbose] [-h|--help] [--host | --target] "
+    options.help("run [-v|--verbose] [-h|--help] [--host | --target] [--private-volume] "
                  "<app-manifest> [-- arguments...]");
     const auto cli = options.parse(argc, argv);
     if (cli == mm::app::Cli::help) return mm::build::exit_ok;
     if (cli != mm::app::Cli::ok) return mm::build::exit_usage;
-    if (options.count("--host") > 1 || options.count("--target") > 1) {
-        std::cerr << "run: lane option may be given only once\n";
+    if (options.count("--host") > 1 || options.count("--target") > 1 ||
+        options.count("--private-volume") > 1) {
+        std::cerr << "run: option may be given only once\n";
         return mm::build::exit_usage;
     }
     if (options.seen("--host") && options.seen("--target")) {
         std::cerr << "run: --host and --target are mutually exclusive\n";
+        return mm::build::exit_usage;
+    }
+    if (options.seen("--host") && options.seen("--private-volume")) {
+        std::cerr << "run: --private-volume requires the target lane\n";
         return mm::build::exit_usage;
     }
     auto manifest = mm::build::resolve_manifest(options.positional().empty()
@@ -120,11 +126,34 @@ int main(int argc, char** argv) {
         std::cerr << "run: target " << toolchain->target << " has no runner\n";
         return mm::build::exit_run;
     }
+    // --private-volume gives the guest a fresh, empty working directory at
+    // its "." for the local-volume provider. It names no host path: the
+    // runner makes the directory and removes it. Only a target runner that
+    // can grant a directory gives that guarantee.
+    const bool private_volume = options.seen("--private-volume");
+    if (private_volume && !target_lane) {
+        std::cerr << "run: --private-volume requires the target lane\n";
+        return mm::build::exit_usage;
+    }
+    if (private_volume && toolchain->runner->directory_arguments.empty()) {
+        std::cerr << "run: runner " << toolchain->runner->invocation
+                  << " cannot grant a private volume\n";
+        return mm::build::exit_manifest;
+    }
 
     if (options.verbose()) {
         std::cout << "modules.cpp run tool\n";
         std::cout << "  app    " << app.name << "\n";
         std::cout << "  target " << executable.string() << "\n";
+    }
+
+    // The image is resolved against the project root, entered above, before
+    // the working directory changes below.
+    const auto image = std::filesystem::absolute(executable, ec);
+    if (ec) {
+        std::cerr << "run: cannot resolve " << executable.string() << ": " << ec.message()
+                  << "\n";
+        return mm::build::exit_run;
     }
 
     std::filesystem::current_path(
@@ -137,7 +166,14 @@ int main(int argc, char** argv) {
         return mm::build::exit_run;
     }
 
-    const int status = mm::run::execute(*toolchain, target_lane, executable,
-                                        options.trailing());
-    return status < 0 ? mm::build::exit_run : status;
+    const auto result = mm::run::execute(*toolchain, target_lane, image, options.trailing(),
+                                         {.private_root = private_volume});
+    if (result.stage == mm::run::ExecutionStage::None) return mm::build::exit_ok;
+    if (result.stage == mm::run::ExecutionStage::Run && result.status >= 0) {
+        if (!result.diagnostic.empty()) std::cerr << "run: " << result.diagnostic << "\n";
+        return result.status;
+    }
+    std::cerr << "run: " << mm::run::stage_name(result.stage) << " failed for "
+              << image.string() << ": " << result.diagnostic << "\n";
+    return mm::build::exit_run;
 }

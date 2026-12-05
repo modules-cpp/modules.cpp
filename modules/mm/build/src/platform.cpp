@@ -766,6 +766,7 @@ BuildableNode load_test(const std::filesystem::path& manifest_path, bool& ok,
         std::cerr << policy.tool << ": manifest declares no unit: entries\n";
         return target;
     }
+    if (!test_execution_needs(doc, manifest_path, policy.tool, target)) return target;
 
     ok = true;
     return target;

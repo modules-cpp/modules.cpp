@@ -44,6 +44,8 @@ struct ToolchainRunner {
     std::vector<std::string> image_arguments;
     std::vector<std::string> suffix_arguments;
     bool forwards_arguments = true;
+    // mm::configure::RunnerSettings::directory_arguments, as recorded.
+    std::vector<std::string> directory_arguments;
 };
 
 using DebuggerConnection = mm::configure::DebuggerConnection;

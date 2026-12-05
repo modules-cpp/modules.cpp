@@ -212,6 +212,20 @@ bool valid_platform(const PlatformSettings& platform, bool configured) {
     return true;
 }
 
+}
+
+bool directory_template_complete(const std::vector<std::string>& words) {
+    bool host = false;
+    bool guest = false;
+    for (const auto& word : words) {
+        host = host || word.find("{host}") != std::string::npos;
+        guest = guest || word.find("{guest}") != std::string::npos;
+    }
+    return host && guest;
+}
+
+namespace {
+
 bool valid_runner(const RunnerSettings& runner) {
     if (!valid_scalar(runner.invocation)) return false;
     for (const auto& argument : runner.prefix_arguments)
@@ -219,6 +233,11 @@ bool valid_runner(const RunnerSettings& runner) {
     for (const auto& argument : runner.suffix_arguments)
         if (!valid_scalar(argument, true)) return false;
     for (const auto& argument : runner.image_arguments)
+        if (!valid_scalar(argument, true)) return false;
+    if (!runner.directory_arguments.empty() &&
+        !directory_template_complete(runner.directory_arguments))
+        return false;
+    for (const auto& argument : runner.directory_arguments)
         if (!valid_scalar(argument, true)) return false;
     return runner.image == RunnerImage::Positional
                ? runner.image_option.empty() && runner.image_arguments.empty()
@@ -345,6 +364,8 @@ void write_runner(std::ostream& out, const RunnerSettings& runner) {
         out << "cross-runner-suffix-argument: " << argument << '\n';
     out << "cross-runner-forwards-arguments: "
         << (runner.forwards_arguments ? "yes" : "no") << '\n';
+    for (const auto& argument : runner.directory_arguments)
+        out << "cross-runner-directory-argument: " << argument << '\n';
 }
 
 void write_debugger(std::ostream& out, std::string_view prefix,
@@ -556,6 +577,7 @@ std::optional<RunnerSettings> runner_profile(std::string_view profile,
         RunnerSettings runner;
         runner.invocation = "wasmtime";
         runner.prefix_arguments = {"run"};
+        runner.directory_arguments = {"--dir", "{host}::{guest}"};
         return runner;
     }
     if (platform == nullptr) return std::nullopt;

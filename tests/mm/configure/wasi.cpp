@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 import mm.build;
 import mm.configure;
@@ -95,6 +96,17 @@ void wasmtime_runner_profile() {
                runner->image == mm::configure::RunnerImage::Positional &&
                runner->forwards_arguments && runner->suffix_arguments.empty(),
            "wasmtime runs a positional image with no grant and forwards guest arguments");
+    expect(runner && runner->directory_arguments.size() == 2 &&
+               runner->directory_arguments[0] == "--dir" &&
+               runner->directory_arguments[1] == "{host}::{guest}",
+           "wasmtime grants a directory only when a run asks for one, with --dir");
+    for (const auto& argument : runner ? runner->prefix_arguments : std::vector<std::string>{})
+        expect(argument.find("env") == std::string::npos,
+               "no host environment is passed to the guest");
+    expect(mm::configure::directory_template_complete({"--dir", "{host}::{guest}"}) &&
+               !mm::configure::directory_template_complete({"--dir", "{host}"}) &&
+               !mm::configure::directory_template_complete({}),
+           "a grant template must name both ends");
     expect(!mm::configure::runner_profile("native", "wasm32-wasip1", &wasi),
            "the native runner refuses a WASI platform");
     mm::configure::PlatformSettings linux;
@@ -153,6 +165,8 @@ void wasi_configuration_round_trips() {
     expect(toolchain != nullptr && toolchain->target == "wasm32-wasip1" &&
                toolchain->runner && toolchain->runner->invocation == "wasmtime" &&
                toolchain->runner->forwards_arguments &&
+               toolchain->runner->directory_arguments ==
+                   std::vector<std::string>{"--dir", "{host}::{guest}"} &&
                toolchain->c_compiler.invocation == "wasm32-wasip1-clang",
            "the toolchain, runner, and paired C driver reload");
     expect(configuration.cross_build_directory() &&

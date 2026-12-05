@@ -92,6 +92,13 @@ int main(int argc, char** argv) {
     const auto name = target.name;
     const auto units = target.sources.size();
     const auto uses = target.uses.size();
+    // What the test declares it needs at run time, kept before the target is
+    // moved into the build tree. Applied only to a target guest.
+    mm::run::ExecutionPolicy run_policy{
+        .project_root = roots.project_root,
+        .fixtures = target.fixtures,
+        .scratch = target.scratch,
+    };
 
     // TranslationUnit paths are root relative. The project root remains the
     // compiler working directory, while prepare_module_cache maps GCC CMIs to
@@ -184,6 +191,16 @@ int main(int argc, char** argv) {
     if (target_lane && !compile_only && !toolchain.runner) {
         std::cerr << "test: target " << toolchain.target
                   << " has no test runner; use --compile-only\n";
+        return mm::build::exit_manifest;
+    }
+    // A test that declares fixture: or scratch: needs a private guest
+    // directory; a runner that cannot grant one is refused before compiling,
+    // rather than run with the host's view.
+    if (target_lane && !compile_only && mm::run::grants_directories(run_policy) &&
+        toolchain.runner->directory_arguments.empty()) {
+        std::cerr << "test: " << manifest_path.string()
+                  << " declares fixture: or scratch:, and runner "
+                  << toolchain.runner->invocation << " cannot grant a private directory\n";
         return mm::build::exit_manifest;
     }
 
@@ -334,11 +351,24 @@ int main(int argc, char** argv) {
 
     std::cout << "\nRun\n\n";
 
-    const int status = mm::run::execute(toolchain, target_lane, binary);
-    if (status < 0) {
-        std::cerr << "test: failed to run " << binary.string() << "\n";
-        return mm::build::exit_run;
+    const auto result = mm::run::execute(toolchain, target_lane, binary, {}, run_policy);
+    switch (result.stage) {
+    case mm::run::ExecutionStage::None:
+        return mm::build::exit_ok;
+    case mm::run::ExecutionStage::Run:
+        if (result.status >= 0) {
+            if (!result.diagnostic.empty())
+                std::cerr << "test: " << result.diagnostic << "\n";
+            return result.status;
+        }
+        break;
+    case mm::run::ExecutionStage::Command:
+    case mm::run::ExecutionStage::Setup:
+    case mm::run::ExecutionStage::Cleanup:
+        break;
     }
-
-    return status;
+    std::cerr << "test: " << mm::run::stage_name(result.stage) << " failed for "
+              << binary.string() << ": " << result.diagnostic << "\n";
+    return result.stage == mm::run::ExecutionStage::Command ? mm::build::exit_manifest
+                                                            : mm::build::exit_run;
 }

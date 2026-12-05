@@ -26,6 +26,14 @@ A configured runner and target host capability are independent. Host capability 
 
 requires-board participates in the same availability check as build and test. A mismatch exits 77 and names the required and selected boards before artifact lookup.
 
+# Private volume
+
+run --target --private-volume apps/fs-smoke
+
+--private-volume gives a target guest a fresh, empty working directory as its ".", for the local-volume provider. It takes no host path: mm.run makes the directory under the system temporary directory, grants it through the runner's directory template (cross-runner-directory-argument; Wasmtime's is --dir {host}::{guest}), and removes it after the run, whatever the outcome. Without the flag a WASI command starts with no directory at all.
+
+The flag requires the target lane (exit 64 otherwise) and a runner with a directory template; a runner without one cannot supply the guarantee and is refused with exit 65. A failure to prepare or remove the volume names its stage and exits 127; a guest status is propagated as is.
+
 # Working directory
 
 Before executing an application, run sets the current working directory:

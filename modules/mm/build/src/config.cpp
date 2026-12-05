@@ -89,6 +89,8 @@ const std::vector<ManifestKeyRule> manifest_key_rules = {
     {"c-strict", 14, "library"},
     {"c-include", 14, "library"},
     {"c-option", 14, "library"},
+    {"fixture", 15, "test"},
+    {"scratch", 15, "test"},
 };
 
 const ManifestKeyRule* manifest_key_rule(std::string_view key) {
@@ -302,7 +304,8 @@ bool configuration_2_key(std::string_view key) {
         "cross-debugger-runner-argument", "cross-runner", "cross-runner-prefix-argument",
         "cross-runner-image", "cross-runner-image-option", "cross-runner-image-argument",
         "cross-runner-suffix-argument",
-        "cross-runner-forwards-arguments", "host-build-directory", "target-build-directory",
+        "cross-runner-forwards-arguments", "cross-runner-directory-argument",
+        "host-build-directory", "target-build-directory",
         "cross-system", "cross-runtime", "cross-sdk", "cross-sdk-manifest",
         "cross-sdk-compiler-family", "cross-sdk-sysroot", "cross-sdk-runtime-prefix",
         "cross-sdk-specs-argument", "cross-sdk-provides", "cross-link", "cross-board",
@@ -631,7 +634,8 @@ bool configuration_runner(const mm::mdy::MDYDocument& document,
         lookup(document, "cross-runner-image-option") != nullptr ||
         lookup(document, "cross-runner-image-argument") != nullptr ||
         lookup(document, "cross-runner-suffix-argument") != nullptr ||
-        lookup(document, "cross-runner-forwards-arguments") != nullptr;
+        lookup(document, "cross-runner-forwards-arguments") != nullptr ||
+        lookup(document, "cross-runner-directory-argument") != nullptr;
     if (!has_any) {
         result.reset();
         return true;
@@ -683,6 +687,14 @@ bool configuration_runner(const mm::mdy::MDYDocument& document,
     if (!configuration_boolean(document, "cross-runner-forwards-arguments", path, true,
                                runner.forwards_arguments))
         return false;
+    if (const auto* values = lookup(document, "cross-runner-directory-argument")) {
+        if (!mm::configure::directory_template_complete(*values)) {
+            std::cerr << "build: cross-runner-directory-argument must name {host} and {guest}: "
+                      << path.string() << "\n";
+            return false;
+        }
+        runner.directory_arguments = *values;
+    }
     result = std::move(runner);
     return true;
 }
@@ -822,7 +834,8 @@ bool load_configuration(const std::filesystem::path& path, bool verbose,
                                   key.ends_with("-prefix-argument") ||
                                   key.ends_with("-suffix-argument") ||
                                   key.ends_with("-runner-argument") ||
-                                  key.ends_with("-image-argument");
+                                  key.ends_with("-image-argument") ||
+                                  key.ends_with("-directory-argument");
             if (!repeated && values.size() != 1) {
                 std::cerr << "build: duplicated configuration-2 key: " << key << "\n";
                 return false;

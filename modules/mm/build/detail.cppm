@@ -47,6 +47,13 @@ bool valid_mm_version(const mm::mdy::MDYDocument& doc, const std::filesystem::pa
 bool valid_manifest(const mm::mdy::MDYDocument& doc, std::string_view kind, std::string_view name,
                     const std::filesystem::path& manifest, const LoadPolicy& policy);
 
+// Reads a kind:test manifest's fixture: and scratch: declarations into
+// target, rejecting an absolute, empty, "." or ".."-climbing fixture, a
+// repeated fixture, and any scratch value other than one /tmp. Existence and
+// symbolic links are checked when a runner stages the fixtures.
+bool test_execution_needs(const mm::mdy::MDYDocument& doc, const std::filesystem::path& manifest,
+                          std::string_view tool, BuildableNode& target);
+
 bool observe_checkout(const std::filesystem::path& path, bool& present,
                       const std::filesystem::path& manifest, std::string_view tool);
 

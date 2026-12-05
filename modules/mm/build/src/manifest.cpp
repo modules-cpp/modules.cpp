@@ -170,6 +170,39 @@ bool is_safe_relative_path(const std::filesystem::path& raw, const std::filesyst
     return true;
 }
 
+bool test_execution_needs(const mm::mdy::MDYDocument& doc, const std::filesystem::path& manifest,
+                          std::string_view tool, BuildableNode& target) {
+    std::set<std::string> seen;
+    for (const auto& value : all(doc, "fixture")) {
+        const std::filesystem::path raw(value);
+        const auto normal = raw.lexically_normal();
+        // "." or an empty value would stage the whole project; a fixture names
+        // the inputs a test reads, never the tree around them.
+        if (value.empty() || !is_safe_relative_path(raw, raw) || normal.empty() ||
+            normal == "." || normal == "./") {
+            std::cerr << tool << ": " << manifest.string() << ": unsafe fixture path \"" << value
+                      << "\"\n";
+            return false;
+        }
+        auto spelled = normal.string();
+        while (spelled.size() > 1 && spelled.back() == '/') spelled.pop_back();
+        if (!seen.insert(spelled).second) {
+            std::cerr << tool << ": " << manifest.string() << ": repeated fixture \"" << value
+                      << "\"\n";
+            return false;
+        }
+        target.fixtures.push_back(std::move(spelled));
+    }
+    const auto scratch = all(doc, "scratch");
+    if (scratch.size() > 1 || (scratch.size() == 1 && scratch.front() != "/tmp")) {
+        std::cerr << tool << ": " << manifest.string()
+                  << ": scratch takes one value, /tmp\n";
+        return false;
+    }
+    target.scratch = scratch.size() == 1;
+    return true;
+}
+
 bool path_within(const std::filesystem::path& base, const std::filesystem::path& path) {
     const auto relative = path.lexically_normal().lexically_relative(base.lexically_normal());
     return !relative.empty() && !relative.is_absolute() && *relative.begin() != "..";
@@ -587,6 +620,10 @@ void walk_project(const std::filesystem::path& dir, std::size_t parent, Project&
 
         if (target.sources.empty()) {
             std::cerr << state.policy.tool << ": manifest declares no unit: entries: " << manifest.string() << "\n";
+            project.ok = false;
+            return;
+        }
+        if (!test_execution_needs(doc, manifest, state.policy.tool, target)) {
             project.ok = false;
             return;
         }

@@ -254,6 +254,12 @@ struct RunnerSettings {
     std::vector<std::string> image_arguments;
     std::vector<std::string> suffix_arguments;
     bool forwards_arguments = true;
+    // How the runner grants a guest a host directory: words inserted before
+    // the image once per grant, with {host} replaced by the host directory and
+    // {guest} by the guest path. Empty means the runner cannot grant one, and
+    // a run that needs a private directory is refused rather than given the
+    // host's view.
+    std::vector<std::string> directory_arguments;
 };
 
 struct RunnerMachineProfile {
@@ -296,6 +302,10 @@ struct DebuggerSettings {
     std::string remote_endpoint;
     std::vector<std::string> runner_arguments;
 };
+
+// True when a runner's directory-grant words name both {host} and {guest}, so
+// every grant states both ends. An empty template is not complete.
+[[nodiscard]] bool directory_template_complete(const std::vector<std::string>& words);
 
 // Resolves a named, statically supported runner profile for a target.
 // "none" means no runner; an unknown or incompatible profile is rejected.

@@ -116,6 +116,30 @@ test: target TARGET-TRIPLE has no test runner; use --compile-only
 
 The target binary is never executed directly. --compile-only remains valid whether or not the target has a runner and never invokes it.
 
+## Private directories
+
+A target guest starts with no host directory. A test that reads files declares them with fixture: and one that writes temporary files declares scratch: /tmp (mm: 1.5; docs/modules-mm.mdy). For such a test, mm.run:
+
+1. resolves the test image to an absolute path;
+2. makes one fresh private root under the system temporary directory, readable only by its owner, never reusing an existing one, so concurrent runs and a root left by an interrupted run never collide;
+3. copies each fixture from the project to the same relative path under a working directory in that root, and grants that directory as the guest's working directory;
+4. makes a second empty directory in the root for scratch: and grants it as the guest's /tmp;
+5. runs the runner with one grant per directory, placed before the image, and no host environment;
+6. removes the root, whatever the outcome, restoring owner permissions the guest removed if it must.
+
+The grant spelling is the runner's directory template, recorded in the configuration as cross-runner-directory-argument; Wasmtime's is --dir {host}::{guest}. A runner without one cannot give the guarantee, and a test that declares either key is refused before compilation:
+
+test: MANIFEST declares fixture: or scratch:, and runner RUNNER cannot grant a private directory
+
+A fixture that is missing, passes through or contains a symbolic link, or contains anything but directories and regular files fails setup before the runner starts. Failures name their stage:
+
+test: setup failed for BINARY: CAUSE
+test: cleanup failed for BINARY: CAUSE
+
+A guest status is propagated as is. A runner may map different guest outcomes to one host status (Wasmtime reports a trap and some exit codes alike); the tool keeps that ambiguity rather than guess, and the runner's own diagnostics reach standard error unchanged. A cleanup failure after a nonzero guest status is added to the diagnostic and the guest status is kept; after a zero status it exits 127.
+
+The host lane ignores both keys: a host test runs in the project root with the host's view, as before.
+
 # Output directories
 
 Host test artifacts live under:
@@ -138,7 +162,7 @@ The test binary, objects, compiler module artifacts, and temporary link output r
 - 77 means the requested test is not buildable in the selected lane.
 - 80 means compilation failed.
 - 81 means linking failed.
-- 127 means a host test executable could not be started.
+- 127 means a host test executable could not be started, or a target run's private directories could not be prepared or removed.
 
 Verbose logging prints the selected lane, compiler, build type, flags, output directory, unit count, dependency count, and any executed host command.
 

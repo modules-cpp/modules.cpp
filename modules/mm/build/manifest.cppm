@@ -45,7 +45,13 @@ struct BuildableNode {
     std::vector<TranslationUnit> sources;        // root relative
     std::vector<std::string> uses;               // module names
     std::string requires_board;                  // kind:app or kind:test only
-    std::string library;                         // kind:module only
+    // fixture: and scratch:, kind:test only (mm: 1.5). Fixtures are project
+    // relative files or directories a runner stages at the same path under a
+    // private guest working directory; scratch asks for a private writable
+    // guest /tmp. Neither changes how a host lane runs a test.
+    std::vector<std::string> fixtures;
+    bool scratch = false;
+    std::string library;                        // kind:module only
     bool platform_interface = false;             // kind:module only
     std::vector<std::string> sketches;           // kind:app with sketch:
     // Absolute roots of the sketch libraries a sketch application
@@ -290,6 +296,7 @@ constexpr ManifestVersionRule manifest_versions[] = {
     {"1.2", 12, true},
     {"1.3", 13, true},
     {"1.4", 14, true},
+    {"1.5", 15, true},
 };
 
 const ManifestVersionRule* manifest_version(std::string_view version) {
