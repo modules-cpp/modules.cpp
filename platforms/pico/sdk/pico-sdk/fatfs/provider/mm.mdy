@@ -14,7 +14,7 @@ option: buildable-host no
 
 mm.fs.fat on every Pico board, over FatFs R0.16 compiled by the Pico SDK
 bridge: FAT on any 512-byte BlockDevice, a USB drive on a host-port board
-through mm.fs's McuStorage, or an SD card.
+through mm.fs.mcu's McuStorage, or an SD card.
 
 It is platform.pico.fs.littlefs's pattern: this module includes only the
 project-owned ABI header, fat-c.h, through its C++ shim, and the C adapter

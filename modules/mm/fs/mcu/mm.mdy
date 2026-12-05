@@ -1,0 +1,31 @@
+---
+mm: 1.2
+kind: module
+name: fs-mcu
+module: mm.fs.mcu
+use: mm.fs
+use: mm.mcu
+file: mcu.cppm
+file: src/mcu.cpp
+---
+
+# mm.fs.mcu
+
+mm.mcu's devices as mm.fs devices. McuStorage is mm.mcu's block storage --
+the board-attached drive -- as a BlockDevice, polling for the device before
+every call; McuFlash is mm.mcu's flash region as a FlashDevice. Both keep
+their mm::fs names.
+
+They were part of mm.fs until it stopped depending on mm.mcu. A program that
+mounts a volume on either one imports this module and declares it:
+
+Opening fence
+import mm.fs.mcu;
+Closing fence
+
+Opening fence
+use: mm.fs.mcu
+Closing fence
+
+A program that calls mm.mcu itself declares use: mm.mcu of its own; neither
+mm.fs nor this module re-exports it.

@@ -12,8 +12,8 @@ release: v1.3.4
 
 status: official gives the implemented portions of this document the same
 authority as the other specifications. This document specifies mm.fs, the
-portable file interface; mm.fs.conformance, the checks every volume is held
-to; the mount interfaces mm.fs.local and mm.fs.native; and platform.linux.fs,
+portable file interface; mm.fs.mcu, mm.mcu's devices as mm.fs devices;
+mm.fs.conformance, the checks every volume is held to; the mount interfaces mm.fs.local and mm.fs.native; and platform.linux.fs,
 their Linux provider; mm.fs.littlefs and platform.pico.fs.littlefs, littlefs
 on Pico; mm.fs.fat and platform.pico.fs.fat, FAT on Pico; and
 platform.linux.fs.littlefs and platform.linux.fs.fat, littlefs and FAT on
@@ -118,11 +118,40 @@ rules a driver keeps beyond what mm.fs enforces are written on Volume:
 BlockDevice is fixed-size blocks rewritten in place, which FAT wants;
 FlashDevice is raw flash -- read anywhere, program only erased bytes, erase
 whole blocks -- which littlefs wants. They are different promises and mm.fs
-keeps both. McuStorage is mm.mcu's block storage as a BlockDevice, polling
-the device on every call and answering TransportError while none is ready;
-McuFlash is mm.mcu's flash region as a FlashDevice: its geometry in erase
-blocks, and reads, programs, and erases passed through. These two are the
-devices mm.fs supplies, and the reason it uses mm.mcu.
+keeps both. mm.fs supplies no device itself and does not use mm.mcu, so a
+program with no hardware, a WASI command among them, can use it.
+
+mm.fs.mcu adapts mm.mcu's devices. McuStorage is mm.mcu's block storage as a
+BlockDevice, polling the device on every call and answering TransportError
+while none is ready; McuFlash is mm.mcu's flash region as a FlashDevice: its
+geometry in erase blocks, and reads, programs, and erases passed through.
+Both keep their mm::fs names.
+
+## Migration: McuStorage and McuFlash moved to mm.fs.mcu
+
+This is a breaking import change. Until this release mm.fs exported
+McuStorage and McuFlash and used mm.mcu; now mm.fs.mcu exports them, and
+mm.fs neither uses nor re-exports mm.mcu. A program that names either
+adapter imports the new module:
+
+Opening fence
+import mm.fs;
+import mm.fs.mcu;
+Closing fence
+
+and declares it in its manifest:
+
+Opening fence
+use: mm.fs
+use: mm.fs.mcu
+Closing fence
+
+The class names are unchanged. A program that calls mm.mcu itself, and was
+reaching it only through mm.fs, declares use: mm.mcu of its own; mm.fs.mcu
+does not re-export it either. In this repository the consumers that moved are
+apps/fat-smoke, platform.pico.fs.littlefs, and the tests/mm/fs and
+tests/mm/linux suites; every other mm.fs consumer either names no adapter or
+already declares mm.mcu.
 
 # Mount interfaces
 

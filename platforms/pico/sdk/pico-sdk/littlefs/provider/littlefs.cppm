@@ -12,6 +12,7 @@ module;
 export module platform.pico.fs.littlefs;
 
 import mm.fs;
+import mm.fs.mcu;
 import mm.fs.littlefs;
 import mm.fs.local;
 

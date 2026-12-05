@@ -3,7 +3,6 @@ mm: 1.2
 kind: module
 name: fs
 module: mm.fs
-use: mm.mcu
 file: status.cppm mm.fs:status
 file: types.cppm mm.fs:types
 file: path.cppm mm.fs:path
@@ -11,11 +10,9 @@ file: clock.cppm mm.fs:clock
 file: device.cppm mm.fs:device
 file: volume.cppm mm.fs:volume
 file: file.cppm mm.fs:file
-file: storage.cppm mm.fs:storage
 file: fs.cppm mm.fs
 file: src/path.cpp
 file: src/fs.cpp
-file: src/storage.cpp
 ---
 
 # mm.fs
@@ -38,8 +35,9 @@ BadArgument on every volume alike. What a driver must promise beyond that is
 written on Volume and checked by mm.fs.conformance.
 
 The clock is a function pointer a program installs, so mm.fs names no clock
-module. McuStorage is mm.mcu's block storage as a BlockDevice, the only
-device mm.fs supplies itself; it is why the module uses mm.mcu.
+module, and it names no hardware module either: mm.fs supplies no device of
+its own. mm.mcu's block storage and flash region, McuStorage and McuFlash,
+are in mm.fs.mcu.
 
 Nothing here allocates. mm.fs serves one caller at a time: its path buffers
 and mount table are static.

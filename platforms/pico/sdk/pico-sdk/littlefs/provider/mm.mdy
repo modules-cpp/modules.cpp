@@ -4,6 +4,7 @@ kind: module
 name: pico-fs-littlefs
 module: platform.pico.fs.littlefs
 use: mm.fs
+use: mm.fs.mcu
 use: mm.fs.littlefs
 use: mm.fs.local
 file: littlefs.cppm

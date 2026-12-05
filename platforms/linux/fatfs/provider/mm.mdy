@@ -16,7 +16,7 @@ mm.fs.fat on the Linux SDKs, over Linux's own FatFs R0.16: the linux-fatfs
 library, which mm.build compiles from its C sources for a program that
 reaches this provider. FAT on any 512-byte BlockDevice -- the storage-linux
 board's emulated SD card through mm.sdcard.socket, a disk or image named by
-the device map's storage entries through mm.fs's McuStorage, a device in a
+the device map's storage entries through mm.fs.mcu's McuStorage, a device in a
 test.
 
 It is the platform.pico.fs.fat pattern, kept independent of it: this module

@@ -12,6 +12,7 @@
 #include <vector>
 
 import mm.fs;
+import mm.fs.mcu;
 import mm.fs.conformance;
 import mm.fs.local;
 import mm.fs.native;

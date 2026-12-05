@@ -5,10 +5,15 @@ module;
 #include <cstdint>
 #include <span>
 
-export module mm.fs:storage;
+export module mm.fs.mcu;
 
-import :status;
-import :device;
+import mm.fs;
+
+// mm.mcu's storage and flash region as mm.fs devices. They live apart from
+// mm.fs so that the portable file interface names no hardware module: a
+// program that mounts a volume on these adapters uses mm.fs.mcu, and every
+// other mm.fs consumer, a WASI command among them, never reaches mm.mcu.
+// The classes keep their mm::fs names.
 
 export namespace mm::fs {
 

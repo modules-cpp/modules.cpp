@@ -3,6 +3,7 @@ mm: 1.2
 kind: app
 name: fat-smoke
 use: mm.fs
+use: mm.fs.mcu
 use: mm.fs.conformance
 use: mm.fs.fat
 use: mm.mcu

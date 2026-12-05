@@ -15,6 +15,15 @@ Development work not yet in a release.
   `basic.list` and `basic.math` pending (see `drafts/basic.cpp-plan.md`).
 - Manifest schema version 1.4 support.
 
+### Changed
+
+- **Breaking:** `McuStorage` and `McuFlash` moved from `mm.fs` to the new
+  module `mm.fs.mcu`, and `mm.fs` no longer uses or re-exports `mm.mcu`.
+  A program that names either adapter adds `import mm.fs.mcu;` and
+  `use: mm.fs.mcu`; one that calls `mm.mcu` directly declares `use: mm.mcu`.
+  See docs/modules-fs.mdy, "Migration: McuStorage and McuFlash moved to
+  mm.fs.mcu".
+
 ## [v1.3.4] — 2026-10-09
 
 Something to share and connect with. v1.3.4 introduces configure-managed

@@ -17,6 +17,7 @@ folder: gfx
 folder: flash
 folder: fs
 folder: fs/conformance
+folder: fs/mcu
 folder: fs/local
 folder: fs/native
 folder: fs/littlefs

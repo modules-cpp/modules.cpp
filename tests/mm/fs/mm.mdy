@@ -4,6 +4,7 @@ kind: test
 name: fs
 use: mm.test
 use: mm.fs
+use: mm.fs.mcu
 use: mm.fs.conformance
 use: mm.fs.fat
 use: mm.fs.littlefs

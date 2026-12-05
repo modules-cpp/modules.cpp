@@ -5,8 +5,9 @@ module;
 #include <cstdint>
 #include <span>
 
-module mm.fs;
+module mm.fs.mcu;
 
+import mm.fs;
 import mm.mcu;
 
 namespace mm::fs {
