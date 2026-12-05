@@ -168,6 +168,27 @@ registers the Clock implementation from a retained static object. Existing
 provider validation, board-over-SDK precedence, conditional closure
 injection, and core platform-edge rules apply unchanged.
 
+# WASI provider: platform.wasi.rtc
+
+wasi-p1 binds mm.rtc to platform.wasi.rtc, a read-only view of the runtime's
+wall clock, which is the host's, through std::chrono::system_clock. The
+reading becomes UTC calendar fields by integer arithmetic (whole 400-year eras,
+no `<ctime>`); WASI has no time zone, so there is no local convention, and
+`weekday` counts from Sunday as zero.
+
+A guest cannot set the host's clock, so `write` answers Unsupported, and trust
+cannot come from having set it. A reading is trusted when it is at or after
+2026-01-01T00:00:00Z: a clock that reads earlier than the date this provider
+was written has plainly never been set. A later reading may still be wrong, as
+any host clock may be; the flag says only that it is not the unset kind.
+
+tests/wasi/rtc checks the conversion at known instants, the trust boundary,
+and a trusted, well-formed reading through the selected clock with an
+unsupported write. scripts/rtc-check.sh samples the host's UTC clock
+immediately before and after running apps/rtc-smoke and requires the guest's
+reading to lie between the samples within one second either way, with the
+host's weekday for that instant.
+
 # Test strategy
 
 Controller tests use a fake MCU Platform that records I2C operations. Tests

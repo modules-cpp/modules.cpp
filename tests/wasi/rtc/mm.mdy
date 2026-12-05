@@ -1,0 +1,19 @@
+---
+mm: 1.5
+kind: test
+name: wasi-rtc
+use: mm.test
+use: mm.rtc
+use: platform.wasi.rtc
+unit: tests/wasi/rtc/rtc.cpp
+unit: tests/main.cpp
+---
+
+# platform.wasi.rtc
+
+The read-only wall clock: the calendar conversion against known instants
+(the epoch, a second before it, a leap day, a known file time, the end of
+2099), the trust rule at its boundary, a reading through the selected clock
+that is trusted and well formed, and the unsupported write. Comparing a
+reading with the host's own clock is scripts/rtc-check.sh's job, since only the
+host can take samples around the run.

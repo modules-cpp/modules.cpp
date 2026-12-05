@@ -6,6 +6,7 @@ option: buildable-host no
 option: core no
 folder: fs
 folder: fs-ungranted
+folder: rtc
 ---
 
 # WASI platform tests

@@ -1,0 +1,23 @@
+---
+mm: 1.2
+kind: module
+name: wasi-rtc
+module: platform.wasi.rtc
+use: mm.rtc
+file: rtc.cppm
+option: buildable-host no
+---
+
+# platform.wasi.rtc
+
+mm.rtc on WASI Preview 1, read-only: the runtime's wall clock, which is the
+host's, through std::chrono::system_clock. The reading is converted to UTC
+calendar fields by integer arithmetic; WASI has no time zone, so there is no
+local convention. weekday counts from Sunday as zero.
+
+A guest cannot set the clock, so write answers Unsupported, and trust cannot
+come from having set it, as it does for Linux's system-clock fallback. Instead
+a reading is trusted when it is at or after 2026-01-01T00:00:00Z: a clock that
+reads earlier than the date this provider was written has plainly never been
+set. A clock that reads later may still be wrong, as any host clock may; the
+flag says only that it is not the unset kind.

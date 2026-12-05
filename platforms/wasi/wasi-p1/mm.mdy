@@ -7,6 +7,7 @@ compiler-family: clang
 runtime: wasi-libc
 platform-provider: mm.fs.local platform.wasi.fs
 platform-provider: mm.stdio platform.wasi.stdio
+platform-provider: mm.rtc platform.wasi.rtc
 ---
 
 # wasi-p1
@@ -27,4 +28,5 @@ path, as `test-wasm32-wasip1.sh` does.
 declarations stage one. Ordinary commands and self-contained tests run with
 no directory grant, and `mm.fs.local` then answers NotFound. `mm.fs.native`
 and the hardware providers stay unbound. `mm.stdio` is bound to
-`platform.wasi.stdio`, the command's standard input and output.
+`platform.wasi.stdio`, the command's standard input and output, and `mm.rtc`
+to `platform.wasi.rtc`, the host's wall clock, read-only.

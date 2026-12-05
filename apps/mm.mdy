@@ -25,6 +25,7 @@ folder: epaper-smoke
 folder: mdy
 folder: stdio-smoke
 folder: stdio-pipe
+folder: rtc-smoke
 folder: target-smoke-any
 folder: shell-smoke
 folder: usb-smoke
