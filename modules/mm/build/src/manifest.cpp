@@ -193,13 +193,17 @@ bool test_execution_needs(const mm::mdy::MDYDocument& doc, const std::filesystem
         }
         target.fixtures.push_back(std::move(spelled));
     }
-    const auto scratch = all(doc, "scratch");
-    if (scratch.size() > 1 || (scratch.size() == 1 && scratch.front() != "/tmp")) {
+    // Read through lookup, not all(): binding all()'s returned vector to a
+    // local here crashes arm-none-eabi-g++ 14.2 (internal compiler error in
+    // simplify_aggr_init_expr) when mm.build is compiled for a Pico lane.
+    const auto* scratch = lookup(doc, "scratch");
+    if (scratch != nullptr &&
+        (scratch->size() != 1 || scratch->front() != "/tmp")) {
         std::cerr << tool << ": " << manifest.string()
                   << ": scratch takes one value, /tmp\n";
         return false;
     }
-    target.scratch = scratch.size() == 1;
+    target.scratch = scratch != nullptr;
     return true;
 }
 
