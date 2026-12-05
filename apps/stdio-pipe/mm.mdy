@@ -1,0 +1,38 @@
+---
+mm: 1.2
+kind: app
+name: stdio-pipe
+use: mm.stdio
+use: basic
+use: basic.stdio
+file: main.cpp
+---
+
+# stdio-pipe
+
+A portable console program for host-driven pipe checks: the host feeds its
+standard input and reads its standard output, and scripts/stdio-pipe-check.sh
+judges what came out. It names no platform; any console provider serves.
+
+stdio-pipe tokens reads whitespace-delimited words with basic.stdio until the
+end of input. It prints `token:WORD` for each word, `idle` each time a read
+finds nothing within the stream's wait, and `end` at the end, then exits 0.
+Any other failure prints `failed:CODE` and exits 1.
+
+stdio-pipe flood N writes N bytes of `x` through mm.stdio, a page at a time.
+It exits 0 when every byte was accepted and flush succeeds. When the reader
+goes away it checks that a second write and flush fail the same way -- lost
+output stays lost -- and exits 74, or 75 if they did not. A short write is
+reported as 76: a console that cannot bound its writes, as on WASI, must
+never answer with one.
+
+Exit codes:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | tokens: the input ended; flood: everything was written and flushed |
+| 1 | tokens: a read failed with something other than the end or a timeout |
+| 2 | usage |
+| 74 | flood: output was lost, and stayed lost |
+| 75 | flood: output was lost, but a later write or flush did not report it |
+| 76 | flood: a write answered Ok with fewer bytes than given |

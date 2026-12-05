@@ -143,6 +143,32 @@ registers its `CdcConsole` instance via `mm::stdio::set_console()`.
   count zero when disconnected.
 - `flush()` flushes the CDC pipeline and pumps USB events.
 
+# WASI provider: platform.wasi.stdio
+
+wasi-p1 binds mm.stdio to platform.wasi.stdio, the command's standard input
+and output through wasi-libc's poll, read, and write. It is the only reader
+of standard input.
+
+- read polls with no timeout: nothing ready is Ok with zero. A read of zero
+  bytes after the poll reported input is EndOfInput, sticky, and comes only
+  after every byte the host wrote has been read. An empty destination is Ok
+  with zero and never establishes the end.
+- wait_readable polls standard input with the caller's bound.
+- Output cannot be bounded on Wasmtime: poll always reports standard output
+  writable, and a write waits for the host's reader to take the bytes. A
+  write is therefore complete or failed, never short; a reader that stops
+  reading holds the program until it reads or goes away. A reader that has
+  gone away answers EIO or EPIPE, which is TransportError, and output stays
+  lost; flush reports it.
+- connected is Unsupported: a command cannot tell whether anything reads.
+
+scripts/stdio-pipe-check.sh qualifies it from the host over real pipes, with a
+deadline on every run: an idle writer (an idle read, the partial token kept),
+fragments with short pauses (whole, no idle), a final token followed by close
+(the token, then the end), a reader that waits two seconds before reading
+(every byte arrives), a reader that goes away (lost, and still lost on the
+next write and flush), and apps/stdio-smoke's payload.
+
 # Delivery limits
 
 The SDK defaults its initial connection wait to zero, so output offered before
@@ -181,7 +207,9 @@ provider maps every value back to mm::stdio::Status.
 apps/stdio-smoke imports only mm.stdio. It treats an unserved host fallback as a
 valid no-console host run. With a provider it polls connected with a fixed
 iteration bound, reports failure if that bound expires, writes without resending
-an accepted prefix, and flushes. The bound guarantees termination but is not a
+an accepted prefix, and flushes. A provider that cannot sense connection answers
+connected with Unsupported; the smoke then writes without waiting, and the run
+is qualified by the message arriving, not by the exit status alone. The bound guarantees termination but is not a
 wall-clock duration; adding mm.mcu only to measure this smoke test would defeat
 the proof that an application naming only mm.stdio receives its provider.
 

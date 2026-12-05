@@ -6,6 +6,7 @@ option: core no
 read-only: core
 folder: wasi-p1
 folder: fs
+folder: stdio
 ---
 
 # WASI platform
@@ -17,6 +18,7 @@ depend on it; projects reach its providers only through SDK bindings.
 
 `wasi-p1` is the Preview 1 command lane, `wasm32-wasip1`. `fs` is
 `platform.wasi.fs`, the `mm.fs.local` provider over a run's "." grant.
-Providers for `mm.stdio` and `mm.rtc` are bound as they are implemented;
+`stdio` is `platform.wasi.stdio`, the console over standard input and
+output. A provider for `mm.rtc` is bound as it is implemented;
 until then, a project that needs one of those interfaces is reported
 unavailable before compilation.

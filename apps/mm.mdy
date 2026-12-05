@@ -24,6 +24,7 @@ folder: mcu-shell-size-control
 folder: epaper-smoke
 folder: mdy
 folder: stdio-smoke
+folder: stdio-pipe
 folder: target-smoke-any
 folder: shell-smoke
 folder: usb-smoke

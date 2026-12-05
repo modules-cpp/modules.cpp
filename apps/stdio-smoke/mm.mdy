@@ -12,4 +12,7 @@ A portable console smoke application. It names no board, SDK, USB library, or
 provider. On a platform with a console it polls connection with a fixed bound,
 writes one byte message without retrying an accepted prefix, and flushes. On an
 unserved host it exits successfully after receiving Unsupported from the
-linkable fallback.
+linkable fallback. A console that cannot sense connection (connected answers
+Unsupported, as on WASI) is written to without waiting; whoever runs the smoke
+then checks that the message arrived, so a provider that wrote nothing cannot
+pass on its exit status alone.

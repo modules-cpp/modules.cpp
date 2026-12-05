@@ -1,0 +1,33 @@
+---
+mm: 1.2
+kind: module
+name: wasi-stdio
+module: platform.wasi.stdio
+use: mm.stdio
+file: stdio.cppm
+option: buildable-host no
+---
+
+# platform.wasi.stdio
+
+mm.stdio on WASI Preview 1: the command's standard input and output, file
+descriptors 0 and 1, through wasi-libc's poll, read, and write. It is the only
+reader of standard input.
+
+Input never waits unless asked. read polls with no timeout: nothing ready is Ok
+with zero, and bytes are read as they come. A read of zero bytes from a poll
+that reported input is the end of input, after everything the host wrote has
+been delivered -- a writer that sends a last token and closes delivers the
+token first -- and it is sticky. wait_readable polls with the caller's bound,
+so a program can wait for input without spinning.
+
+Output cannot be bounded. Under Wasmtime, poll always reports standard output
+writable, and a write waits for the host's reader to take the bytes; a reader
+that stops reading holds the program until it reads again or goes away. So a
+write here is complete or failed, never short: written is the whole span, or
+the call fails. A reader that has gone away answers EIO or EPIPE; that is
+TransportError, and output stays lost for the rest of the run. flush has
+nothing buffered to send and reports whether output is lost.
+
+connected answers Unsupported: a command cannot tell whether anything reads
+its output.

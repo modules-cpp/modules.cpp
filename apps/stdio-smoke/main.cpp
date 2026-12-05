@@ -11,13 +11,17 @@ int main() {
     if (initialized == mm::stdio::Status::Unsupported) return 0;
     if (initialized != mm::stdio::Status::Ok) return 1;
 
+    // A console that cannot sense its far end answers Unsupported: the
+    // smoke then writes without waiting, and whoever runs it checks that the
+    // message arrived, so a fallback cannot pass by writing nothing.
     bool connected = false;
+    auto sensed = console.connected(connected);
     constexpr unsigned int poll_limit = 5'000'000;
-    for (unsigned int attempt = 0; attempt < poll_limit && !connected; ++attempt) {
-        const auto status = console.connected(connected);
-        if (status != mm::stdio::Status::Ok) return 2;
-    }
-    if (!connected) return 3;
+    for (unsigned int attempt = 1;
+         sensed == mm::stdio::Status::Ok && attempt < poll_limit && !connected; ++attempt)
+        sensed = console.connected(connected);
+    if (sensed != mm::stdio::Status::Ok && sensed != mm::stdio::Status::Unsupported) return 2;
+    if (sensed == mm::stdio::Status::Ok && !connected) return 3;
 
     constexpr char message[] = "modules.cpp mm.stdio over USB CDC\n";
     const auto bytes = std::as_bytes(std::span{message}).first(sizeof(message) - 1);
