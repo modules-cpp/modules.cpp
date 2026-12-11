@@ -213,8 +213,9 @@ basic::Status status(Stream& s);
 basic::Status clear_input(Stream& s);
 
 // The five input functions (spec 18.4).  Each takes the input stream and
-// returns a result; a bad token is consumed and a bad token leaves a
-// recoverable format state.  A zero-byte Ok read is "nothing ready yet":
+// returns a result; a bad token is consumed and leaves no failed state —
+// the stream stays usable (only extraction, `>>`, leaves `in` in a failed
+// state until `clear_input`).  A zero-byte Ok read is "nothing ready yet":
 // the read reports timeout, retains the partial token/line and leaves the
 // stream usable.  A device error is sticky.
 basic::IntResult read_int(Stream& s);

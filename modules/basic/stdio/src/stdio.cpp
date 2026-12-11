@@ -30,7 +30,7 @@ bool render_int(int value, char* out, int capacity) {
         digits[count++] = static_cast<char>('0' + static_cast<int>(magnitude % 10u));
         magnitude /= 10u;
     } while (magnitude != 0u);
-    if (count + (value < 0 ? 1 : 0) > capacity) return false;
+    if (count + (value < 0 ? 1 : 0) + 1 > capacity) return false;
     int at = 0;
     if (value < 0) out[at++] = '-';
     while (count > 0) out[at++] = digits[--count];
