@@ -19,7 +19,7 @@ Pinned constants: `runtime_error_status` = 70 and `output_error_status` = 74
 = 0 and `termination_mode_trap` = 1, and the `int` bounds `int_min_value` =
 (-2147483647 - 1) and `int_max_value` = 2147483647.
 
-The four checked errors of spec 15 -- add, sub, mul, div, mod, neg -- plus the
+The six checked errors of spec 15 -- add, sub, mul, div, mod, neg -- plus the
 spec 19.4 float division check are ordinary inline code in the interface
 (`checked_add`, `checked_sub`, `checked_mul`, `checked_div`, `checked_mod`,
 `checked_neg`, `checked_fdiv`). Each checks before performing. Reporting mode
