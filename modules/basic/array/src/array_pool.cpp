@@ -49,12 +49,12 @@ Region regions[2] = {
      "list alignment class", "list allocation misaligned"},
 };
 
-// Releases a block back onto the bump frontier.  A released block is always at
-// the bump frontier of its alignment class (LIFO release, in reverse
-// destruction order), so the frontier for that class is retracted to hand the
-// space back to every later allocation.  A block that is not at its frontier
-// has already been released — leave it — or the discipline has been broken,
-// and only the latter is refused loudly.
+// Releases a block back onto the bump frontier.  A block that is at its
+// frontier is retracted to hand the space back to every later allocation.
+// A block that is not at its frontier is a no-op, never refused loudly:
+// the pool keeps no registry, so a double release and an out-of-order release
+// are indistinguishable.  This is the contract the interface documents —
+// the same release twice can never double-free.
 void release_block(Block block) {
     Region& share = regions[block.region];
     if (block.alignment_class == 4 && block.offset == share.high) {
