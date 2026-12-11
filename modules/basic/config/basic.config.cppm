@@ -48,7 +48,12 @@ constexpr int list_elem_bool = 1;
 constexpr int list_elem_float = 4;
 constexpr int list_elem_string = 1028;
 
-// Spec 19.4: the pool accounting contract.
+// Spec 19.4: the pool accounting contract.  The charge for one object of
+// element class C and length n is round_up(pool_object_overhead_bytes +
+// n * array_elem_C, pool_alignment).  The host target charges no per-object
+// overhead, so the value is 0; the runtime currently charges n * elem,
+// which is exactly the overhead-0 case.  The loader (spec 24.3) rejects a
+// configuration that understates what the runtime actually uses.
 constexpr int pool_alignment = 4;
 constexpr int pool_object_overhead_bytes = 0;
 
