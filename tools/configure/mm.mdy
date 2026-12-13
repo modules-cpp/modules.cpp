@@ -21,3 +21,9 @@ configures qemu-m68k for m68k-linux-gnu target execution.
 `--debugger` accepts none, gdb, or openocd. It configures direct host GDB or, for the
 supported m68k target, gdb-multiarch connected through the QEMU runner stub. For
 supported ARM platforms (RP2040 and RP2350), it configures gdb-multiarch connected to OpenOCD.
+
+`--coverage` persists clang coverage instrumentation for the host lane:
+host-compile-flags gains `-fprofile-instr-generate -fcoverage-mapping` and
+host-link-flags gains `-fprofile-instr-generate`. It is a host-lane option, so it may
+not be combined with `--target` (which exits 64), and it requires a Clang compiler
+for the host lane because llvm-cov reads clang coverage data (which also exits 64).

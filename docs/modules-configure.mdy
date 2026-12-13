@@ -66,6 +66,8 @@ For in-project and legacy locator-based invocations, the optional manifest path 
 
 Compiler selector behavior is unchanged, including versioned spellings. --build accepts debug or release and keeps its existing default. There is no positional build command and no --release shorthand. An unknown command-line option exits 64; a tree, option, or record failure exits 65.
 
+--coverage persists clang coverage instrumentation for the host lane: host-compile-flags gains `-fprofile-instr-generate -fcoverage-mapping` and host-link-flags gains `-fprofile-instr-generate`. It applies only to the host lane (a coverage build cannot read a target runner), so it may not be combined with --target or --sdk or --board, which exits 64 before configuration is written. It requires a Clang compiler (clang, clang++, or a versioned clang spelling), because llvm-cov reads clang coverage data, and exits 64 otherwise. It is orthogonal to --build: debug stays debug, and the instrumentation flags layer on top of the selected profile's flags. Build, test, and coverage.sh all pick the instrumentation up through the normal flags flow — no tool reads the flag set differently — and the normal lane is restored by rerunning configure without --coverage.
+
 # Lane configuration
 
 docs/modules-build.mdy and docs/modules-test.mdy require configure to define

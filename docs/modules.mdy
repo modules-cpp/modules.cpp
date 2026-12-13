@@ -607,7 +607,16 @@ cppcheck and sketch integrity checks on that external target. The repository's
 `check.sh` script runs across the project manifest tree and does not collect or
 check external trees outside the project checkout.
 
-A second, unrelated optional step can also follow test.sh:
+Two more unrelated optional steps can also follow test.sh:
+
+- ./coverage.sh
+
+coverage.sh drives the installed test tool (out/bin/test) with clang coverage
+instrumentation and reports source-based line coverage over the project tree
+(see docs/modules-test.mdy#Coverage). It depends on a clang configuration
+with --coverage and on llvm-cov and llvm-profdata, so like check.sh it is a
+distinct optional step and not part of the self-hosting chain; like check.sh
+it is skipped by default unless requested.
 
 - ./model.sh
 
@@ -617,11 +626,11 @@ depends on nothing outside the project; it is optional because it is an
 additional cross-check, not because anything else is missing to run it.
 
 ## Shell tool wrapper scripts
-Each of the thirteen scripts above (clean, bootstrap, configure, build, test,
-document, check, model, json, run, flash, debug, sketch) has a second,
+Each of the fourteen scripts above (clean, bootstrap, configure, build, test,
+document, check, model, json, run, flash, debug, sketch, coverage) has a second,
 no-extension counterpart at the project root: `bootstrap`, `build`, `clean`,
 `check`, `document`, `model`, `json`, `test`, `configure`, `run`, `flash`,
-`debug`, `sketch`. Where the `.sh` version runs its work directly
+`debug`, `sketch`, `coverage`. Where the `.sh` version runs its work directly
 through the system shell, the no-extension version routes the invocation
 through `out/bin/shell --run NAME.sh -- "$@"`.
 

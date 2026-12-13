@@ -140,6 +140,49 @@ A guest status is propagated as is. A runner may map different guest outcomes to
 
 The host lane ignores both keys: a host test runs in the project root with the host's view, as before.
 
+# Coverage
+
+coverage.sh drives the same test tool with clang coverage instrumentation
+and reports source-based line coverage for the project tree. It is a host-
+lane wrapper, exactly like test.sh, and is not a test tool of its own.
+
+Its requirements:
+
+- configure --coverage: host-compile-flags carries -fprofile-instr-generate
+  -fcoverage-mapping, and host-link-flags carries -fprofile-instr-generate.
+  coverage.sh refuses to run without that (exit 65) rather than reporting
+  zero coverage from a non-instrumented lane.
+- llvm-cov and llvm-profdata on PATH.
+- The test tool on PATH already installed (out/bin/test).
+
+The wrapper runs every host suite like test.sh does (Linux suites are skipped
+on macOS/Windows), one suite at a time, with LLVM_PROFILE_FILE pointed at a
+per-suite .profraw beneath out-host/coverage. Each suite is reported
+immediately against its own test binary and profdata, because two suites may
+share a binary name and overwrite each other's out-host/tests/<name>/ tree.
+Per-suite reports (--summary-only) are printed and written to
+out-host/coverage/summary.txt as [suite] sections, plus an aggregate section
+over production sources (test suites and the test harness excluded) with the
+union of coverage across suites — shared files are counted once, taking the
+higher coverage.
+
+coverage.sh [-v|--verbose] [--min=PCT] [manifest...]
+
+--min=PCT exits 66 if the aggregate line coverage over production sources is
+below PCT (an integer 0..100). It reads the reports, it does not recompile.
+--min= with no argument, a non-integer, or a value above 100 is a usage error
+(exit 64); --host is accepted as an explicit no-op and --target exits 64.
+Positional manifest arguments run only the named suites.
+
+Exit statuses: 0 success, 64 usage error, 65 missing tool or configuration or
+a missing coverage artifact, 66 coverage below --min, and the test tool's own
+failure status propagated for the suite that failed.
+
+Artifacts: out-host/coverage/ is recreated per run; it holds one .profraw and
+one merged .profdata per suite, the per-suite --summary-only report,
+merged.profdata (the corpus-level artifact), and summary.txt. Nothing is
+committed; the directory is ignored.
+
 # Output directories
 
 Host test artifacts live under:

@@ -390,6 +390,7 @@ int main(int argc, char** argv) {
     options.flag("--host");
     options.flag("--target-host");
     options.flag("--check");
+    options.flag("--coverage");
     options.option("--target", "a target triple");
     options.option("--compiler", "a native or target-prefixed GCC or Clang C++ driver");
     options.option("--c-compiler", "a native or target-prefixed GCC or Clang C driver");
@@ -398,7 +399,7 @@ int main(int argc, char** argv) {
     options.option("--board", "a supported board manifest name");
     options.option("--debugger", "none, gdb, or openocd");
     options.option("--build", "debug or release");
-    options.help("configure [-v|--verbose] [-h|--help] [--check] [--host | --target TRIPLE] "
+    options.help("configure [-v|--verbose] [-h|--help] [--check] [--coverage] [--host | --target TRIPLE] "
                  "[--target-host] "
                  "[--compiler COMPILER] [--c-compiler C_COMPILER] [--sdk SDK] [--board BOARD] "
                  "[--runner none|PROFILE] [--debugger none|gdb|openocd] "
@@ -416,6 +417,10 @@ int main(int argc, char** argv) {
     }
     if (options.seen("--host") && !targets.empty()) {
         std::cerr << "configure: --host and --target are mutually exclusive\n";
+        return mm::build::exit_usage;
+    }
+    if (options.seen("--coverage") && !targets.empty()) {
+        std::cerr << "configure: --coverage is a host-lane option; coverage cannot be collected for a target lane\n";
         return mm::build::exit_usage;
     }
     const bool target_lane = !targets.empty();
@@ -471,6 +476,12 @@ int main(int argc, char** argv) {
     const auto compiler = mm::configure::parse_compiler(requested);
     if (!compiler) {
         std::cerr << "configure: unsupported compiler: " << requested << "\n";
+        return mm::build::exit_usage;
+    }
+    if (options.seen("--coverage") &&
+        compiler->family != mm::configure::CompilerFamily::Clang) {
+        std::cerr << "configure: --coverage requires a clang compiler "
+                  << "(llvm-cov reads clang coverage data)\n";
         return mm::build::exit_usage;
     }
     if ((!target_lane && !compiler->target_prefix.empty()) ||
@@ -871,6 +882,12 @@ int main(int argc, char** argv) {
         }
         if (!settings.cross)
             settings.target_build_directory = mm::configure::host_output_directory();
+    }
+
+    if (options.seen("--coverage")) {
+        settings.host.compile_flags +=
+            " -fprofile-instr-generate -fcoverage-mapping";
+        settings.host.link_flags += " -fprofile-instr-generate";
     }
 
     if (roots.managed_external) {
