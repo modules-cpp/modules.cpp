@@ -43,8 +43,12 @@ Opening fence
 use: mm.mqtt
 Closing fence
 
-It names no provider. The selected board binds one with platform-provider;
-on a board that binds none, every operation answers Unsupported.
+It names no provider. The selected board binds one with platform-provider.
+On the host lane the interface's fallback is linked and every operation
+answers Unsupported, so a host test can register a stand-in client. On a
+target board that binds none, the application is unavailable, as
+docs/modules-platform-mcu.mdy specifies: a root build skips it and an
+explicit build of it fails naming mm.mqtt.
 
 # Portable interface
 
@@ -124,7 +128,7 @@ retained, so Message does not carry that.
 - TLS. The provider connects on the plain port. lwIP's altcp TLS over mbedTLS
   is in the SDK checkout and would need certificates as typed configuration.
 - Automatic reconnection. connected reports the loss; the application decides.
-- A host provider. On Linux and every board without a binding, mm.mqtt
-  answers Unsupported.
+- A host or Linux provider. An application using mm.mqtt is unavailable on
+  every board without a binding, the Linux boards included.
 - Wi-Fi as its own interface: scanning, access-point mode, and the CYW43 LED
   and GPIOs remain outside docs/modules-platform-pico.mdy's board contract.

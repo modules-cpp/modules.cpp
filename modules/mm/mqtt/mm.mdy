@@ -28,5 +28,6 @@ no connection to a broker without one and no other interface yet owns Wi-Fi.
 A provider whose host is already on a network ignores those fields.
 
 The platform-interface marker makes a selected board MQTT provider part of an
-executable only when its ordinary closure reaches mm.mqtt. Without one, every
-operation answers Unsupported.
+executable only when its ordinary closure reaches mm.mqtt. On the host lane
+the fallback answers Unsupported to every operation; on a target board that
+binds no provider, an application using mm.mqtt is unavailable.
