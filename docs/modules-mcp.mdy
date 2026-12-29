@@ -1,0 +1,141 @@
+---
+mm: 1.0
+kind: doc
+name: modules.cpp Model Context Protocol server
+status: official
+release: v1.3.4
+---
+
+# modules.cpp Model Context Protocol server
+
+# Status and authority
+
+status: official gives the implemented portions of this document the same
+authority as the other implemented specifications. This document specifies
+mm.mcp, a Model Context Protocol server over the stdio transport, and the
+mcp-smoke application. Both exist; mm.mcp has host tests, mcp-smoke has been
+driven through a pipe on Linux and builds for the Pico. Serving a client
+over a Pico's USB console is a hardware check not yet made.
+
+docs/modules-json.mdy remains authoritative for the scanner mm.mcp reads
+with, and docs/modules-stdio.mdy for the console it serves on. The protocol
+itself is the Model Context Protocol specification, revision 2025-06-18,
+and JSON-RPC 2.0.
+
+# Decision
+
+A program offers tools to an MCP client by registering them with a server
+and running it on its console. The server is the protocol, not the tools:
+what a tool does, and what its schema says, are the application's.
+
+Opening fence
+application tools (handlers, schemas)
+        |
+     mm.mcp            JSON-RPC 2.0, MCP lifecycle and tools
+     /     \
+ mm.json   mm.stdio    scanner in place; the selected console
+Closing fence
+
+mm.mcp began as a self-contained library with its own JSON reader and a
+class template over its table size. Here it reads with mm.json's scanner,
+which is strict RFC 8259 -- escapes decoded, numbers with fractions and
+exponents, malformed UTF-8 refused -- and takes every buffer from its caller
+instead of from template parameters, which the language document forbids.
+
+# Interface
+
+Opening fence
+struct ToolResult { std::string_view text; bool is_error; };
+using ToolHandler = ToolResult (*)(const Arguments&, void* context);
+struct Tool { std::string_view name, description, input_schema;
+              ToolHandler handler; void* context; };
+struct Identity { std::string_view name, version, instructions; };
+
+class Server {
+public:
+    Server(std::span<Tool> tools, std::span<char> line, mm::stdio::Console&);
+    void set_identity(const Identity&);
+    [[nodiscard]] Status add_tool(const Tool&);
+    [[nodiscard]] bool initialized() const;
+    [[nodiscard]] Status handle(std::string_view message);
+    [[nodiscard]] Status poll();
+    [[nodiscard]] Status run();
+};
+
+class Arguments {
+public:
+    [[nodiscard]] bool has(std::string_view key) const;
+    [[nodiscard]] Status string(std::string_view key, std::span<char> out,
+                                std::size_t& length) const;
+    [[nodiscard]] Status integer(std::string_view key, long long&) const;
+    [[nodiscard]] Status number(std::string_view key, double&) const;
+    [[nodiscard]] Status boolean(std::string_view key, bool&) const;
+};
+Closing fence
+
+tools is the tool table and line holds one incoming message; the server
+allocates nothing. add_tool refuses an empty name or a missing handler and
+a schema that is not a JSON object (BadArgument), a name already registered
+(Duplicate), and a full table (TooMany). Every view a Tool holds must outlive
+the server. A handler's result text must stay valid until it returns; the
+server writes it at once.
+
+Arguments reads the call's arguments object in place, by top-level member
+name, and changes an output only on Ok. Otherwise it answers NotFound,
+WrongType, Overflow -- for a string, with the length it needed; for a
+number, one long long or double cannot hold -- or Malformed. It is valid
+only while the handler it was passed to runs.
+
+handle answers one message. poll reads what the console has waiting and
+answers each complete line; run polls until the input ends, answering Ok,
+or the console fails, answering TransportError, and waits on the console
+between reads when the console can wait. A protocol fault is never a
+Status: the client hears it as a JSON-RPC error.
+
+# Wire behaviour
+
+Messages are single lines of UTF-8 JSON ended by a newline; a carriage return
+before it is dropped, and a last line without one is answered when the input
+ends. A line longer than line is discarded and answered with -32600 Request
+too large, and the next line is read normally.
+
+Opening fence
+initialize                 protocolVersion, capabilities.tools, serverInfo,
+                           instructions when the identity has them
+notifications/initialized  marks the session initialized; no reply
+ping                       {}
+tools/list                 every tool: name, description when given,
+                           inputSchema ({"type":"object"} when empty)
+tools/call                 one text content item and isError
+other notifications        no reply
+responses (result/error)   no reply: this server sends no requests
+Closing fence
+
+initialize answers in the client's protocolVersion when it is 2025-06-18,
+2025-03-26, or 2024-11-05, and in 2025-06-18 otherwise, as the lifecycle
+prescribes. A request's id, a string or an integer, is echoed as it was
+written.
+
+Opening fence
+-32700 Parse error         not one well-formed JSON value; id null
+-32600 Invalid Request     not an object (a batch included), jsonrpc not
+                           "2.0", an id that is null or not a string or an
+                           integer, a method that is missing or not a string
+-32601 Method not found    a request for any other method
+-32602 Invalid params      tools/call without a string name, with arguments
+                           that are not an object, or naming no tool
+                           ("Unknown tool")
+Closing fence
+
+Output strings escape the quote, the backslash, and every control character;
+other bytes are written as they are. A console that accepts nothing a
+thousand times in a row has its reply abandoned and TransportError reported.
+
+# Not provided
+
+- Resources, prompts, completion, sampling, logging, and progress.
+- Content other than one text item: images, audio, embedded resources, and
+  structuredContent.
+- Pagination of tools/list, and list-changed notifications.
+- Cancellation: a tool runs to completion on the server's thread.
+- The Streamable HTTP transport.

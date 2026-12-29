@@ -19,6 +19,11 @@ Development work not yet in a release.
   (joining Wi-Fi first), publish, subscribe, and polled receive. The Pico SDK
   bridge links the radio and lwIP only for a program that uses it. No TLS and
   no host provider yet. See docs/modules-mqtt.mdy.
+- Model Context Protocol server (`mm.mcp`) over the selected `mm.stdio`
+  console: newline-delimited JSON-RPC 2.0 with initialize, ping, tools/list,
+  and tools/call, reading arguments in place with `mm.json`'s scanner and
+  allocating nothing. `apps/mcp-smoke` serves two tools. See
+  docs/modules-mcp.mdy.
 
 ### Changed
 

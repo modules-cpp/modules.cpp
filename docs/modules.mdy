@@ -209,6 +209,7 @@ The source tree is organized by responsibility.
 |   +-- modules-led.mdy       addressable RGB LEDs, WS2812B, and mm.mcu pulse
 |   +-- modules-libraries.mdy vendored library and wrapper specification
 |   +-- modules-linux-storage.mdy  emulated SD card and SPI flash on Linux
+|   +-- modules-mcp.mdy       Model Context Protocol server over stdio
 |   +-- modules-mm.mdy        manifest schema specification, every mm: version
 |   +-- modules-model.mdy     the abstract data model
 |   +-- modules-mqtt.mdy      portable MQTT client and Pico W provider

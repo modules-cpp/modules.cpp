@@ -31,6 +31,7 @@ folder: lcd
 folder: led
 folder: led/ws2812b
 folder: imu/qmi8658
+folder: mcp
 folder: mcu
 folder: mqtt
 folder: mdy

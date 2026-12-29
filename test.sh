@@ -247,6 +247,7 @@ run_test_target tests/mm/fs/ || exit $?
 run_test_target tests/mm/sdcard/ || exit $?
 run_test_target tests/mm/rtc/ || exit $?
 run_test_target tests/mm/mqtt/ || exit $?
+run_test_target tests/mm/mcp/ || exit $?
 run_test_target tests/mm/usb/ || exit $?
 case "$(uname -s)" in
     Darwin)

@@ -1,0 +1,27 @@
+---
+mm: 1.2
+kind: module
+name: mcp
+module: mm.mcp
+file: status.cppm mm.mcp:status
+file: arguments.cppm mm.mcp:arguments
+file: server.cppm mm.mcp:server
+file: mcp.cppm mm.mcp
+file: src/arguments.cpp
+file: src/server.cpp
+use: mm.json
+use: mm.stdio
+---
+
+# mm.mcp
+
+A Model Context Protocol server over the selected mm.stdio console:
+newline-delimited JSON-RPC 2.0, the protocol's stdio transport. It answers
+initialize, ping, tools/list, and tools/call, so a program -- on a host or on
+a board's USB console -- can offer tools to an MCP client.
+docs/modules-mcp.mdy specifies it.
+
+Three partitions. :status is the module's vocabulary. :arguments reads a
+tools/call's arguments in place, over mm.json's scanner. :server is the
+tool table, the line reader, dispatch, and the reply writer. Every buffer is
+the caller's and nothing is allocated, so the same server runs on a Pico.

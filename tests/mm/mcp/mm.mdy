@@ -1,0 +1,19 @@
+---
+mm: 1.0
+kind: test
+name: mcp
+use: mm.test
+use: mm.stdio
+use: mm.mcp
+unit: tests/mm/mcp/server.cpp
+unit: tests/main.cpp
+---
+
+# MCP server tests
+
+Exercises the lifecycle and tool methods against an in-memory console:
+version negotiation, tools/list, tools/call with decoded arguments, the
+JSON-RPC errors a malformed or unknown request earns, notifications that
+earn nothing, line framing across reads, an oversized line, a final line
+without a newline, output escaping, tool registration limits, and the
+argument readers.

@@ -1,0 +1,27 @@
+---
+mm: 1.2
+kind: app
+name: mcp-smoke
+use: mm.stdio
+use: mm.mcp
+file: main.cpp
+---
+
+# mcp-smoke
+
+A portable MCP server smoke application. It serves two tools over the
+selected console -- echo, which returns its text argument, and add, which
+returns the sum of two integers -- and exits when the input ends. On Linux
+the console is standard input and output, so a client can launch it as a
+stdio MCP server or a pipe can drive it:
+
+Opening fence
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | mcp-smoke
+Closing fence
+
+On a Pico the console is USB CDC, and a client reaches it through a bridge
+from the serial port to standard input and output.
+
+Exit codes: 0 the input ended, or there is no console, as on an unserved
+host; 1 the console could not be initialized, 2 the
+console failed while serving.
