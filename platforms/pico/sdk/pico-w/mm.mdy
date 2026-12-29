@@ -7,6 +7,7 @@ cpu: cortex-m0plus
 instruction-set: thumb
 float-abi: soft
 machine: rp2040
+platform-provider: mm.mqtt platform.pico.mqtt
 ---
 
 # Raspberry Pi Pico W
@@ -15,5 +16,7 @@ RP2040 Pico W linked by the Pico SDK external build. The GPIO, default hardware
 UART, and monotonic timer facilities are supplied by platform.pico.mcu. Wireless
 CYW43 facilities are deliberately outside this board contract; its LED is on the
 CYW43 rather than on an RP2040 GPIO and is therefore not reported as a GPIO LED.
+The one exception is mm.mqtt: platform.pico.mqtt brings up the radio in
+station mode, with lwIP, in a program that uses mm.mqtt.
 
 Pico WH is the same SDK board with headers fitted and uses this declaration.

@@ -4,6 +4,7 @@ kind: dir
 name: mm
 option: buildable-target no
 folder: mcu
+folder: mqtt
 folder: audio
 folder: audio/es8311
 folder: mdy

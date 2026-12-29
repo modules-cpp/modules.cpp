@@ -1,0 +1,21 @@
+---
+mm: 1.2
+kind: app
+name: mqtt-smoke
+option: buildable-host no
+use: mm.mcu
+use: mm.mqtt
+file: main.cpp
+---
+
+# mqtt-smoke
+
+A build smoke for mm.mqtt on the Wi-Fi Pico boards: it links
+platform.pico.mqtt, and with it the CYW43 radio and lwIP, through the Pico SDK
+bridge. It initializes the selected client, connects with placeholder Wi-Fi
+and broker settings, subscribes to /led, and echoes every received message to
+/echo. The settings name no real network, so on hardware it is expected to
+stop at connect; the image linking is what it shows.
+
+Exit codes: 1 initialize failed, 2 connect failed, 3 subscribe failed,
+4 receive failed. It does not return otherwise.

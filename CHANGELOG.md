@@ -14,6 +14,11 @@ Development work not yet in a release.
   `basic.console`, and `basic.array` implemented with per-module test suites;
   `basic.list` and `basic.math` pending (see `drafts/basic.cpp-plan.md`).
 - Manifest schema version 1.4 support.
+- MQTT client interface (`mm.mqtt`) and its Pico W / Pico 2 W provider
+  (`platform.pico.mqtt`) over CYW43 Wi-Fi and lwIP's MQTT client: connect
+  (joining Wi-Fi first), publish, subscribe, and polled receive. The Pico SDK
+  bridge links the radio and lwIP only for a program that uses it. No TLS and
+  no host provider yet. See docs/modules-mqtt.mdy.
 
 ### Changed
 

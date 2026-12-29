@@ -1,0 +1,32 @@
+---
+mm: 1.2
+kind: module
+name: mqtt
+module: mm.mqtt
+platform-interface:
+file: status.cppm mm.mqtt:status
+file: types.cppm mm.mqtt:types
+file: platform.cppm mm.mqtt:platform
+file: mqtt.cppm mm.mqtt
+file: src/mqtt.cpp
+---
+
+# mm.mqtt
+
+A portable MQTT 3.1.1 client interface: connect to one broker, publish,
+subscribe, and take received messages. Broker discovery, topic layout,
+payload encoding, reconnection policy, and TLS are policy above this module or
+future work; sockets and radios are detail below it.
+
+Messages arrive by polling, not by callback, as in mm.touch and mm.rtc:
+receive takes the oldest queued message without waiting, and a provider
+counts what it had to drop. Every limit is a constant here, so a Message is a
+fixed buffer and the interface allocates nothing.
+
+connect also names the network to join, because on a wireless board there is
+no connection to a broker without one and no other interface yet owns Wi-Fi.
+A provider whose host is already on a network ignores those fields.
+
+The platform-interface marker makes a selected board MQTT provider part of an
+executable only when its ordinary closure reaches mm.mqtt. Without one, every
+operation answers Unsupported.

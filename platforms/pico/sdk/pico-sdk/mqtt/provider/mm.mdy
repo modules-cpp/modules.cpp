@@ -1,0 +1,23 @@
+---
+mm: 1.2
+kind: module
+name: pico-mqtt
+module: platform.pico.mqtt
+use: mm.mqtt
+file: mqtt.cppm
+option: buildable-host no
+---
+
+# platform.pico.mqtt
+
+mm.mqtt on the Pico W and Pico 2 W, over the CYW43 radio, lwIP, and lwIP's
+MQTT client, all compiled by the Pico SDK bridge. connect joins the Wi-Fi
+network the options name, unless the radio is already joined, resolves the
+broker, and waits for its CONNACK.
+
+It is the platform.pico.fs.littlefs pattern: this module includes only the
+project-owned ABI header, mqtt-c.h, through its C++ shim, and the C adapter
+beside it, adapter.c, includes CYW43 and lwIP. The bridge recognises this
+module among a program's objects and only then links the radio and lwIP and
+puts lwipopts.h on the include path; a board without CYW43 refuses to build
+such a program. TLS is not supported: the broker's plain port is used.

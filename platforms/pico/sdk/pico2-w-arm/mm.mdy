@@ -8,6 +8,7 @@ instruction-set: thumb
 float-abi: softfp
 security-domain: secure
 machine: rp2350
+platform-provider: mm.mqtt platform.pico.mqtt
 ---
 
 # Raspberry Pi Pico 2 W, Arm
@@ -16,3 +17,6 @@ RP2350 Pico 2 W built for its Cortex-M33 Secure cores and linked by the Pico SDK
 external build. platform.pico.mcu supplies GPIO, the default hardware UART, and
 the monotonic timer. Wireless CYW43 facilities are outside this board contract;
 its LED is not an RP2350 GPIO and is not reported as one.
+
+platform.pico.mqtt is the exception: it brings up the radio in station mode,
+with lwIP, in a program that uses mm.mqtt.

@@ -1,0 +1,130 @@
+---
+mm: 1.0
+kind: doc
+name: modules.cpp MQTT client interface
+status: official
+release: v1.3.4
+---
+
+# modules.cpp MQTT client interface
+
+# Status and authority
+
+status: official gives the implemented portions of this document the same
+authority as the other implemented specifications. This document specifies
+the portable MQTT client interface, mm.mqtt, and its Pico W provider,
+platform.pico.mqtt. Both exist; the interface has host tests, and the provider
+builds and links for pico-w and pico2-w-arm. Its behaviour against a broker
+over Wi-Fi is a hardware check not yet made, and pico2-w-riscv has not been
+built. Neither is claimed here.
+
+docs/modules-platforms.mdy remains authoritative for SDK and board selection,
+and docs/modules-platform-pico.mdy for the Pico SDK bridge.
+
+# Decision
+
+An MQTT client is a device service: one connection to one broker, publish,
+subscribe, and received messages. It is not a broker, a topic scheme, a
+payload encoding, or a reconnection policy; those belong to the application.
+
+Opening fence
+portable application
+        |
+     mm.mqtt
+        |
+selected board MQTT provider (platform.pico.mqtt)
+        |
+lwIP MQTT client, lwIP, CYW43 radio   (compiled by the Pico SDK bridge)
+Closing fence
+
+An application declares:
+
+Opening fence
+use: mm.mqtt
+Closing fence
+
+It names no provider. The selected board binds one with platform-provider;
+on a board that binds none, every operation answers Unsupported.
+
+# Portable interface
+
+mm::mqtt::Client is the platform seam, with set_client and selected_client
+as in mm.rtc. Its operations:
+
+Opening fence
+initialize()                          bring up what carries the connection
+connect(Options)                      join, resolve, CONNECT, wait for CONNACK
+disconnect()                          DISCONNECT; Ok when already disconnected
+connected(bool&)                      false once the broker or network dropped it
+publish(topic, bytes, Qos, retain)    queue a PUBLISH; Busy when the queue is full
+publish(topic, text, Qos, retain)     the same, for text
+subscribe(topic, Qos)                 wait for SUBACK
+unsubscribe(topic)                    wait for UNSUBACK
+receive(Message&, bool& received)     take the oldest received message, no wait
+dropped()                             messages lost to a full queue or long topic
+Closing fence
+
+Messages are polled, not called back: mm.mcu has no callback registration,
+and a caller that polls never runs inside the network stack. Every limit is a
+constant of the interface, so a Message is a fixed buffer:
+
+Opening fence
+max_topic_length         128   longer received topics are dropped and counted
+max_payload_length       512   longer received payloads arrive truncated
+max_will_payload_length  255
+Closing fence
+
+Options carries the broker (a host name or dotted IPv4 address), port
+(1883 by default), client identifier, optional user name and password, keep
+alive, an optional will, and timeout_ms, which bounds each blocking call:
+connect as a whole, and each subscribe and unsubscribe. It also carries
+network and network_secret, the Wi-Fi SSID and passphrase. Joining a network
+is folded into connect because no other interface owns Wi-Fi yet and a
+wireless board has no broker without it. A provider on a host that is
+already networked ignores the two fields.
+
+Status distinguishes a broker that said no (Refused, for CONNACK refusals and
+failed subscriptions) from a network that failed (NetworkError) and from an
+operation that ran out of time (Timeout). A password without a user name is
+BadArgument, as MQTT 3.1.1 requires.
+
+# Pico W provider
+
+platform.pico.mqtt is bound by the pico-w, pico2-w-arm, and pico2-w-riscv
+boards. It follows platform.pico.fs.littlefs: the module includes only
+mqtt-c.h, the project-owned private ABI, through mqtt-cxx.h, and
+mqtt/adapter.c alone includes CYW43 and lwIP.
+
+The bridge recognises the provider's object among MM_OBJECTS and only then
+compiles the adapter into mm_external, links
+pico_cyw43_arch_lwip_threadsafe_background and pico_lwip_mqtt, and puts
+mqtt/lwipopts.h on the include path. A board for which the Pico SDK defines
+no CYW43 lwIP library refuses such a program at CMake configuration:
+
+Opening fence
+this program uses MQTT; board <board> has no CYW43 wireless support with lwIP in the Pico SDK
+Closing fence
+
+The radio runs the thread-safe background architecture: lwIP and its
+callbacks run from the async context's interrupt, and the adapter enters lwIP
+only between cyw43_arch_lwip_begin and _end. A blocking call sleeps in the
+caller's thread until a callback answers it or its deadline passes; a late
+answer is recognised by generation number and ignored. Up to four received
+messages are queued.
+
+connect skips the join when the station link is already up. Otherwise it
+joins with WPA2-AES, or as an open network when the secret is empty. The SSID
+is at most 32 bytes and the passphrase at most 63.
+
+The lwIP MQTT client does not report whether a received message was
+retained, so Message does not carry that.
+
+# Not provided
+
+- TLS. The provider connects on the plain port. lwIP's altcp TLS over mbedTLS
+  is in the SDK checkout and would need certificates as typed configuration.
+- Automatic reconnection. connected reports the loss; the application decides.
+- A host provider. On Linux and every board without a binding, mm.mqtt
+  answers Unsupported.
+- Wi-Fi as its own interface: scanning, access-point mode, and the CYW43 LED
+  and GPIOs remain outside docs/modules-platform-pico.mdy's board contract.

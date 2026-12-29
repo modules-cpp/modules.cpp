@@ -33,6 +33,7 @@ file: modules-linux-storage.mdy
 file: modules-mm.mdy
 file: modules-basic.mdy
 file: modules-model.mdy
+file: modules-mqtt.mdy
 file: modules-parse.mdy
 file: modules-platform-mcu.mdy
 file: modules-platform-linux.mdy

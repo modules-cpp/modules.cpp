@@ -178,6 +178,25 @@ if(MM_OBJECTS MATCHES "/platforms/pico/sdk/pico-sdk/fatfs/provider/")
   target_link_libraries(mm_fatfs PRIVATE pico_platform_headers)
   target_link_libraries(mm_external mm_fatfs)
 endif()
+# MQTT over CYW43 and lwIP, for a program that linked its provider,
+# recognised the same way. The SDK defines the CYW43 architecture libraries
+# only for a wireless board, so their absence is this board's answer. lwIP's
+# sources come in through its interface libraries and are compiled in
+# mm_external, which is why lwipopts.h goes on mm_external's include path.
+if(MM_OBJECTS MATCHES "/platforms/pico/sdk/pico-sdk/mqtt/provider/")
+  if(NOT TARGET pico_cyw43_arch_lwip_threadsafe_background OR NOT TARGET pico_lwip_mqtt)
+    message(FATAL_ERROR "this program uses MQTT; board ${MM_BOARD} has no CYW43 "
+      "wireless support with lwIP in the Pico SDK")
+  endif()
+  set(MM_MQTT ${CMAKE_CURRENT_LIST_DIR}/../mqtt)
+  target_sources(mm_external PRIVATE ${MM_MQTT}/adapter.c)
+  set_source_files_properties(${MM_MQTT}/adapter.c PROPERTIES
+    COMPILE_OPTIONS "-std=gnu11;-Wall;-Wextra;-Werror;-Wno-psabi")
+  target_include_directories(mm_external PRIVATE ${MM_MQTT})
+  target_link_libraries(mm_external
+    pico_cyw43_arch_lwip_threadsafe_background
+    pico_lwip_mqtt)
+endif()
 pico_enable_stdio_semihosting(mm_external 1)
 # Every image links TinyUSB's RP2040 device driver; ext/adapter.c wraps one of
 # its functions to tolerate a stale buffer notification instead of panicking.

@@ -1,0 +1,16 @@
+---
+mm: 1.0
+kind: test
+name: mqtt
+use: mm.test
+use: mm.mqtt
+unit: tests/mm/mqtt/client.cpp
+unit: tests/main.cpp
+---
+
+# MQTT interface tests
+
+Exercises the unserved fallback, selection of a registered client, the text
+spelling of publish, and Message's views of its own buffers, against a
+recording client. No network is involved: the Pico W provider's behaviour is
+a hardware check.

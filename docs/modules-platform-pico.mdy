@@ -408,7 +408,9 @@ The Board value reports the SDK board name and its RP GPIO inventory. Pico and
 Pico 2 report their GPIO-backed LED and polarity. Pico W and Pico 2 W report no
 LED: their onboard LED is attached to the CYW43 wireless device and pretending
 it were an RP GPIO would violate the board-description contract. CYW43 GPIO,
-Wi-Fi, and Bluetooth are not enabled merely by recognizing the W board.
+Wi-Fi, and Bluetooth are not enabled merely by recognizing the W board. The W
+boards bind platform.pico.mqtt for mm.mqtt, which brings up the radio and
+lwIP only in a program that uses mm.mqtt; docs/modules-mqtt.mdy owns it.
 
 ## USB CDC console
 
@@ -952,9 +954,11 @@ check the analog smoke makes and this document does not yet claim.
   Their RISC-V debug path is not the ARM one, and no runner profile is claimed
   for it.
 - RP2350 RISC-V hardware has not been exercised at all.
-- CYW43 GPIO and firmware, Wi-Fi, lwIP, Bluetooth, TinyUSB classes beyond the
-  USB CDC console, flash boot policy, and signed images are outside this
-  integration, though their sources are present in the recursive checkout.
+- CYW43 GPIO, Bluetooth, TinyUSB classes beyond the USB CDC console, flash
+  boot policy, and signed images are outside this integration, though their
+  sources are present in the recursive checkout. Wi-Fi station mode and lwIP
+  are linked only for platform.pico.mqtt, as docs/modules-mqtt.mdy specifies;
+  no other interface reaches them.
   Pico W and Pico 2 W are supported for the same RP GPIO, hardware SPI,
   hardware UART, and timer surface as the non-wireless boards.
 - picotool is required, not vendored. A hermetic image pipeline would vendor it.

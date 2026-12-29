@@ -211,6 +211,7 @@ The source tree is organized by responsibility.
 |   +-- modules-linux-storage.mdy  emulated SD card and SPI flash on Linux
 |   +-- modules-mm.mdy        manifest schema specification, every mm: version
 |   +-- modules-model.mdy     the abstract data model
+|   +-- modules-mqtt.mdy      portable MQTT client and Pico W provider
 |   +-- modules-parse.mdy     shared shell scanner, number and time readers
 |   +-- modules-platform-linux.mdy the native Linux platform and its providers
 |   +-- modules-platform-mcu.mdy   portable MCU interface and provider injection

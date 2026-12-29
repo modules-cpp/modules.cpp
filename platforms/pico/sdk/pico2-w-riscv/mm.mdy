@@ -7,6 +7,7 @@ cpu: hazard3
 instruction-set: rv32imacb_zicsr_zifencei_zmmul_zaamo_zalrsc_zca_zcb_zcmp_zba_zbb_zbkb_zbs_xh3bextm
 float-abi: soft
 machine: rp2350
+platform-provider: mm.mqtt platform.pico.mqtt
 ---
 
 # Raspberry Pi Pico 2 W, RISC-V
@@ -15,3 +16,6 @@ The same Pico 2 W hardware as pico2-w-arm, built for its Hazard3 cores. The
 Pico SDK external build owns startup and linking; platform.pico.mcu supplies
 GPIO, the default hardware UART, and the monotonic timer. Wireless CYW43
 facilities and its CYW43-attached LED remain outside the portable board contract.
+
+platform.pico.mqtt is the exception: it brings up the radio in station mode,
+with lwIP, in a program that uses mm.mqtt.

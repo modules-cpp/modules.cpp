@@ -32,6 +32,7 @@ folder: led
 folder: led/ws2812b
 folder: imu/qmi8658
 folder: mcu
+folder: mqtt
 folder: mdy
 folder: parse
 folder: model

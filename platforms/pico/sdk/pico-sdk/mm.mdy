@@ -12,6 +12,7 @@ folder: usb/device
 folder: usb/host
 folder: littlefs/provider
 folder: fatfs/provider
+folder: mqtt/provider
 ---
 
 # Raspberry Pi Pico SDK
