@@ -254,7 +254,7 @@ void full_expansion_helpers() {
 void tracked_script_corpus() {
     constexpr std::string_view paths[]{
         "bootstrap.sh", "build.sh", "check.sh", "clean.sh",
-        "configure.sh", "debug.sh", "document.sh", "flash.sh",
+        "configure.sh", "coverage.sh", "debug.sh", "document.sh", "flash.sh",
         "json.sh", "model.sh", "run.sh", "sketch.sh", "test.sh",
         "platforms/pico/install-sdk-tools.sh",
         "platforms/pico/sdk/pico-sdk/vendor.sh",

@@ -83,20 +83,26 @@ if ! grep -q -- '-fprofile-instr-generate' out/config.mdy; then
     exit 65
 fi
 
+find_tool() {
+    for candidate in "$@"; do
+        rest="${PATH:-}:"
+        while [ -n "$rest" ]; do
+            dir=${rest%%:*}
+            rest=${rest#*:}
+            [ -n "$dir" ] || dir=.
+            if [ -f "$dir/$candidate" ] && [ -x "$dir/$candidate" ]; then
+                printf '%s\n' "$candidate"
+                return 0
+            fi
+        done
+    done
+    return 1
+}
+
 profdata_tool=""
-for candidate in llvm-profdata-21 llvm-profdata; do
-    if command -v "$candidate" >/dev/null 2>&1; then
-        profdata_tool=$candidate
-        break
-    fi
-done
+profdata_tool=$(find_tool llvm-profdata-21 llvm-profdata) || profdata_tool=""
 cov_tool=""
-for candidate in llvm-cov-21 llvm-cov; do
-    if command -v "$candidate" >/dev/null 2>&1; then
-        cov_tool=$candidate
-        break
-    fi
-done
+cov_tool=$(find_tool llvm-cov-21 llvm-cov) || cov_tool=""
 if [ -z "$profdata_tool" ] || [ -z "$cov_tool" ]; then
     echo "coverage: llvm-profdata and llvm-cov are required to merge and report coverage" >&2
     exit 65
@@ -179,6 +185,9 @@ run_profraws=""
 
 for suite in $suite_list; do
     [ -n "$suite" ] || continue
+    case "$suite" in
+        */mm.mdy) suite=${suite%mm.mdy} ;;
+    esac
     if [ "$skip_linux" = true ]; then
         case "$suite" in
             tests/mm/linux/|tests/basic/stdio-linux/) continue ;;
@@ -247,46 +256,78 @@ $profdata_tool merge $run_profraws -o out-host/coverage/merged.profdata
 # production sources (test suites and the test harness excluded), counting
 # each file once with the union of coverage across suites.
 summary="out-host/coverage/summary.txt"
+clean_reports="out-host/coverage/.reports.tmp"
+raw_rows="out-host/coverage/.raw.tmp"
+sorted_rows="out-host/coverage/.rows.tmp"
 
-aggregate=$(python3 - $report_files <<'PY'
-import sys
+sed '/^[[:space:]]*$/d' $report_files > "$clean_reports"
+: > "$raw_rows"
+while read -r filename c2 c3 c4 c5 c6 c7 lines missed rest; do
+    case "$filename" in
+        ''|Filename|TOTAL|-*|tests/*|modules/mm/test/*) continue ;;
+    esac
+    case "$lines" in
+        ''|*[!0-9]*) continue ;;
+    esac
+    case "$missed" in
+        ''|*[!0-9]*) continue ;;
+    esac
+    printf '%s %s %s\n' "$filename" "$lines" "$((lines - missed))"
+done < "$clean_reports" > "$raw_rows"
+sort -k1,1 "$raw_rows" > "$sorted_rows"
+rm -f "$clean_reports" "$raw_rows"
 
-files = {}
-for path in sys.argv[1:]:
-    with open(path) as handle:
-        for line in handle:
-            parts = line.split()
-            if not parts:
-                continue
-            if parts[0] in ("Filename", "TOTAL"):
-                continue
-            if parts[0].startswith("-"):
-                continue
-            filename = parts[0]
-            if filename.startswith("tests/") or filename.startswith("modules/mm/test/"):
-                continue
-            try:
-                lines = int(parts[7])
-                missed = int(parts[8])
-            except (ValueError, IndexError):
-                continue
-            covered = lines - missed
-            prev = files.get(filename)
-            if prev is None:
-                files[filename] = [lines, covered]
-            else:
-                files[filename] = [max(prev[0], lines), max(prev[1], covered)]
+total_lines=0
+total_covered=0
+file_count=0
+cur_file=""
+cur_lines=0
+cur_covered=0
 
-total = sum(lines for lines, _ in files.values())
-covered = sum(cov for _, cov in files.values())
-if total == 0:
-    print("0.00% (0/0 lines)")
-    sys.exit(0)
-pct = 100.0 * covered / total
-print(f"{pct:.2f}% ({covered}/{total} lines)")
-print(f"production files: {len(files)}")
-PY
-)
+if [ -s "$sorted_rows" ]; then
+    while read -r file lines covered; do
+        if [ "$file" = "$cur_file" ]; then
+            if [ "$lines" -gt "$cur_lines" ]; then
+                cur_lines=$lines
+            fi
+            if [ "$covered" -gt "$cur_covered" ]; then
+                cur_covered=$covered
+            fi
+        else
+            if [ -n "$cur_file" ]; then
+                total_lines=$((total_lines + cur_lines))
+                total_covered=$((total_covered + cur_covered))
+                file_count=$((file_count + 1))
+            fi
+            cur_file=$file
+            cur_lines=$lines
+            cur_covered=$covered
+        fi
+    done < "$sorted_rows"
+    if [ -n "$cur_file" ]; then
+        total_lines=$((total_lines + cur_lines))
+        total_covered=$((total_covered + cur_covered))
+        file_count=$((file_count + 1))
+    fi
+fi
+rm -f "$sorted_rows"
+
+scaled=0
+aggregate_pct="0.00"
+if [ "$total_lines" -eq 0 ]; then
+    aggregate="0.00% (0/0 lines)"
+else
+    scaled=$(((20000 * total_covered + total_lines) / (2 * total_lines)))
+    pct_whole=$((scaled / 100))
+    pct_frac=$((scaled % 100))
+    if [ "$pct_frac" -lt 10 ]; then
+        aggregate_pct="${pct_whole}.0${pct_frac}"
+    else
+        aggregate_pct="${pct_whole}.${pct_frac}"
+    fi
+    aggregate="${aggregate_pct}% (${total_covered}/${total_lines} lines)
+production files: ${file_count}"
+fi
 
 {
     echo "modules.cpp coverage report"
@@ -306,12 +347,7 @@ PY
 printf 'coverage: %s\n' "$aggregate"
 
 if [ -n "$min_pct" ]; then
-    aggregate_pct=$(echo "$aggregate" | sed -n 's/^\([0-9.]*\)%.*/\1/p' | head -1)
-    if [ "$(python3 - "$aggregate_pct" "$min_pct" <<'PY'
-import sys
-print("1" if float(sys.argv[1]) < float(sys.argv[2]) else "0")
-PY
-)" = "1" ]; then
+    if [ "$scaled" -lt $((min_pct * 100)) ]; then
         echo "coverage: aggregate $aggregate_pct% is below --min=$min_pct" >&2
         exit 66
     fi

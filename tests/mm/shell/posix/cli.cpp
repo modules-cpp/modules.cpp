@@ -176,6 +176,7 @@ void wrapper_contracts() {
         {"check", "Run check\n"},
         {"clean", "Run clean\n"},
         {"configure", "Run configure\n"},
+        {"coverage", "Run coverage\n\n"},
         {"debug", "Debug application\n"},
         {"document", "Run document\n"},
         {"flash", "Flash application\n"},
@@ -784,6 +785,118 @@ void regression_scripts_match_reference() {
     }
 }
 
+void coverage_script_differential() {
+    if (!std::filesystem::exists("/bin/sh")) return;
+    const auto binary = shell_binary();
+    const auto repository = std::filesystem::current_path();
+    const auto prepare = [&](const std::filesystem::path& root) {
+        std::filesystem::copy_file(repository / "coverage.sh",
+                                   root / "coverage.sh");
+        std::filesystem::create_directories(root / "out/bin");
+        std::filesystem::create_directories(root / "bin");
+        std::ofstream{root / "out/config.mdy"}
+            << "host-compile-flags: -std=c++20 -fprofile-instr-generate -fcoverage-mapping\n";
+        for (const auto suite : {"alpha", "beta", "skip"}) {
+            std::filesystem::create_directories(root / "tests/mm" / suite);
+            std::ofstream{root / "tests/mm" / suite / "mm.mdy"}
+                << "kind: test\nname: " << suite << "\n";
+        }
+        script(root / "out/bin/test",
+               "#!/bin/sh\n"
+               "[ \"$1\" = -v ] && shift\n"
+               "case \"$1\" in\n"
+               "  *skip*) exit 77 ;;\n"
+               "  *alpha*) name=alpha ;;\n"
+               "  *beta*) name=beta ;;\n"
+               "  *) exit 1 ;;\n"
+               "esac\n"
+               ": > \"$LLVM_PROFILE_FILE\"\n"
+               "mkdir -p \"out-host/tests/$name\"\n"
+               "printf '#!/bin/sh\\nexit 0\\n' > \"out-host/tests/$name/$name\"\n"
+               "chmod +x \"out-host/tests/$name/$name\"\n");
+        script(root / "bin/llvm-profdata-21",
+               "#!/bin/sh\n"
+               "while [ \"$#\" -gt 0 ]; do\n"
+               "  if [ \"$1\" = -o ]; then : > \"$2\"; exit 0; fi\n"
+               "  shift\n"
+               "done\n"
+               "exit 1\n");
+        script(root / "bin/llvm-cov-21",
+               "#!/bin/sh\n"
+               "for last in \"$@\"; do :; done\n"
+               "echo 'Filename  Regions  Missed Regions  Cover  Functions  Missed Functions  Executed  Lines  Missed Lines  Cover'\n"
+               "echo '----------------------------------------------------------------------------------------------------------'\n"
+               "case \"$last\" in\n"
+               "  *alpha)\n"
+               "    echo 'modules/mm/shared.cpp      4 1 75.00% 2 0 100.00% 10 4 60.00%'\n"
+               "    echo 'modules/mm/only_alpha.cpp  2 1 50.00% 1 0 100.00%  5 3 40.00%'\n"
+               "    echo 'tests/mm/alpha/t.cpp       2 0 100.00% 1 0 100.00% 20 0 100.00%'\n"
+               "    echo 'modules/mm/test/src/t.cpp  2 0 100.00% 1 0 100.00% 30 0 100.00%'\n"
+               "    ;;\n"
+               "  *beta)\n"
+               "    echo 'modules/mm/shared.cpp      4 0 100.00% 2 0 100.00% 10 2 80.00%'\n"
+               "    ;;\n"
+               "esac\n"
+               "echo\n"
+               "echo '----------------------------------------------------------------------------------------------------------'\n"
+               "echo 'TOTAL                      6 1 83.33% 3 0 100.00% 15 5 66.67%'\n");
+    };
+
+    const auto run_pair = [&](const std::vector<std::string>& extra_args,
+                              int expected_status) {
+        const mm::test::scoped_tree ref_tree{"shell_coverage_ref"};
+        const mm::test::scoped_tree nat_tree{"shell_coverage_nat"};
+        ref_tree.manifest("", "kind: project\nname: coverage_fixture\n");
+        nat_tree.manifest("", "kind: project\nname: coverage_fixture\n");
+        prepare(ref_tree.root());
+        prepare(nat_tree.root());
+
+        std::vector<std::string> ref_args{"coverage.sh"};
+        ref_args.insert(ref_args.end(), extra_args.begin(), extra_args.end());
+        std::vector<std::string> nat_args{"--run", "coverage.sh", "--"};
+        nat_args.insert(nat_args.end(), extra_args.begin(), extra_args.end());
+
+        const auto reference = invoke("/bin/sh", ref_tree.root(), ref_args,
+                                      false, (ref_tree.root() / "bin").string(),
+                                      true);
+        const auto native = invoke(binary, nat_tree.root(), nat_args, false,
+                                   (nat_tree.root() / "bin").string(), true);
+        std::ifstream ref_sum{ref_tree.root() / "out-host/coverage/summary.txt",
+                              std::ios::binary};
+        std::ifstream nat_sum{nat_tree.root() / "out-host/coverage/summary.txt",
+                              std::ios::binary};
+        const std::string ref_summary{std::istreambuf_iterator<char>{ref_sum},
+                                      std::istreambuf_iterator<char>{}};
+        const std::string nat_summary{std::istreambuf_iterator<char>{nat_sum},
+                                      std::istreambuf_iterator<char>{}};
+        if (native.status != expected_status ||
+            native.status != reference.status ||
+            native.standard_output != reference.standard_output ||
+            native.standard_error != reference.standard_error ||
+            nat_summary != ref_summary) {
+            std::cerr << "coverage.sh sh=" << reference.status
+                      << " native=" << native.status << "\n"
+                      << "sh out: " << reference.standard_output
+                      << "native out: " << native.standard_output
+                      << "sh err: " << reference.standard_error
+                      << "native err: " << native.standard_error;
+        }
+        expect(native.status == expected_status &&
+                   native.status == reference.status &&
+                   native.standard_output == reference.standard_output &&
+                   native.standard_error == reference.standard_error &&
+                   nat_summary == ref_summary &&
+                   nat_summary.find("66.67% (10/15 lines)\nproduction files: 2") !=
+                       std::string::npos,
+               "coverage.sh matches /bin/sh and computes union coverage in shell");
+    };
+
+    run_pair({"--min=66", "tests/mm/alpha/", "tests/mm/beta/mm.mdy",
+              "tests/mm/skip/"},
+             0);
+    run_pair({"--min=67", "tests/mm/alpha/", "tests/mm/beta/"}, 66);
+}
+
 const mm::test::case_ cases[]{
     {"native CLI modes and exit codes", &cli_modes_and_exit_codes},
     {"regression scripts match /bin/sh", &regression_scripts_match_reference},
@@ -792,6 +905,7 @@ const mm::test::case_ cases[]{
     {"safe tracked script differential", &safe_script_differential},
     {"isolated tracked script differential",
      &fixture_script_differential},
+    {"coverage script differential", &coverage_script_differential},
 };
 
 const mm::test::registrar reg{"mm.shell.posix CLI", cases};
