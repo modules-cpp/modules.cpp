@@ -6,13 +6,17 @@ name: libmosquitto-observed
 
 # Observed libmosquitto installation
 
-What this library was verified against. It is a record of an installed package
-rather than a vendored tree: libmosquitto comes from the system (on Debian and
-Ubuntu the libmosquitto-dev package), and nothing here is a copy of its source.
+What this library was verified against. It is a record of installed packages
+rather than a vendored tree: libmosquitto and OpenSSL come from the system (on
+Debian and Ubuntu the libmosquitto-dev and libssl-dev packages), and nothing
+here is a copy of their source.
 
 pkg-config --modversion libmosquitto   2.0.22
 pkg-config --libs libmosquitto         -lmosquitto
 header                                 /usr/include/mosquitto.h
+pkg-config --modversion openssl        3.5.5
+pkg-config --libs libssl libcrypto     -lssl -lcrypto
+header                                 /usr/include/openssl/ssl.h
 
-The header is on the default include path, so the provider names no
+The headers are on the default include path, so the provider names no
 include-directory.

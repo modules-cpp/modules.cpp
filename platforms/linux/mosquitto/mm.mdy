@@ -5,15 +5,19 @@ name: libmosquitto
 source: system
 licence: LICENSE
 link-input: mosquitto
+link-input: ssl
+link-input: crypto
 folder: provider
 ---
 
 # libmosquitto
 
-The Eclipse Mosquitto MQTT client library, used as installed on the system
-and linked with -lmosquitto: on Debian and Ubuntu the libmosquitto-dev
-package. It is dual licensed under the Eclipse Public License 2.0 or the
-Eclipse Distribution License 1.0; LICENSE is the EDL 1.0 text, the BSD-style
-licence under which this project uses it. Nothing is vendored.
+The Eclipse Mosquitto MQTT client library and the OpenSSL TLS and cryptography
+libraries it builds on, used as installed on the system and linked with
+-lmosquitto -lssl -lcrypto: on Debian and Ubuntu the libmosquitto-dev and
+libssl-dev packages. Mosquitto is dual licensed under the Eclipse Public
+License 2.0 or the Eclipse Distribution License 1.0 (LICENSE is the EDL 1.0
+text under which this project uses it), and OpenSSL 3 is under the Apache
+License 2.0. Nothing is vendored.
 
 platform.linux.mqtt, beneath it, is the Linux SDKs' mm.mqtt provider.

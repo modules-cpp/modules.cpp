@@ -73,7 +73,8 @@ option: core no
 Machine-independent grammar, override, decoders, conversions, and contracts.
 
 The libmosquitto provider's tests check argument handling and a refused
-connection without a broker, then publish and receive a round trip, QoS 0
-and 1, through the broker MM_TEST_MQTT_BROKER and MM_TEST_MQTT_PORT name
-(localhost:1883 by default),
-and report that part skipped when none answers.
+connection without a broker, run loopback TLS, SNI/hostname verification, and
+mutual TLS round trips against an in-process OpenSSL MQTT 3.1.1 server, and
+publish and receive a plain-TCP round trip, QoS 0 and 1, through the broker
+MM_TEST_MQTT_BROKER and MM_TEST_MQTT_PORT name (localhost:1883 by default),
+reporting that part skipped when none answers.

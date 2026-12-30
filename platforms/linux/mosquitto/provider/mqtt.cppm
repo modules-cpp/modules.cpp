@@ -9,15 +9,26 @@
 // their deadline.
 module;
 
+#include <arpa/inet.h>
 #include <mosquitto.h>
 #include <netinet/in.h>
+#include <openssl/bio.h>
+#include <openssl/err.h>
+#include <openssl/pem.h>
+#include <openssl/ssl.h>
+#include <openssl/tls1.h>
+#include <openssl/x509v3.h>
+#include <pthread.h>
+#include <signal.h>
 #include <sys/socket.h>
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -93,6 +104,140 @@ constexpr std::size_t max_publish_payload = mm::mqtt::max_payload_length;
     return true;
 }
 
+// OpenSSL's socket BIO uses write(2) without MSG_NOSIGNAL, so a peer closing
+// during a TLS alert or broken pipe would raise SIGPIPE. Block SIGPIPE on the
+// calling thread for the duration of the socket call and consume any SIGPIPE
+// that call queued, leaving process signal handlers untouched.
+class ScopedNoSigpipe {
+public:
+    ScopedNoSigpipe() {
+        sigemptyset(&pipe_);
+        sigaddset(&pipe_, SIGPIPE);
+        sigset_t pending{};
+        sigemptyset(&pending);
+        already_pending_ = ::sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE) == 1;
+        if (::pthread_sigmask(SIG_BLOCK, &pipe_, &previous_) == 0) {
+            restorable_ = true;
+            already_blocked_ = sigismember(&previous_, SIGPIPE) == 1;
+        }
+    }
+    ScopedNoSigpipe(const ScopedNoSigpipe&) = delete;
+    ScopedNoSigpipe& operator=(const ScopedNoSigpipe&) = delete;
+    ~ScopedNoSigpipe() {
+        if (!restorable_) return;
+        if (!already_pending_ && !already_blocked_) {
+            sigset_t pending{};
+            sigemptyset(&pending);
+            if (::sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE) == 1) {
+                const timespec zero{0, 0};
+                (void)::sigtimedwait(&pipe_, nullptr, &zero);
+            }
+        }
+        (void)::pthread_sigmask(SIG_SETMASK, &previous_, nullptr);
+    }
+
+private:
+    sigset_t pipe_{};
+    sigset_t previous_{};
+    bool restorable_ = false;
+    bool already_pending_ = false;
+    bool already_blocked_ = false;
+};
+
+int no_password(char*, int, int, void*) { return 0; }
+
+[[nodiscard]] bool ip_literal(const std::string& host) {
+    std::array<unsigned char, 16> raw{};
+    return ::inet_pton(AF_INET, host.c_str(), raw.data()) == 1 ||
+           ::inet_pton(AF_INET6, host.c_str(), raw.data()) == 1;
+}
+
+[[nodiscard]] bool load_ca_pem(SSL_CTX* ctx, std::span<const std::byte> pem) {
+    if (pem.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) return false;
+    ERR_clear_error();
+    BIO* bio = BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size()));
+    if (bio == nullptr) {
+        ERR_clear_error();
+        return false;
+    }
+    X509_STORE* store = SSL_CTX_get_cert_store(ctx);
+    int loaded = 0;
+    for (;;) {
+        X509* cert = PEM_read_bio_X509(bio, nullptr, &no_password, nullptr);
+        if (cert == nullptr) break;
+        if (store == nullptr || X509_STORE_add_cert(store, cert) != 1) {
+            const auto err = ERR_peek_last_error();
+            if (store == nullptr || ERR_GET_REASON(err) != X509_R_CERT_ALREADY_IN_HASH_TABLE) {
+                X509_free(cert);
+                BIO_free(bio);
+                ERR_clear_error();
+                return false;
+            }
+            ERR_clear_error();
+        }
+        X509_free(cert);
+        ++loaded;
+    }
+    const auto err = ERR_peek_last_error();
+    const bool ok = loaded > 0 && (err == 0 || ERR_GET_REASON(err) == PEM_R_NO_START_LINE);
+    ERR_clear_error();
+    BIO_free(bio);
+    return ok;
+}
+
+[[nodiscard]] bool load_client_identity(SSL_CTX* ctx, std::span<const std::byte> cert_pem,
+                                        std::span<const std::byte> key_pem) {
+    constexpr auto max_bio = static_cast<std::size_t>(std::numeric_limits<int>::max());
+    if (cert_pem.size() > max_bio || key_pem.size() > max_bio) return false;
+    ERR_clear_error();
+    BIO* cert_bio = BIO_new_mem_buf(cert_pem.data(), static_cast<int>(cert_pem.size()));
+    if (cert_bio == nullptr) {
+        ERR_clear_error();
+        return false;
+    }
+    X509* leaf = PEM_read_bio_X509_AUX(cert_bio, nullptr, &no_password, nullptr);
+    if (leaf == nullptr || SSL_CTX_use_certificate(ctx, leaf) != 1) {
+        if (leaf != nullptr) X509_free(leaf);
+        BIO_free(cert_bio);
+        ERR_clear_error();
+        return false;
+    }
+    X509_free(leaf);
+    for (;;) {
+        X509* chain = PEM_read_bio_X509(cert_bio, nullptr, &no_password, nullptr);
+        if (chain == nullptr) break;
+        if (SSL_CTX_ctrl(ctx, SSL_CTRL_EXTRA_CHAIN_CERT, 0, chain) != 1) {
+            X509_free(chain);
+            BIO_free(cert_bio);
+            ERR_clear_error();
+            return false;
+        }
+    }
+    const auto cert_err = ERR_peek_last_error();
+    BIO_free(cert_bio);
+    if (cert_err != 0 && ERR_GET_REASON(cert_err) != PEM_R_NO_START_LINE) {
+        ERR_clear_error();
+        return false;
+    }
+    ERR_clear_error();
+
+    BIO* key_bio = BIO_new_mem_buf(key_pem.data(), static_cast<int>(key_pem.size()));
+    if (key_bio == nullptr) {
+        ERR_clear_error();
+        return false;
+    }
+    EVP_PKEY* key = PEM_read_bio_PrivateKey(key_bio, nullptr, &no_password, nullptr);
+    BIO_free(key_bio);
+    if (key == nullptr) {
+        ERR_clear_error();
+        return false;
+    }
+    const bool ok = SSL_CTX_use_PrivateKey(ctx, key) == 1 && SSL_CTX_check_private_key(ctx) == 1;
+    EVP_PKEY_free(key);
+    ERR_clear_error();
+    return ok;
+}
+
 struct Queued {
     std::array<char, mm::mqtt::max_topic_length> topic{};
     std::size_t topic_length = 0;
@@ -116,6 +261,13 @@ public:
     [[nodiscard]] Status initialize() override {
         if (library_) return Status::Ok;
         if (mosquitto_lib_init() != MOSQ_ERR_SUCCESS) return Status::TransportError;
+        if (ssl_ex_index_ < 0) {
+            ssl_ex_index_ = SSL_CTX_get_ex_new_index(0, nullptr, nullptr, nullptr, nullptr);
+            if (ssl_ex_index_ < 0) {
+                mosquitto_lib_cleanup();
+                return Status::TransportError;
+            }
+        }
         library_ = true;
         return Status::Ok;
     }
@@ -133,7 +285,11 @@ public:
         std::string will_topic;
         if (!options.will.topic.empty() && !topic_text(options.will.topic, will_topic))
             return Status::BadArgument;
-        if (options.tls.enabled) return Status::Unsupported;
+        if (options.tls.enabled) {
+            if (options.tls.server_name.find('\0') != std::string_view::npos ||
+                options.tls.client_cert_pem.empty() != options.tls.client_key_pem.empty())
+                return Status::BadArgument;
+        }
 
         // A fresh handle per connection, so a new client identifier applies.
         release();
@@ -146,19 +302,32 @@ public:
         mosquitto_message_callback_set(handle_, &on_message);
         mosquitto_subscribe_callback_set(handle_, &on_subscribe);
         mosquitto_unsubscribe_callback_set(handle_, &on_unsubscribe);
+        mosquitto_log_callback_set(handle_, &on_log);
         if (!options.username.empty()) {
             const std::string user{options.username};
             const std::string pass{options.password};
             if (mosquitto_username_pw_set(handle_, user.c_str(),
                                           pass.empty() ? nullptr : pass.c_str()) !=
-                MOSQ_ERR_SUCCESS)
+                MOSQ_ERR_SUCCESS) {
+                release();
                 return Status::BadArgument;
+            }
         }
         if (!will_topic.empty()) {
             const auto status = from(mosquitto_will_set(
                 handle_, will_topic.c_str(), static_cast<int>(options.will.payload.size()),
                 options.will.payload.data(), level(options.will.qos), options.will.retain));
-            if (status != Status::Ok) return status;
+            if (status != Status::Ok) {
+                release();
+                return status;
+            }
+        }
+        if (options.tls.enabled) {
+            const auto tls_status = configure_tls(options);
+            if (tls_status != Status::Ok) {
+                release();
+                return tls_status;
+            }
         }
 
         // libmosquitto takes a keep-alive of zero or at least five seconds.
@@ -168,26 +337,37 @@ public:
         timeout_ = std::chrono::milliseconds{options.timeout_ms};
         connecting_ = true;
         connack_ = -1;
+        tls_failed_ = false;
         const std::string host{options.broker};
-        const auto started =
-            mosquitto_connect_async(handle_, host.c_str(), static_cast<int>(options.port),
-                                    keep_alive);
+        int started = MOSQ_ERR_SUCCESS;
+        int saved_errno = 0;
+        {
+            const ScopedNoSigpipe guard;
+            errno = 0;
+            started = mosquitto_connect_async(handle_, host.c_str(),
+                                              static_cast<int>(options.port), keep_alive);
+            saved_errno = errno;
+        }
         if (started != MOSQ_ERR_SUCCESS) {
-            connecting_ = false;
-            const auto status = from(started);
-            return status == Status::NotConnected ? Status::NetworkError : status;
+            const auto failure = connect_failure(started, saved_errno, options.tls.enabled);
+            release();
+            return failure;
         }
         const auto deadline = Clock::now() + timeout_;
         while (connecting_) {
-            const auto looped = mosquitto_loop(handle_, slice_ms, 1);
+            int looped = MOSQ_ERR_SUCCESS;
+            {
+                const ScopedNoSigpipe guard;
+                errno = 0;
+                looped = mosquitto_loop(handle_, slice_ms, 1);
+                saved_errno = errno;
+            }
             if (looped != MOSQ_ERR_SUCCESS && connecting_) {
-                // The socket failed before CONNACK: refused port, reset, lookup.
-                connecting_ = false;
+                const auto failure = connect_failure(looped, saved_errno, options.tls.enabled);
                 release();
-                return Status::NetworkError;
+                return failure;
             }
             if (connecting_ && Clock::now() >= deadline) {
-                connecting_ = false;
                 release();
                 return Status::Timeout;
             }
@@ -201,6 +381,7 @@ public:
     [[nodiscard]] Status disconnect() override {
         if (!library_) return Status::NotInitialized;
         if (handle_ == nullptr) return Status::Ok;
+        const ScopedNoSigpipe guard;
         if (connected_ && mosquitto_disconnect(handle_) == MOSQ_ERR_SUCCESS) {
             // Let what was queued, the DISCONNECT last, reach the broker.
             const auto deadline = Clock::now() + disconnect_flush;
@@ -226,9 +407,12 @@ public:
             return Status::BadArgument;
         if (!library_) return Status::NotInitialized;
         if (!connected_) return Status::NotConnected;
-        const auto status =
-            from(mosquitto_publish(handle_, nullptr, name.c_str(), static_cast<int>(payload.size()),
-                                   payload.data(), level(qos), retain));
+        const auto status = [&] {
+            const ScopedNoSigpipe guard;
+            return from(mosquitto_publish(handle_, nullptr, name.c_str(),
+                                          static_cast<int>(payload.size()), payload.data(),
+                                          level(qos), retain));
+        }();
         // Hand the packet to the socket now rather than at the next poll.
         if (status == Status::Ok) service();
         return status;
@@ -240,7 +424,10 @@ public:
         if (!library_) return Status::NotInitialized;
         if (!connected_) return Status::NotConnected;
         int mid = 0;
-        const auto status = from(mosquitto_subscribe(handle_, &mid, name.c_str(), level(qos)));
+        const auto status = [&] {
+            const ScopedNoSigpipe guard;
+            return from(mosquitto_subscribe(handle_, &mid, name.c_str(), level(qos)));
+        }();
         if (status != Status::Ok) return status;
         return await(mid);
     }
@@ -251,7 +438,10 @@ public:
         if (!library_) return Status::NotInitialized;
         if (!connected_) return Status::NotConnected;
         int mid = 0;
-        const auto status = from(mosquitto_unsubscribe(handle_, &mid, name.c_str()));
+        const auto status = [&] {
+            const ScopedNoSigpipe guard;
+            return from(mosquitto_unsubscribe(handle_, &mid, name.c_str()));
+        }();
         if (status != Status::Ok) return status;
         return await(mid);
     }
@@ -327,6 +517,29 @@ private:
         client.ack_done_ = true;
     }
 
+    static void on_log(mosquitto*, void* object, int level, const char* text) {
+        if (text == nullptr || (level & MOSQ_LOG_ERR) == 0) return;
+        if (std::strstr(text, "OpenSSL") != nullptr || std::strstr(text, "SSL") != nullptr ||
+            std::strstr(text, "TLS") != nullptr || std::strstr(text, "certificate") != nullptr ||
+            std::strstr(text, "host name verification") != nullptr) {
+            self(object).tls_failed_ = true;
+        }
+    }
+
+    // Override the SNI libmosquitto derived from options.broker right before
+    // OpenSSL builds ClientHello, so options.tls.server_name governs SNI and
+    // IP literals omit the server_name extension as RFC 6066 requires.
+    static void on_ssl_info(const SSL* ssl, int where, int) {
+        if ((where & SSL_CB_HANDSHAKE_START) == 0) return;
+        const SSL_CTX* ctx = SSL_get_SSL_CTX(ssl);
+        if (ctx == nullptr) return;
+        auto* owner = static_cast<LinuxClient*>(SSL_CTX_get_ex_data(ctx, ssl_ex_index_));
+        if (owner == nullptr) return;
+        (void)SSL_ctrl(const_cast<SSL*>(ssl), SSL_CTRL_SET_TLSEXT_HOSTNAME,
+                       TLSEXT_NAMETYPE_host_name,
+                       owner->tls_sni_.empty() ? nullptr : owner->tls_sni_.data());
+    }
+
     static void on_message(mosquitto*, void* object, const mosquitto_message* message) {
         auto& client = self(object);
         const auto topic_length = message->topic == nullptr ? 0 : std::strlen(message->topic);
@@ -351,6 +564,7 @@ private:
     // connection lost, which on_disconnect has already recorded.
     void service() {
         if (handle_ == nullptr || !connected_) return;
+        const ScopedNoSigpipe guard;
         if (mosquitto_loop(handle_, 0, 1) != MOSQ_ERR_SUCCESS) connected_ = false;
     }
 
@@ -359,7 +573,12 @@ private:
         ack_done_ = false;
         const auto deadline = Clock::now() + timeout_;
         while (!ack_done_) {
-            if (mosquitto_loop(handle_, slice_ms, 1) != MOSQ_ERR_SUCCESS || !connected_) {
+            int looped = MOSQ_ERR_SUCCESS;
+            {
+                const ScopedNoSigpipe guard;
+                looped = mosquitto_loop(handle_, slice_ms, 1);
+            }
+            if (looped != MOSQ_ERR_SUCCESS || !connected_) {
                 awaited_ = 0;
                 connected_ = false;
                 return Status::NotConnected;
@@ -373,15 +592,93 @@ private:
         return ack_refused_ ? Status::Refused : Status::Ok;
     }
 
+    [[nodiscard]] Status configure_tls(const mm::mqtt::Options& options) {
+        ERR_clear_error();
+        ssl_ctx_ = SSL_CTX_new(TLS_client_method());
+        if (ssl_ctx_ == nullptr) {
+            ERR_clear_error();
+            return Status::TransportError;
+        }
+        (void)SSL_CTX_ctrl(ssl_ctx_, SSL_CTRL_SET_MIN_PROTO_VERSION, TLS1_2_VERSION, nullptr);
+        if (!options.tls.ca_pem.empty()) {
+            if (!load_ca_pem(ssl_ctx_, options.tls.ca_pem)) return Status::TlsError;
+        } else if (options.tls.verify) {
+            if (SSL_CTX_set_default_verify_paths(ssl_ctx_) != 1) {
+                ERR_clear_error();
+                return Status::TlsError;
+            }
+        }
+        if (!options.tls.client_cert_pem.empty() &&
+            !load_client_identity(ssl_ctx_, options.tls.client_cert_pem,
+                                  options.tls.client_key_pem)) {
+            return Status::TlsError;
+        }
+
+        const std::string effective{options.tls.server_name.empty() ? options.broker
+                                                                    : options.tls.server_name};
+        const bool is_ip = ip_literal(effective);
+        tls_sni_ = is_ip ? std::string{} : effective;
+        if (options.tls.verify) {
+            SSL_CTX_set_verify(ssl_ctx_, SSL_VERIFY_PEER, nullptr);
+            X509_VERIFY_PARAM* param = SSL_CTX_get0_param(ssl_ctx_);
+            if (param == nullptr) return Status::TlsError;
+            X509_VERIFY_PARAM_set_hostflags(param, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
+            const int ok =
+                is_ip ? X509_VERIFY_PARAM_set1_ip_asc(param, effective.c_str())
+                      : X509_VERIFY_PARAM_set1_host(param, effective.c_str(), effective.size());
+            if (ok != 1) {
+                ERR_clear_error();
+                return Status::TlsError;
+            }
+        } else {
+            SSL_CTX_set_verify(ssl_ctx_, SSL_VERIFY_NONE, nullptr);
+        }
+
+        if (SSL_CTX_set_ex_data(ssl_ctx_, ssl_ex_index_, this) != 1) {
+            ERR_clear_error();
+            return Status::TransportError;
+        }
+        SSL_CTX_set_info_callback(ssl_ctx_, &on_ssl_info);
+        if (mosquitto_int_option(handle_, MOSQ_OPT_SSL_CTX_WITH_DEFAULTS, 0) != MOSQ_ERR_SUCCESS ||
+            mosquitto_opts_set(handle_, MOSQ_OPT_SSL_CTX, ssl_ctx_) != MOSQ_ERR_SUCCESS ||
+            // OpenSSL's X509_VERIFY_PARAM already verifies effective when verify is true;
+            // disable libmosquitto's post-handshake check against options.broker so
+            // options.tls.server_name can differ from options.broker.
+            mosquitto_tls_insecure_set(handle_, true) != MOSQ_ERR_SUCCESS) {
+            return Status::TlsError;
+        }
+        return Status::Ok;
+    }
+
+    [[nodiscard]] Status connect_failure(int code, int saved_errno, bool tls_enabled) const {
+        if (tls_failed_ || code == MOSQ_ERR_TLS || code == MOSQ_ERR_TLS_HANDSHAKE ||
+            (tls_enabled && code == MOSQ_ERR_ERRNO && saved_errno == EPROTO)) {
+            return Status::TlsError;
+        }
+        const auto mapped = from(code);
+        return mapped == Status::NotConnected || mapped == Status::TransportError
+                   ? Status::NetworkError
+                   : mapped;
+    }
+
     void release() {
         if (handle_ != nullptr) mosquitto_destroy(handle_);
         handle_ = nullptr;
+        if (ssl_ctx_ != nullptr) SSL_CTX_free(ssl_ctx_);
+        ssl_ctx_ = nullptr;
+        tls_sni_.clear();
+        tls_failed_ = false;
         connected_ = false;
         connecting_ = false;
     }
 
+    static inline int ssl_ex_index_ = -1;
+
     bool library_ = false;
     mosquitto* handle_ = nullptr;
+    SSL_CTX* ssl_ctx_ = nullptr;
+    std::string tls_sni_{};
+    bool tls_failed_ = false;
     bool connecting_ = false;
     bool connected_ = false;
     int connack_ = -1;

@@ -37,7 +37,7 @@ portable application
 selected board MQTT provider
         |                                    \
 platform.pico.mqtt                    platform.linux.mqtt
-lwIP MQTT client, lwIP, CYW43 radio   libmosquitto (system library)
+lwIP MQTT client, lwIP, CYW43 radio   libmosquitto, OpenSSL (system libraries)
 Closing fence
 
 An application declares:
@@ -148,11 +148,11 @@ retained, so Message does not carry that.
 # Linux provider
 
 The Linux SDKs, linux-aarch64 and linux-x86_64, bind platform.linux.mqtt.
-It uses libmosquitto as installed on the system (libmosquitto-dev on Debian
-and Ubuntu), declared as the libmosquitto library with source: system and
-linked with -lmosquitto, as libusb is. Building a Linux program that uses
-mm.mqtt therefore needs that package; programs that do not use mm.mqtt do
-not link it.
+It uses libmosquitto and OpenSSL as installed on the system (libmosquitto-dev
+and libssl-dev on Debian and Ubuntu), declared as the libmosquitto library with
+source: system and linked with -lmosquitto -lssl -lcrypto, as libusb is.
+Building a Linux program that uses mm.mqtt therefore needs those packages;
+programs that do not use mm.mqtt do not link them.
 
 libmosquitto runs without its thread. Every callback runs inside
 mosquitto_loop on the caller's thread, so the provider takes no lock.
@@ -160,28 +160,42 @@ receive and connected each run one slice that does not wait. That slice
 reads, writes what publish queued, and sends keep-alives, so a program that
 polls receive or connected keeps its connection alive. connect starts with
 mosquitto_connect_async and loops in ten-millisecond slices until CONNACK,
-a socket failure (NetworkError), or timeout_ms (Timeout). A CONNACK refusal
-is Refused. subscribe and unsubscribe wait the same way for their
-acknowledgement, and a granted level of 0x80 is Refused. disconnect lets
-queued packets and the DISCONNECT leave for up to half a second, so a
-"going offline" message published just before is delivered. The broker's
-name is resolved by the system resolver, which may block briefly.
+a TLS failure (TlsError), a socket failure (NetworkError), or timeout_ms
+(Timeout). A CONNACK refusal is Refused. subscribe and unsubscribe wait the
+same way for their acknowledgement, and a granted level of 0x80 is Refused.
+disconnect lets queued packets and the DISCONNECT leave for up to half a
+second, so a "going offline" message published just before is delivered. The
+broker's name is resolved by the system resolver, which may block briefly.
+
+When options.tls.enabled is true, connect builds a fresh OpenSSL SSL_CTX
+(MOSQ_OPT_SSL_CTX, minimum TLS 1.2) from memory without temporary files:
+ca_pem loads into the context's trust store, or an empty ca_pem with verify
+enabled loads the system trust store via SSL_CTX_set_default_verify_paths.
+client_cert_pem (leaf plus optional chain) and client_key_pem configure mutual
+TLS and are checked against each other; providing one without the other is
+BadArgument, and an encrypted or malformed key or certificate is TlsError
+without prompting on a terminal. server_name (or broker when empty) sets SNI
+when it is a DNS name (omitting SNI for IP literals, per RFC 6066) and is
+verified by OpenSSL's X509_VERIFY_PARAM when verify is true; verify = false
+sets SSL_VERIFY_NONE. Because OpenSSL's socket BIO writes without MSG_NOSIGNAL,
+the provider blocks and consumes thread-local SIGPIPE around socket calls so a
+rejected handshake or peer close never terminates the process.
 
 The host is already on its network. network reports Up, with the IPv4
 address of the interface the broker connection uses, no name, and no RSSI;
 the options' network fields are ignored; leave_network answers Unsupported.
 Each connect makes a fresh libmosquitto handle, so a new client identifier
-applies. MQTT 3.1.1 over plain TCP. A keep-alive of one to four seconds is
-raised to five, the least libmosquitto takes. Publishes are limited to
-max_payload_length bytes, as on the Pico, and up to eight received messages
-are queued.
+and TLS context apply. MQTT 3.1.1 over plain TCP or TLS. A keep-alive of one to
+four seconds is raised to five, the least libmosquitto takes. Publishes are
+limited to max_payload_length bytes, as on the Pico, and up to eight received
+messages are queued.
 
 # Not provided
 
-- Provider TLS. mm.mqtt carries Options::tls and Status::TlsError, while both
-  providers currently connect only on plain TCP and refuse tls.enabled with
-  Unsupported; libmosquitto on Linux and lwIP's altcp TLS over mbedTLS in the
-  Pico SDK checkout remain provider work.
+- Pico W TLS. platform.linux.mqtt implements Options::tls over OpenSSL, while
+  platform.pico.mqtt connects only on plain TCP and refuses tls.enabled with
+  Unsupported; lwIP's altcp TLS over mbedTLS in the Pico SDK checkout remains
+  provider work.
 - Automatic reconnection. connected reports the loss; the application decides.
 - A host-lane provider. On the host lane mm.mqtt is the Unsupported
   fallback; a target board without a binding makes an application using it

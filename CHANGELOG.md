@@ -18,19 +18,23 @@ Development work not yet in a release.
   (`platform.pico.mqtt`) over CYW43 Wi-Fi and lwIP's MQTT client: connect
   (joining Wi-Fi first), publish, subscribe, and polled receive. The Pico SDK
   bridge links the radio and lwIP only for a program that uses it. `Options::tls`
-  and `Status::TlsError` specify the portable TLS surface (providers refuse
-  `tls.enabled` with `Unsupported` until provider TLS lands); no host provider
-  yet. See docs/modules-mqtt.mdy.
+  and `Status::TlsError` specify the portable TLS surface (`platform.pico.mqtt`
+  refuses `tls.enabled` with `Unsupported`); no host provider yet. See
+  docs/modules-mqtt.mdy.
 - Model Context Protocol server (`mm.mcp`) over the selected `mm.stdio`
   console: newline-delimited JSON-RPC 2.0 with initialize, ping, tools/list,
   and tools/call, reading arguments in place with `mm.json`'s scanner and
   allocating nothing. `apps/mcp-smoke` serves two tools. See
   docs/modules-mcp.mdy.
 - Linux MQTT provider (`platform.linux.mqtt`) over the system's libmosquitto
-  (`libmosquitto-dev`), bound by the Linux SDKs, with tests that run a broker
-  round trip where `MM_TEST_MQTT_BROKER`/`MM_TEST_MQTT_PORT` (default
-  localhost:1883) answers. `mm.mqtt` gained `network()` and `leave_network()`,
-  and `mm.mcp` `Arguments::object()`.
+  and OpenSSL (`libmosquitto-dev`, `libssl-dev`), bound by the Linux SDKs,
+  supporting plain TCP and TLS 1.2+ (in-memory CA and mTLS PEM credentials,
+  system CA store fallback, `server_name` SNI/hostname override, and
+  `verify = false` testing mode), with automated loopback TLS/mTLS tests plus
+  an optional external broker round trip where
+  `MM_TEST_MQTT_BROKER`/`MM_TEST_MQTT_PORT` (default localhost:1883) answers.
+  `mm.mqtt` gained `network()` and `leave_network()`, and `mm.mcp`
+  `Arguments::object()`.
 
 ### Changed
 
