@@ -1,0 +1,27 @@
+---
+mm: 1.2
+kind: module
+name: linux-mqtt
+module: platform.linux.mqtt
+library: libmosquitto
+use: mm.mqtt
+file: mqtt.cppm
+---
+
+# platform.linux.mqtt
+
+mm.mqtt on the Linux SDKs over the system's libmosquitto, without its
+thread: every callback runs inside mosquitto_loop on the caller's thread.
+receive and connected each run one slice that does not wait, which reads,
+writes, and keeps the connection alive; connect, subscribe, unsubscribe, and
+disconnect loop in ten-millisecond slices until their answer or the options'
+timeout. MQTT 3.1.1, plain TCP. Each connect makes a fresh handle, so a new
+client identifier applies.
+
+The host is already on its network: network reports Up, with the address of
+the interface the broker connection uses, and the options' network fields
+are ignored. leave_network answers Unsupported. A keep-alive of one to four
+seconds is raised to five, libmosquitto's least.
+
+platform::linux::mqtt_testing::client() is the provider's own client, for
+tests that must not depend on which client is selected.

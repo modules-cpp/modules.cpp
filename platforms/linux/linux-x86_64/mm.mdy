@@ -7,6 +7,7 @@ compiler-family: any
 runtime: glibc
 platform-provider: platform.linux.map platform.linux.defaults
 platform-provider: mm.stdio platform.linux.stdio
+platform-provider: mm.mqtt platform.linux.mqtt
 platform-provider: mm.mcu platform.linux.mcu
 platform-provider: mm.rtc platform.linux.rtc
 platform-provider: mm.display platform.linux.display

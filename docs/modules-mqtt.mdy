@@ -12,9 +12,11 @@ release: v1.3.4
 
 status: official gives the implemented portions of this document the same
 authority as the other implemented specifications. This document specifies
-the portable MQTT client interface, mm.mqtt, and its Pico W provider,
-platform.pico.mqtt. Both exist; the interface has host tests, and the provider
-builds and links for pico-w and pico2-w-arm. Its behaviour against a broker
+the portable MQTT client interface, mm.mqtt, its Pico W provider,
+platform.pico.mqtt, and its Linux provider, platform.linux.mqtt. All exist;
+the interface has host tests, the Pico provider builds and links for pico-w
+and pico2-w-arm, and the Linux provider has tests in tests/mm/linux, whose
+broker round trip runs where a broker answers. Its behaviour against a broker
 over Wi-Fi is a hardware check not yet made, and pico2-w-riscv has not been
 built. Neither is claimed here.
 
@@ -32,9 +34,10 @@ portable application
         |
      mm.mqtt
         |
-selected board MQTT provider (platform.pico.mqtt)
-        |
-lwIP MQTT client, lwIP, CYW43 radio   (compiled by the Pico SDK bridge)
+selected board MQTT provider
+        |                                    \
+platform.pico.mqtt                    platform.linux.mqtt
+lwIP MQTT client, lwIP, CYW43 radio   libmosquitto (system library)
 Closing fence
 
 An application declares:
@@ -135,12 +138,45 @@ is at most 32 bytes and the passphrase at most 63.
 The lwIP MQTT client does not report whether a received message was
 retained, so Message does not carry that.
 
+# Linux provider
+
+The Linux SDKs, linux-aarch64 and linux-x86_64, bind platform.linux.mqtt.
+It uses libmosquitto as installed on the system (libmosquitto-dev on Debian
+and Ubuntu), declared as the libmosquitto library with source: system and
+linked with -lmosquitto, as libusb is. Building a Linux program that uses
+mm.mqtt therefore needs that package; programs that do not use mm.mqtt do
+not link it.
+
+libmosquitto runs without its thread. Every callback runs inside
+mosquitto_loop on the caller's thread, so the provider takes no lock.
+receive and connected each run one slice that does not wait. That slice
+reads, writes what publish queued, and sends keep-alives, so a program that
+polls receive or connected keeps its connection alive. connect starts with
+mosquitto_connect_async and loops in ten-millisecond slices until CONNACK,
+a socket failure (NetworkError), or timeout_ms (Timeout). A CONNACK refusal
+is Refused. subscribe and unsubscribe wait the same way for their
+acknowledgement, and a granted level of 0x80 is Refused. disconnect lets
+queued packets and the DISCONNECT leave for up to half a second, so a
+"going offline" message published just before is delivered. The broker's
+name is resolved by the system resolver, which may block briefly.
+
+The host is already on its network. network reports Up, with the IPv4
+address of the interface the broker connection uses, no name, and no RSSI;
+the options' network fields are ignored; leave_network answers Unsupported.
+Each connect makes a fresh libmosquitto handle, so a new client identifier
+applies. MQTT 3.1.1 over plain TCP. A keep-alive of one to four seconds is
+raised to five, the least libmosquitto takes. Publishes are limited to
+max_payload_length bytes, as on the Pico, and up to eight received messages
+are queued.
+
 # Not provided
 
-- TLS. The provider connects on the plain port. lwIP's altcp TLS over mbedTLS
+- TLS. Both providers connect on the plain port; libmosquitto could do TLS
+  on Linux once mm.mqtt carries the configuration for it. lwIP's altcp TLS over mbedTLS
   is in the SDK checkout and would need certificates as typed configuration.
 - Automatic reconnection. connected reports the loss; the application decides.
-- A host or Linux provider. An application using mm.mqtt is unavailable on
-  every board without a binding, the Linux boards included.
+- A host-lane provider. On the host lane mm.mqtt is the Unsupported
+  fallback; a target board without a binding makes an application using it
+  unavailable.
 - Wi-Fi as its own interface: scanning, access-point mode, and the CYW43 LED
   and GPIOs remain outside docs/modules-platform-pico.mdy's board contract.

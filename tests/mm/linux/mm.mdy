@@ -43,6 +43,8 @@ use: mm.fs.littlefs
 use: platform.linux.fs.littlefs
 use: mm.fs.fat
 use: platform.linux.fs.fat
+use: mm.mqtt
+use: platform.linux.mqtt
 unit: tests/mm/linux/epaper.cpp
 unit: tests/mm/linux/lcd.cpp
 unit: tests/mm/linux/map.cpp
@@ -61,6 +63,7 @@ unit: tests/mm/linux/littlefs.cpp
 unit: tests/mm/linux/fat.cpp
 unit: tests/mm/linux/usb_host.cpp
 unit: tests/mm/linux/usb_device.cpp
+unit: tests/mm/linux/mqtt.cpp
 unit: tests/main.cpp
 option: core no
 ---
@@ -68,3 +71,9 @@ option: core no
 # Linux platform tests
 
 Machine-independent grammar, override, decoders, conversions, and contracts.
+
+The libmosquitto provider's tests check argument handling and a refused
+connection without a broker, then publish and receive a round trip, QoS 0
+and 1, through the broker MM_TEST_MQTT_BROKER and MM_TEST_MQTT_PORT name
+(localhost:1883 by default),
+and report that part skipped when none answers.

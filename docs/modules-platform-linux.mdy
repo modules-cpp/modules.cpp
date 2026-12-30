@@ -342,6 +342,8 @@ pad is GPIO 3 so that pwm_output_for_gpio(3) finds output 0.
 - platform.linux.fs serves mm.fs.local and mm.fs.native over the C++
   standard library alone, std::filesystem and std::filebuf;
   docs/modules-fs.mdy specifies it.
+- platform.linux.mqtt serves mm.mqtt over the system's libmosquitto, without
+  its thread, on the host's own network; docs/modules-mqtt.mdy specifies it.
 - platform.linux.rtc uses RTC_RD_TIME, RTC_SET_TIME, RTC_VL_READ and RTC_VL_CLR,
   or CLOCK_REALTIME when no RTC path is configured.
 - platform.linux.display uses legacy DRM/KMS dumb buffers. It publishes RGB565

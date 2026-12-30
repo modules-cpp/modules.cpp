@@ -1,0 +1,18 @@
+---
+mm: 1.0
+kind: doc
+name: libmosquitto-observed
+---
+
+# Observed libmosquitto installation
+
+What this library was verified against. It is a record of an installed package
+rather than a vendored tree: libmosquitto comes from the system (on Debian and
+Ubuntu the libmosquitto-dev package), and nothing here is a copy of its source.
+
+pkg-config --modversion libmosquitto   2.0.22
+pkg-config --libs libmosquitto         -lmosquitto
+header                                 /usr/include/mosquitto.h
+
+The header is on the default include path, so the provider names no
+include-directory.

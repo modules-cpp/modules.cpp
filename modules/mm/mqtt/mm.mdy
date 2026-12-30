@@ -30,4 +30,5 @@ A provider whose host is already on a network ignores those fields.
 The platform-interface marker makes a selected board MQTT provider part of an
 executable only when its ordinary closure reaches mm.mqtt. On the host lane
 the fallback answers Unsupported to every operation; on a target board that
-binds no provider, an application using mm.mqtt is unavailable.
+binds no provider, an application using mm.mqtt is unavailable. The Pico
+W boards bind platform.pico.mqtt and the Linux SDKs platform.linux.mqtt.

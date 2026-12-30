@@ -24,6 +24,11 @@ Development work not yet in a release.
   and tools/call, reading arguments in place with `mm.json`'s scanner and
   allocating nothing. `apps/mcp-smoke` serves two tools. See
   docs/modules-mcp.mdy.
+- Linux MQTT provider (`platform.linux.mqtt`) over the system's libmosquitto
+  (`libmosquitto-dev`), bound by the Linux SDKs, with tests that run a broker
+  round trip where `MM_TEST_MQTT_BROKER`/`MM_TEST_MQTT_PORT` (default
+  localhost:1883) answers. `mm.mqtt` gained `network()` and `leave_network()`,
+  and `mm.mcp` `Arguments::object()`.
 
 ### Changed
 

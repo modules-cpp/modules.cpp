@@ -27,6 +27,7 @@ folder: storage
 folder: littlefs
 folder: fatfs
 folder: libusb
+folder: mosquitto
 folder: usb/device
 ---
 
