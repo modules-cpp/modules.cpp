@@ -62,6 +62,30 @@ void bracket_patterns() {
         PatternByte{']'}};
     expect(mm::shell::match_case_pattern(high_bytes, "\x90").matched,
            "range ordering uses unsigned bytes on every target");
+    constexpr std::array unclosed_class_before_tail{
+        PatternByte{'['}, PatternByte{'['}, PatternByte{':'},
+        PatternByte{'a'}, PatternByte{']'}, PatternByte{':'},
+        PatternByte{']'}};
+    expect(mm::shell::match_case_pattern(unclosed_class_before_tail, "a:]").matched &&
+               mm::shell::match_case_pattern(unclosed_class_before_tail, "[:]").matched &&
+               !mm::shell::match_case_pattern(unclosed_class_before_tail, "z:]").matched,
+           "unclosed [: stops at the bracket closing ] instead of crossing into later :]");
+    constexpr std::array unclosed_class_before_valid_class{
+        PatternByte{'['}, PatternByte{'['}, PatternByte{':'},
+        PatternByte{'a'}, PatternByte{']'}, PatternByte{'*'},
+        PatternByte{'['}, PatternByte{'['}, PatternByte{':'},
+        PatternByte{'d'}, PatternByte{'i'}, PatternByte{'g'},
+        PatternByte{'i'}, PatternByte{'t'}, PatternByte{':'},
+        PatternByte{']'}, PatternByte{']'}};
+    expect(mm::shell::match_case_pattern(unclosed_class_before_valid_class, ":x9").matched,
+           "unclosed [: does not consume a later character class");
+    constexpr std::array colon_without_close{
+        PatternByte{'['}, PatternByte{'['}, PatternByte{':'},
+        PatternByte{'a'}, PatternByte{':'}, PatternByte{'b'},
+        PatternByte{']'}, PatternByte{']'}};
+    expect(mm::shell::match_case_pattern(colon_without_close, "b]").matched &&
+               !mm::shell::match_case_pattern(colon_without_close, "a:]").matched,
+           "colon inside bracket without :] stays ordinary bracket members");
 }
 
 const mm::test::case_ cases[]{

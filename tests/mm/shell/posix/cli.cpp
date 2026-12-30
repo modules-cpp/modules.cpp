@@ -680,7 +680,9 @@ void regression_scripts_match_reference() {
          "case b in [![:digit:]]) echo negated ;; esac\n"
          "case a in [[:bogus:]]) echo matched ;; *) echo unknown-class ;; esac\n"},
         {"pipeline-assignment.sh",
+         "FOO=1 FOO=2 printenv FOO\n"
          "export FOO=old\n"
+         "FOO=1 FOO=2 env | grep '^FOO='\n"
          "printf 'x\\n' | FOO=new printenv FOO\n"
          "printf 'x\\n' | FOO=1 FOO=2 printenv FOO\n"},
         {"redirection-position.sh",
@@ -701,6 +703,11 @@ void regression_scripts_match_reference() {
         {"class-edges.sh",
          "case a in [[:whitespace:]]) echo yes ;; *) echo no ;; esac\n"
          "case : in [[:a]) echo yes ;; *) echo no ;; esac\n"
+         "case 'a:]' in [[:a]:]) echo yes ;; *) echo no ;; esac\n"
+         "case '[:]' in [[:a]:]) echo yes ;; *) echo no ;; esac\n"
+         "case ':x9' in [[:a]*[[:digit:]]) echo yes ;; *) echo no ;; esac\n"
+         "case 'b]' in [[:a:b]]) echo yes ;; *) echo no ;; esac\n"
+         "case 'a:]' in [[:a:b]]) echo yes ;; *) echo no ;; esac\n"
          "case 5 in [[:alpha:][:digit:]]) echo alnum ;; esac\n"},
         {"heredoc-arithmetic.sh",
          "x=4\n"
@@ -709,7 +716,12 @@ void regression_scripts_match_reference() {
          "EOF\n"},
         {"short-circuit.sh",
          "d=0\n"
+         "bad=hello\n"
          "echo $(( d != 0 ? 10 / d : 99 )) $(( 0 && 1 / d )) $(( 1 || 1 / d ))\n"
+         "echo $(( 0 && bad )) $(( 1 ? 42 : bad ))\n"
+         "echo $(( 0 ? 99999999999999999999999 : 7 ))"
+         " $(( 0 ? -99999999999999999999999 : 8 ))"
+         " $(( 0 ? 0x99999999999999999999999 : 9 ))\n"
          "set -u\n"
          "echo $(( 0 && nothere )) $(( 1 || nothere ))\n"},
         {"not-found.sh",

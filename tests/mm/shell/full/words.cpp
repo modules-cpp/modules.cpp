@@ -218,6 +218,16 @@ void splitting_and_arithmetic() {
     expect(fixture.one("$((1 + 2))", "3"), "arithmetic expands");
     expect(fixture.one("$((0x10))", "16"),
            "hexadecimal reaches the full arithmetic path");
+    expect(fixture.one("$((-0x8000000000000000))", "-9223372036854775808"),
+           "minimum signed hexadecimal parses");
+    expect(fixture.one("$((0 ? 0x99999999999999999999999 : 7))", "7"),
+           "skipped hexadecimal overflow does not fail short-circuit");
+    const auto taken_hex_overflow =
+        fixture.expand("$((1 ? 0x99999999999999999999999 : 7))");
+    // arithmetic is the reported message: the reason, then the expression.
+    expect(taken_hex_overflow.status == Status::BadArgument &&
+               taken_hex_overflow.arithmetic.rfind("result out of range: ", 0) == 0,
+           "taken hexadecimal overflow reports a range failure");
     expect(fixture.values.state.assign("n", "4").ok(), "assigns");
     expect(fixture.one("$((n * 2))", "8"),
            "arithmetic reads shell variables");

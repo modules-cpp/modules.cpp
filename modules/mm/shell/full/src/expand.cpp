@@ -161,17 +161,22 @@ ArithmeticResult evaluate_full_arithmetic(
                 return {ArithmeticStatus::Syntax, 0, start};
             }
             std::uint64_t value = 0;
-            constexpr auto maximum = static_cast<std::uint64_t>(
-                std::numeric_limits<std::int64_t>::max());
+            auto overflow = false;
+            constexpr auto maximum = std::numeric_limits<std::uint64_t>::max();
             while (at < expression.size() && is_hex(expression[at])) {
                 const auto digit = hex_digit(expression[at]);
-                if (value > (maximum - digit) / 16) {
-                    return {ArithmeticStatus::Range, 0, start};
+                if (!overflow) {
+                    if (value > (maximum - digit) / 16) {
+                        overflow = true;
+                    } else {
+                        value = value * 16 + digit;
+                    }
                 }
-                value = value * 16 + digit;
                 ++at;
             }
-            const auto digits = std::to_string(value);
+            const auto digits = overflow
+                ? std::string{"99999999999999999999"}
+                : std::to_string(value);
             decimal += digits;
             for (std::size_t i = 0; i < digits.size(); ++i) {
                 offsets.push_back(start);

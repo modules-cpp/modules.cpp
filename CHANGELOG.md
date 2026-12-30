@@ -67,6 +67,12 @@ Development work not yet in a release.
   ends the shell with status 2 instead of a parse error, ending only the
   command for a here-document body or a pipeline stage, and only the child
   in a subshell or substitution.
+- `mm.shell`: a repeated prefix assignment on an external command
+  (`FOO=1 FOO=2 cmd`) passes one entry, the last, replacing an exported one;
+  the side of `?:`, `&&`, or `||` not taken no longer looks up its names or
+  rejects an overflowing decimal or hexadecimal literal; and an unclosed
+  `[:` in a bracket stops at that bracket's `]` instead of reaching a later
+  `:]`.
 
 ## [v1.3.4] — 2026-10-09
 

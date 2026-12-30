@@ -81,10 +81,14 @@ struct ClassResult {
             !pattern[at + 1].quoted && pattern[at + 1].value == ':') {
             auto end = at + 2;
             while (end + 1 < pattern.size() &&
-                   !(pattern[end].value == ':' && pattern[end + 1].value == ']')) {
+                   !(!pattern[end].quoted && pattern[end].value == ':' &&
+                     !pattern[end + 1].quoted && pattern[end + 1].value == ']') &&
+                   (pattern[end].quoted || pattern[end].value != ']')) {
                 ++end;
             }
-            if (end + 1 < pattern.size()) {
+            if (end + 1 < pattern.size() && !pattern[end].quoted &&
+                pattern[end].value == ':' && !pattern[end + 1].quoted &&
+                pattern[end + 1].value == ']') {
                 // POSIX class names are at most 6 bytes; longer or unknown names match nothing.
                 std::array<char, 6> name{};
                 const auto length = end - (at + 2);

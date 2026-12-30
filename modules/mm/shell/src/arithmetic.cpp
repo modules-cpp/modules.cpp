@@ -371,7 +371,7 @@ private:
                 auto result = magnitude(text_.substr(start, at_ - start),
                                         negative);
                 result.issue_offset += start;
-                return result;
+                return tolerate(result);
             }
             auto result = unary();
             if (!result.ok() || !negative) return result;
@@ -407,15 +407,16 @@ private:
             while (at_ < text_.size() && digit(text_[at_])) ++at_;
             auto result = magnitude(text_.substr(start, at_ - start), false);
             result.issue_offset += start;
-            return result;
+            return tolerate(result);
         }
         if (name_first(text_[at_])) {
             const auto start = at_++;
             while (at_ < text_.size() && name_rest(text_[at_])) ++at_;
+            if (skipping_ != 0) return {};
             const auto name = text_.substr(start, at_ - start);
             const auto value = state_.lookup(name);
             if (!value.found) {
-                if (state_.nounset && skipping_ == 0) {
+                if (state_.nounset) {
                     return {ArithmeticStatus::Unset, 0, start};
                 }
                 return {};

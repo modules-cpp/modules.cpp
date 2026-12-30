@@ -65,6 +65,23 @@ namespace {
     return true;
 }
 
+void set_environment_entry(std::vector<std::string>& environment,
+                           std::string entry) {
+    const auto equal = entry.find('=');
+    if (equal == std::string::npos) {
+        environment.push_back(std::move(entry));
+        return;
+    }
+    const auto prefix = std::string_view{entry}.substr(0, equal + 1);
+    for (auto& existing : environment) {
+        if (existing.compare(0, prefix.size(), prefix) == 0) {
+            existing = std::move(entry);
+            return;
+        }
+    }
+    environment.push_back(std::move(entry));
+}
+
 [[nodiscard]] int evaluate_test(std::span<const std::string> operands,
                                 bool& usage, FileService files,
                                 std::string_view directory,
@@ -449,19 +466,9 @@ Interpreter::Step Interpreter::run_pipeline_node(const FullScript& script,
                                       "assignment value"};
                 return failure;
             }
-            // Replace in place: getenv and PATH lookup read the first matching entry.
-            const auto prefix = std::string{spelling.substr(0, equal + 1)};
-            auto entry = prefix +
+            auto entry = std::string{spelling.substr(0, equal + 1)} +
                 (expanded.fields.empty() ? std::string{} : expanded.fields[0]);
-            auto replaced = false;
-            for (auto& existing : stage_environment) {
-                if (existing.compare(0, prefix.size(), prefix) == 0) {
-                    existing = entry;
-                    replaced = true;
-                    break;
-                }
-            }
-            if (!replaced) stage_environment.push_back(std::move(entry));
+            set_environment_entry(stage_environment, std::move(entry));
         }
         std::vector<std::string> fields;
         for (; !stage_failed && index < words.size(); ++index) {
@@ -596,7 +603,7 @@ Interpreter::Step Interpreter::external(const Command& command) {
     std::vector<std::string> environment;
     state_.environment(environment);
     for (const auto& entry : command.assignments) {
-        environment.push_back(entry);
+        set_environment_entry(environment, entry);
     }
     std::vector<std::string_view> arguments;
     arguments.reserve(command.arguments.size());
