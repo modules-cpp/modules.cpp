@@ -23,9 +23,6 @@ import :status;
 namespace mm::shell {
 namespace {
 
-// A sink that cannot accept bytes right now reports Unavailable rather than a
-// broken sink. Staged output with retry arrives with Session; until then a
-// handler stops at the first refusal instead of partially re-writing.
 [[nodiscard]] bool emit(const ByteSink& sink, std::string_view text,
                         CommandResult& result) {
     const auto written = sink.write(text);
@@ -99,7 +96,6 @@ void printf_handler(void*, std::span<const std::string_view> args,
         for (std::size_t i = 0; i < format.size(); ++i) {
             if (format[i] == '\\' && i + 1 < format.size() &&
                 format[i + 1] >= '0' && format[i + 1] <= '7') {
-                // \ddd is the byte with octal value ddd, one to three digits.
                 unsigned int value = 0;
                 std::size_t digits = 0;
                 auto at = i + 1;
@@ -442,8 +438,6 @@ void command_handler(void* data, std::span<const std::string_view> args,
         (void)emit(context.io.out, '\n', result);
         return;
     }
-    // Function lookup arrives with change set 8; until then this is exactly
-    // the registry dispatch the evaluator would have performed.
     result = dispatch(*found, args.subspan(index), context);
 }
 

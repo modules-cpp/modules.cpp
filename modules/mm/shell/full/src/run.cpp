@@ -52,11 +52,13 @@ namespace {
 
 }  // namespace
 
-RunOutcome Interpreter::run_text(std::string_view text) {
+RunOutcome Interpreter::run_text(std::string_view text,
+                                 std::size_t line_base) {
     auto parsed = parse_full(text);
     if (!parsed.ok()) {
         return {.status = 2, .diagnostic = parsed.diagnostic};
     }
+    parsed.script.line_base = line_base;
     return run(parsed.script);
 }
 
@@ -138,11 +140,13 @@ Interpreter::Step Interpreter::run_node(const FullScript& script,
         return {.status = 2,
                 .diagnostic = {ParseStatus::Malformed, 0, "node depth"}};
     }
-    // A compound command's redirections apply to everything inside it.
-    if (compound(script.nodes[node].kind) && redirected(script, node)) {
-        return run_redirected(script, node);
-    }
-    return run_compound(script, node);
+    const auto* walked = walking_;
+    walking_ = &script;
+    const auto step = compound(script.nodes[node].kind) && redirected(script, node)
+                          ? run_redirected(script, node)
+                          : run_compound(script, node);
+    walking_ = walked;
+    return step;
 }
 
 Interpreter::Step Interpreter::run_redirected(const FullScript& script,
@@ -152,10 +156,11 @@ Interpreter::Step Interpreter::run_redirected(const FullScript& script,
     Step failure;
     if (!apply_redirections(script, node, command, failure)) {
         release(command);
+        if (command.here_document_failed && failure.flow == Flow::Exit) {
+            failure.flow = Flow::Normal;
+        }
         return failure;
     }
-    // Everything inside reads and writes the redirected streams; the shell's
-    // own are restored afterwards, so nothing has to be undone on failure.
     const auto saved = streams_;
     streams_ = command.streams;
     auto step = run_compound(script, node);
@@ -415,9 +420,6 @@ Interpreter::Step Interpreter::run_case(const FullScript& script,
     return step;
 }
 
-// A subshell forks the value state and its host metadata, so its assignments,
-// its working directory, and its traps do not reach the parent. Its external
-// side effects are real, exactly as a real subshell's are.
 Interpreter::Step Interpreter::run_subshell(const FullScript& script,
                                             std::size_t node) {
     const auto children = parts(script, node);
@@ -425,7 +427,6 @@ Interpreter::Step Interpreter::run_subshell(const FullScript& script,
         return {.status = 2,
                 .diagnostic = {ParseStatus::Malformed, 0, "subshell shape"}};
     }
-    // Sized like the parent: a host environment can outgrow the default.
     FullState child{state_.capacity()};
     if (state_.fork_into(child) != Status::Ok) {
         return {.status = 1,
@@ -436,11 +437,8 @@ Interpreter::Step Interpreter::run_subshell(const FullScript& script,
     nested.depth_ = depth_ + 1;
     nested.streams_ = streams_;
     (void)nested.functions_.adopt_from(functions_);
-    // As for a substitution: a umask inside the subshell stays inside it.
     const auto mask = save_mask();
     auto step = nested.run_node(script, children[0].node);
-    // An EXIT action the subshell installed runs as it ends; its parent's
-    // was not inherited, so this is the subshell's own.
     const auto fired = nested.fire_traps(step.status);
     if (!fired.ok() && step.ok()) {
         step.service = fired.service;
@@ -451,7 +449,6 @@ Interpreter::Step Interpreter::run_subshell(const FullScript& script,
     for (const auto& record : nested.externals_) {
         externals_.push_back(record);
     }
-    // Exit inside a subshell ends only the subshell.
     if (step.flow == Flow::Exit) step.flow = Flow::Normal;
     state_.core().last_status = step.status;
     return step;
@@ -481,7 +478,7 @@ Interpreter::Step Interpreter::define(const FullScript& script,
     // valid script on its own, so nothing has to be trimmed and no token
     // boundary can be miscounted.
     const auto text = std::string{script.text({start, end - start})};
-    const auto defined = functions_.define(name, text);
+    const auto defined = functions_.define(name, text, script.line(start) - 1);
     if (!defined.ok()) {
         return {.status = 1, .diagnostic = defined.diagnostic};
     }

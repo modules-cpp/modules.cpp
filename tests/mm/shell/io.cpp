@@ -26,7 +26,6 @@ void memory_sink_write_and_overflow() {
                      "write ! accepted");
     mm::test::expect(sink.view() == "hello!", "view matches hello!");
 
-    // Attempt to write beyond remaining capacity (size 10, used 6, need 5)
     const auto res3 = bs.write("12345");
     mm::test::expect(res3 == mm::shell::SinkResult::Failed,
                      "overflow write fails without partial write");
@@ -85,7 +84,6 @@ void two_independent_io_services() {
 }
 
 void byte_sink_results_and_null_rejection() {
-    // Null callback fails rather than silently succeeding
     mm::shell::ByteSink null_sink;
     mm::test::expect(null_sink.write("data") == mm::shell::SinkResult::Failed,
                      "null callback write fails");
@@ -96,7 +94,6 @@ void byte_sink_results_and_null_rejection() {
     mm::test::expect(null_sink.write(nullptr) == mm::shell::SinkResult::Failed,
                      "null string is rejected");
 
-    // DiscardSink explicitly accepts and discards
     const auto discard = mm::shell::DiscardSink::sink();
     mm::test::expect(
         discard.write("any data") == mm::shell::SinkResult::Accepted,
@@ -105,7 +102,6 @@ void byte_sink_results_and_null_rejection() {
         discard.flush() == mm::shell::SinkResult::Accepted,
         "discard sink accepts flush");
 
-    // Cooperative backpressure (WouldBlock) is distinct from Failed
     const mm::shell::ByteSink retry_sink{
         .context = nullptr,
         .write_fn = [](void*, std::span<const char>) {

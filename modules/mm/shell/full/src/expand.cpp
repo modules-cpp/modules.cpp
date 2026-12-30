@@ -35,8 +35,6 @@ namespace {
            (c >= '0' && c <= '9') || c == '_';
 }
 
-// Finds the end of a $( ... ) or $(( ... )) form, counting nested parentheses.
-// Returns npos when the form is not closed.
 [[nodiscard]] std::size_t closing_paren(std::string_view text,
                                         std::size_t open) {
     std::size_t depth = 0;
@@ -67,7 +65,6 @@ namespace {
     return std::string_view::npos;
 }
 
-// One byte of a bare $name, $1, $?, $#, $$, $@ or $* reference.
 [[nodiscard]] std::size_t bare_reference(std::string_view text,
                                          std::size_t at) {
     if (at >= text.size()) return 0;
@@ -125,6 +122,24 @@ TrimResult trim_parameter(std::string_view value,
         return {Status::Ok, std::string(retained)};
     }
     return {Status::Ok, std::string(value)};
+}
+
+std::string arithmetic_message(const ArithmeticResult& result,
+                               std::string_view expression) {
+    std::string reason;
+    switch (result.status) {
+        case ArithmeticStatus::DivideByZero: reason = "division by zero"; break;
+        case ArithmeticStatus::Range: reason = "result out of range"; break;
+        case ArithmeticStatus::Unset: reason = "parameter not set"; break;
+        default:
+            switch (result.expected) {
+                case ArithmeticExpected::End: reason = "expecting EOF"; break;
+                case ArithmeticExpected::CloseParen: reason = "expecting ')'"; break;
+                case ArithmeticExpected::Colon: reason = "expecting ':'"; break;
+                default: reason = "expecting primary"; break;
+            }
+    }
+    return reason + ": \"" + std::string{expression} + "\"";
 }
 
 ArithmeticResult evaluate_full_arithmetic(
@@ -283,8 +298,6 @@ HereBody expand_here_document(std::string_view body, bool expand,
         }
         if (at + 2 < body.size() && body[at + 1] == '(' &&
             body[at + 2] == '(') {
-            // Match the inner parenthesis, so the pair that closes the
-            // arithmetic form is identified rather than the outer one alone.
             const auto inner = closing_paren(body, at + 2);
             if (inner == std::string_view::npos ||
                 inner + 1 >= body.size() || body[inner + 1] != ')') {
@@ -292,14 +305,13 @@ HereBody expand_here_document(std::string_view body, bool expand,
                 result.issue = at;
                 return result;
             }
-            // The expression's parameters expand first, as in a word, by the
-            // body's own rules. A command substitution inside it would need
-            // the evaluator, which planning does not run.
+            // Pre-expand parameters; command substitutions require the evaluator.
             const auto inner_body = expand_here_document(
                 body.substr(at + 3, inner - (at + 3)), true, state);
             if (inner_body.status != Status::Ok) {
                 result.status = inner_body.status;
                 result.issue = at;
+                result.arithmetic = inner_body.arithmetic;
                 return result;
             }
             std::string expression;
@@ -315,6 +327,7 @@ HereBody expand_here_document(std::string_view body, bool expand,
             if (!value.ok()) {
                 result.status = Status::BadArgument;
                 result.issue = at;
+                result.arithmetic = arithmetic_message(value, expression);
                 return result;
             }
             literal.append(std::to_string(value.value));

@@ -3,6 +3,7 @@
 module;
 
 #include <cstddef>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -80,7 +81,6 @@ constexpr unsigned int depth_limit = 64;
     return true;
 }
 
-// test and [ over the level-1 operator set, which is what the corpus uses.
 [[nodiscard]] int evaluate_test(std::span<const std::string> operands,
                                 bool& usage) {
     usage = false;
@@ -200,8 +200,6 @@ bool Interpreter::emit(Handle stream, std::string_view text) {
     return true;
 }
 
-// Command substitution runs the inner source through this same interpreter
-// with its ordinary output captured, so a nested list sees one evaluator.
 ServiceStatus Interpreter::substitute(void* context, std::string_view source,
                                       std::string& out, int& status) {
     auto& self = *static_cast<Interpreter*>(context);
@@ -214,9 +212,6 @@ ServiceStatus Interpreter::substitute(void* context, std::string_view source,
                                               read_end, write_end);
     if (piped != ServiceStatus::Ok) return piped;
 
-    // A substitution's mutations do not reach the parent, so it runs against a
-    // forked state with its own host metadata. It is sized like the parent:
-    // a host environment can outgrow the default capacity.
     FullState child{self.state_.capacity()};
     if (self.state_.fork_into(child) != Status::Ok) {
         (void)self.services_.io.close(self.services_.io.context, read_end);
@@ -229,10 +224,8 @@ ServiceStatus Interpreter::substitute(void* context, std::string_view source,
     const auto adopted = nested.functions_.adopt_from(self.functions_);
     (void)adopted;
 
-    // The mask is process-wide and this child runs in this process: what the
-    // substitution sets with umask must not outlive it.
     const auto mask = self.save_mask();
-    const auto outcome = nested.run_text(source);
+    const auto outcome = nested.run_text(source, self.line_at(source.data()) - 1);
     self.restore_mask(mask);
     self.spawns_ += nested.spawns_;
     for (const auto& record : nested.externals_) {
@@ -240,8 +233,6 @@ ServiceStatus Interpreter::substitute(void* context, std::string_view source,
     }
     (void)self.services_.io.close(self.services_.io.context, write_end);
 
-    // The whole capture is read before the status is reported, so a child that
-    // wrote more than one pipe buffer is not truncated.
     out.clear();
     std::byte buffer[512];
     for (;;) {
@@ -269,6 +260,11 @@ bool Interpreter::expand_fields(const FullScript& script, std::size_t token,
     const auto fields = expand_word_full(
         spelling, state_.core(), {split, pathname, state_.directory()},
         services_.file, substituter);
+    if (!fields.ok() && !fields.arithmetic.empty()) {
+        failure = arithmetic_failure(
+            script.line(script.tokens[token].source.offset), fields.arithmetic);
+        return false;
+    }
     if (!fields.ok()) {
         failure.status = 1;
         failure.service = fields.service;
@@ -312,6 +308,14 @@ bool Interpreter::apply_redirections(const FullScript& script,
             const auto body = expand_here_document(step.body,
                                                    step.expand_body,
                                                    state_.core());
+            if (body.status != Status::Ok && !body.arithmetic.empty()) {
+                (void)services_.io.close(services_.io.context, read_end);
+                (void)services_.io.close(services_.io.context, write_end);
+                failure = arithmetic_failure(
+                    command.line != 0 ? command.line : current_line_, body.arithmetic);
+                command.here_document_failed = true;
+                return false;
+            }
             if (body.status != Status::Ok) {
                 (void)services_.io.close(services_.io.context, read_end);
                 (void)services_.io.close(services_.io.context, write_end);
@@ -345,6 +349,11 @@ bool Interpreter::apply_redirections(const FullScript& script,
         const auto expanded = expand_word_full(
             step.operand, state_.core(), {false, false, state_.directory()},
             services_.file, substituter);
+        if (!expanded.ok() && !expanded.arithmetic.empty()) {
+            failure = arithmetic_failure(
+                command.line != 0 ? command.line : current_line_, expanded.arithmetic);
+            return false;
+        }
         if (!expanded.ok()) {
             failure.status = 1;
             failure.service = expanded.service;
@@ -356,8 +365,6 @@ bool Interpreter::apply_redirections(const FullScript& script,
                                                      : expanded.fields[0];
         if (step.kind == RedirectionKind::DuplicateOutput ||
             step.kind == RedirectionKind::DuplicateInput) {
-            // Only the two standard streams are named by the corpus, and a
-            // descriptor the shell does not hold cannot be duplicated.
             if (operand == "1") {
                 command.streams.error = command.streams.output;
                 command.error_to_output_pipe =
@@ -422,6 +429,34 @@ void Interpreter::release(Command& command) {
         }
     }
     command.opened.clear();
+}
+
+void Interpreter::diagnose(std::size_t line, std::string_view text) {
+    const auto name = state_.core().positional(0).value;
+    (void)emit(streams_.error, std::string{name} + ": " + std::to_string(line) +
+                                   ": " + std::string{text} + "\n");
+}
+
+Interpreter::Step Interpreter::arithmetic_failure(std::size_t line,
+                                                 std::string_view message) {
+    diagnose(line, "arithmetic expression: " + std::string{message});
+    Step step;
+    step.flow = Flow::Exit;
+    step.status = 2;
+    state_.core().last_status = 2;
+    return step;
+}
+
+std::size_t Interpreter::line_at(const char* where) const {
+    if (walking_ != nullptr) {
+        const auto* begin = walking_->source.data();
+        const auto* end = begin + walking_->source.size();
+        const std::less<const char*> before{};
+        if (!before(where, begin) && !before(end, where)) {
+            return walking_->line(static_cast<std::size_t>(where - begin));
+        }
+    }
+    return current_line_;
 }
 
 void Interpreter::release(std::vector<Command>& commands) {

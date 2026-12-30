@@ -23,7 +23,6 @@ struct PendingDocument {
     bool expand = true;
 };
 
-// Sink context: the Scanner's output and state, driven by mm.parse::Cursor.
 struct SinkContext {
     FullScript* output = nullptr;
     std::vector<PendingDocument>* pending;
@@ -44,7 +43,6 @@ struct SinkContext {
     return ParseStatus::Malformed;
 }
 
-// Translate mm.parse superset token kinds to full-profile kinds.
 [[nodiscard]] TokenKind to_full_token(mm::parse::TokenKind kind) {
     using P = mm::parse::TokenKind;
     switch (kind) {
@@ -71,7 +69,6 @@ struct SinkContext {
     }
 }
 
-// The Sink::emit_token callback: push the token into FullScript.tokens.
 static void sink_emit_token(void* ctx, mm::parse::TokenKind kind,
                               mm::parse::SourceSpan span, bool quoted) {
     auto* sink = static_cast<SinkContext*>(ctx);
@@ -80,7 +77,6 @@ static void sink_emit_token(void* ctx, mm::parse::TokenKind kind,
                                     quoted});
 }
 
-// The Sink::emit_fragment callback: no fragments in the full dialect.
 static void sink_emit_fragment(void* ctx, mm::parse::FragmentKind kind,
                                  mm::parse::SourceSpan span, bool quoted) {
     (void)ctx;
@@ -104,8 +100,6 @@ struct Scanner {
         diagnostic = {status, offset, std::string(message)};
     }
 
-    // Handle a here-document delimiter: extract the delimiter from the
-    // token text, store it in pending, and clear wants_delimiter.
     void handle_heredoc_delimiter(std::size_t offset, std::size_t length) {
         auto* sink = &sink_ctx_;
         const auto spelling = source.substr(offset, length);
@@ -139,7 +133,6 @@ struct Scanner {
         *sink->wants_delimiter = false;
     }
 
-    // Collect here-document bodies: read lines until the delimiter is found.
     void documents() {
         for (auto& item : pending) {
             const auto body_start = at;

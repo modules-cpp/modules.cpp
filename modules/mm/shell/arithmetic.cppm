@@ -20,10 +20,13 @@ enum class ArithmeticStatus {
     Unset,
 };
 
+enum class ArithmeticExpected { Primary, End, CloseParen, Colon };
+
 struct ArithmeticResult {
     ArithmeticStatus status = ArithmeticStatus::Ok;
     std::int64_t value = 0;
     std::size_t issue_offset = 0;
+    ArithmeticExpected expected = ArithmeticExpected::Primary;
 
     [[nodiscard]] constexpr bool ok() const {
         return status == ArithmeticStatus::Ok;

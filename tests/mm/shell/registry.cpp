@@ -108,7 +108,6 @@ void registry_install_pack_all_or_none() {
     };
     (void)reg.install(good);
 
-    // Pack with duplicate name conflicting with existing
     const mm::shell::CommandDescriptor bad_pack[] = {
         { .name = "pack1", .handler = &dummy_handler },
         { .name = "initial", .handler = &dummy_handler },
@@ -121,7 +120,6 @@ void registry_install_pack_all_or_none() {
                      "count stays 1; pack was not committed");
     mm::test::expect(reg.find("pack1") == nullptr, "pack1 was rolled back");
 
-    // Pack with internal duplicate within pack
     const mm::shell::CommandDescriptor internal_dup[] = {
         { .name = "same", .handler = &dummy_handler },
         { .name = "same", .handler = &dummy_handler },
@@ -131,7 +129,6 @@ void registry_install_pack_all_or_none() {
                      "internal duplicate in pack rejected");
     mm::test::expect(reg.count() == 1, "count stays 1");
 
-    // Pack exceeding capacity
     const mm::shell::CommandDescriptor huge_pack[] = {
         { .name = "p1", .handler = &dummy_handler },
         { .name = "p2", .handler = &dummy_handler },
@@ -149,7 +146,6 @@ void registry_install_pack_all_or_none() {
                      "overflow required is 5");
     mm::test::expect(reg.count() == 1, "count stays 1");
 
-    // Pack that fits
     const mm::shell::CommandDescriptor good_pack[] = {
         { .name = "pack1", .handler = &dummy_handler },
         { .name = "pack2", .handler = &dummy_handler },
@@ -203,13 +199,11 @@ void registry_rejects_public_special_builtin() {
         .handler = &dummy_handler,
     };
 
-    // Public install rejects SpecialBuiltin
     const auto pub_res = reg.install(special_desc);
     mm::test::expect(pub_res.status == mm::shell::Status::BadArgument,
                      "public install rejects SpecialBuiltin");
     mm::test::expect(reg.count() == 0, "count remains 0");
 
-    // Public install_pack rejects SpecialBuiltin
     const mm::shell::CommandDescriptor pack[] = { special_desc };
     const auto pack_res = reg.install_pack(pack);
     mm::test::expect(pack_res.status == mm::shell::Status::BadArgument,

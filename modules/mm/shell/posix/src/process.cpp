@@ -301,8 +301,6 @@ full::ServiceStatus HostServices::spawn_callback(
                 if (state.seed_environment(request.environment) !=
                     mm::shell::Status::Ok) ::_exit(1);
                 state.set_directory(directory);
-                // A script run as a program is a new shell: $$ is this
-                // child's own process, not its parent's.
                 state.core().shell_id = mm::shell::process_id();
             }
             full::Interpreter interpreter{state, self.all()};
@@ -319,7 +317,8 @@ full::ServiceStatus HostServices::spawn_callback(
                                               arguments) !=
                     mm::shell::Status::Ok) ::_exit(2);
             }
-            const auto outcome = interpreter.run_text(native.source);
+            const auto outcome = interpreter.run_text(
+                native.source, pipeline_shell ? request.native_line_base : 0);
             if (!outcome.ok()) ::_exit(2);
             ::_exit(outcome.status);
         }
@@ -402,7 +401,6 @@ full::ServiceStatus HostServices::wait_callback(void* context,
         return full::ServiceStatus::Ok;
     }
     if (WIFSIGNALED(raw)) {
-        // The shell convention for a signalled child.
         status = 128 + WTERMSIG(raw);
         return full::ServiceStatus::Ok;
     }

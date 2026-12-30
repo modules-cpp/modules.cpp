@@ -22,7 +22,6 @@ void transaction_handler(
     (void)args;
     auto* dev = static_cast<FakeDevice*>(ctx);
 
-    // Preflight transaction scratch capacity before any side effect or output!
     if (context.scratch.size() < dev->required_bytes) {
         result.flow = mm::shell::Flow::Normal;
         result.status = static_cast<int>(mm::shell::CommandStatus::Failure);
@@ -34,7 +33,6 @@ void transaction_handler(
         return;
     }
 
-    // Capacity is sufficient: perform physical side effect and write output
     dev->side_effect_performed = true;
     (void)context.io.out.write("ok\n");
     result.flow = mm::shell::Flow::Normal;
@@ -62,7 +60,6 @@ void scratch_capacity_and_overflow_protection() {
     const std::string_view argv[] = { "transact" };
     mm::shell::ShellState state;
 
-    // 1. Empty scratch span
     {
         device.side_effect_performed = false;
         out_sink.reset();
@@ -90,7 +87,6 @@ void scratch_capacity_and_overflow_protection() {
                          "no output with empty scratch");
     }
 
-    // 2. One-byte-short scratch span (required 4, provide 3)
     {
         std::byte scratch3[3];
         device.side_effect_performed = false;
@@ -119,7 +115,6 @@ void scratch_capacity_and_overflow_protection() {
                          "no output with one-byte-short scratch");
     }
 
-    // 3. Exact scratch span (required 4, provide 4)
     {
         std::byte scratch4[4];
         device.side_effect_performed = false;
@@ -139,7 +134,6 @@ void scratch_capacity_and_overflow_protection() {
                          "output written with exact scratch");
     }
 
-    // 4. Larger scratch span (required 4, provide 16)
     {
         std::byte scratch16[16];
         device.side_effect_performed = false;
@@ -183,7 +177,6 @@ void capability_refusal_before_handler() {
     std::byte scratch[16];
     mm::shell::ShellState state;
 
-    // Capabilities provided do NOT include Gpio
     const mm::shell::CapabilitySet active_caps =
         mm::shell::CapabilitySet::level1();
     mm::shell::CommandContext ctx{
@@ -230,7 +223,6 @@ void dispatch_argv_validation() {
         .scratch = scratch,
     };
 
-    // 1. Empty args span rejected
     {
         device.side_effect_performed = false;
         const auto res = mm::shell::dispatch(desc, {}, ctx);
@@ -243,7 +235,6 @@ void dispatch_argv_validation() {
                          "handler not called on empty args");
     }
 
-    // 2. Argv[0] mismatch rejected
     {
         device.side_effect_performed = false;
         const std::string_view bad_argv[] = { "other_cmd" };

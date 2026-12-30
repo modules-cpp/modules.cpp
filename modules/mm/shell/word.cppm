@@ -20,14 +20,7 @@ enum class ScanStatus {
     Overflow,
 };
 
-// The embedded dialect's token kinds. These are a subset of
-// mm::parse::TokenKind; the to_shell_token adapter in src/word.cpp
-// translates between the two.
 using TokenKind = mm::parse::TokenKind;
-
-// The embedded dialect's fragment kinds. Identical to
-// mm::parse::FragmentKind; the to_shell_fragment adapter in src/word.cpp
-// is a pass-through.
 using FragmentKind = mm::parse::FragmentKind;
 
 struct WordFragment {

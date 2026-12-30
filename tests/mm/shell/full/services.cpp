@@ -105,12 +105,14 @@ void pipeline_failure_reaps_started_children() {
     };
     const auto result = full::run_pipeline(stages,
                                            recorder.services());
-    expect(result.service == full::ServiceStatus::NotFound &&
+    expect(result.ok() && result.exit_status == 127 &&
                result.stages_started == 1 &&
+               result.missing.size() == 1 && result.missing[0].index == 1 &&
+               result.missing[0].service == full::ServiceStatus::NotFound &&
                recorder.closed.size() == 2 &&
-               recorder.signaled.size() == 1 &&
+               recorder.signaled.empty() &&
                recorder.waited.size() == 1,
-           "failed launch closes pipes and reaps the started stage");
+           "a missing program closes its pipes, signals nothing, and exits 127");
 
     RecordingServices failed_pipe;
     failed_pipe.fail_pipe = true;

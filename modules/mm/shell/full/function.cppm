@@ -38,8 +38,10 @@ struct DefineResult {
 // running when it is redefined keeps executing the text it started with.
 class FullFunctionLibrary {
 public:
+    // line_base is the number of lines before the body in its file.
     [[nodiscard]] DefineResult define(std::string_view name,
-                                      std::string_view body);
+                                      std::string_view body,
+                                      std::size_t line_base = 0);
     [[nodiscard]] const FullFunction* find(std::string_view name) const;
     // Returns the shared handle, which is what a call frame should retain.
     [[nodiscard]] std::shared_ptr<const FullScript> body(

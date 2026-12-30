@@ -21,9 +21,7 @@ struct AtomResult {
     std::size_t next = 0;
 };
 
-// The POSIX character classes, as the C locale defines them: bytes outside
-// ASCII belong to none. Known is false for a name POSIX does not define,
-// which matches nothing.
+// C-locale (ASCII) POSIX character classes; unknown names match nothing.
 struct ClassResult {
     bool known = false;
     bool member = false;
@@ -79,9 +77,6 @@ struct ClassResult {
         }
         const auto first = pattern[at].value;
         had_member = true;
-        // [:name:] names a character class; its own ] does not close the
-        // bracket expression. Without a closing :] it is no class, and the
-        // [ is an ordinary member, as in dash.
         if (!pattern[at].quoted && first == '[' && at + 1 < pattern.size() &&
             !pattern[at + 1].quoted && pattern[at + 1].value == ':') {
             auto end = at + 2;
@@ -90,9 +85,7 @@ struct ClassResult {
                 ++end;
             }
             if (end + 1 < pattern.size()) {
-                // No POSIX class name is longer than six bytes, so a longer
-                // one is unknown; an unknown class matches nothing, as in
-                // dash, rather than making the pattern malformed.
+                // POSIX class names are at most 6 bytes; longer or unknown names match nothing.
                 std::array<char, 6> name{};
                 const auto length = end - (at + 2);
                 if (length <= name.size()) {

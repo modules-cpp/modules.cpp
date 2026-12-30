@@ -13,9 +13,6 @@ import mm.parse;
 
 export namespace mm::shell::full {
 
-// The full dialect's token kinds. These are a superset of the embedded
-// dialect's TokenKind; the to_full_token adapter in src/scan.cpp translates
-// between mm::parse::TokenKind and this enum.
 enum class TokenKind {
     Word, IoNumber, Newline, Semicolon, DoubleSemicolon, AndIf, OrIf, Pipe,
     OpenParen, CloseParen, OpenBrace, CloseBrace, Input, Output,
@@ -67,10 +64,21 @@ struct FullScript {
     std::vector<HereDocument> documents;
     std::vector<Node> nodes;
     std::size_t root = 0;
+    // Lines preceding this source in its file, for 1-based diagnostic lines.
+    std::size_t line_base = 0;
 
     [[nodiscard]] std::string_view text(SourceRange range) const {
         return std::string_view{source}.substr(range.offset,
                                                range.length);
+    }
+
+    [[nodiscard]] std::size_t line(std::size_t offset) const {
+        std::size_t newlines = 0;
+        const auto end = offset < source.size() ? offset : source.size();
+        for (std::size_t i = 0; i < end; ++i) {
+            if (source[i] == '\n') ++newlines;
+        }
+        return line_base + 1 + newlines;
     }
 };
 

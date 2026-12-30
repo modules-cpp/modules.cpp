@@ -410,12 +410,12 @@ void native_child_resolution() {
            "registered wrapper returns its native status");
 }
 
-void safe_script_dash_differential() {
-    if (!std::filesystem::exists("/bin/dash")) return;
+void safe_script_differential() {
+    if (!std::filesystem::exists("/bin/sh")) return;
     const auto binary = shell_binary();
     const auto repository = std::filesystem::current_path();
-    const mm::test::scoped_tree tree{"shell_dash_help"};
-    tree.manifest("", "kind: project\nname: dash_help\n");
+    const mm::test::scoped_tree tree{"shell_reference_help"};
+    tree.manifest("", "kind: project\nname: reference_help\n");
     std::filesystem::create_directories(tree.root() / "scripts");
     std::filesystem::copy(repository / "scripts/lib", tree.root() / "scripts/lib",
                           std::filesystem::copy_options::recursive);
@@ -451,28 +451,28 @@ void safe_script_dash_differential() {
                               std::string{name};
         std::filesystem::copy_file(repository / relative,
                                    tree.root() / relative);
-        const auto dash = invoke("/bin/dash", tree.root(),
-                                 {relative, "--help"}, false, {}, true);
+        const auto reference = invoke("/bin/sh", tree.root(),
+                                      {relative, "--help"}, false, {}, true);
         const auto native = invoke(binary, tree.root(),
                                    {"--run", relative, "--", "--help"},
                                    false, {}, true);
-        if (native.status != dash.status ||
-            native.standard_output != dash.standard_output ||
-            native.standard_error != dash.standard_error) {
-            std::cerr << relative << " dash=" << dash.status
+        if (native.status != reference.status ||
+            native.standard_output != reference.standard_output ||
+            native.standard_error != reference.standard_error) {
+            std::cerr << relative << " sh=" << reference.status
                       << " native=" << native.status << "\n"
-                      << "dash: " << dash.output << "\n"
+                      << "sh: " << reference.output << "\n"
                       << "native: " << native.output << "\n";
         }
-        expect(native.status == dash.status &&
-                   native.standard_output == dash.standard_output &&
-                   native.standard_error == dash.standard_error,
-               "safe tracked script help matches dash exactly");
+        expect(native.status == reference.status &&
+                   native.standard_output == reference.standard_output &&
+                   native.standard_error == reference.standard_error,
+               "safe tracked script help matches /bin/sh exactly");
     }
 }
 
-void fixture_script_dash_differential() {
-    if (!std::filesystem::exists("/bin/dash")) return;
+void fixture_script_differential() {
+    if (!std::filesystem::exists("/bin/sh")) return;
     const auto binary = shell_binary();
     const auto repository = std::filesystem::current_path();
     struct Case {
@@ -502,8 +502,8 @@ void fixture_script_dash_differential() {
         std::vector<std::string> files;
     };
     const auto execute = [&](const Case& item, bool native) {
-        const mm::test::scoped_tree tree{"shell_dash_fixture"};
-        tree.manifest("", "kind: project\nname: dash_fixture\n");
+        const mm::test::scoped_tree tree{"shell_reference_fixture"};
+        tree.manifest("", "kind: project\nname: reference_fixture\n");
         const auto relative = std::filesystem::path{item.path};
         std::filesystem::create_directories(
             (tree.root() / relative).parent_path());
@@ -563,7 +563,7 @@ void fixture_script_dash_differential() {
         }
         Observation observed;
         observed.process = invoke(native ? binary :
-                                  std::filesystem::path{"/bin/dash"},
+                                  std::filesystem::path{"/bin/sh"},
                                   tree.root(), args, false,
                                   (tree.root() / "bin").string(), true);
         for (const auto& entry :
@@ -585,55 +585,50 @@ void fixture_script_dash_differential() {
         return observed;
     };
     for (const auto& item : cases) {
-        const auto dash = execute(item, false);
+        const auto reference = execute(item, false);
         const auto native = execute(item, true);
-        if (dash.process.status != native.process.status ||
-            dash.process.standard_output !=
+        if (reference.process.status != native.process.status ||
+            reference.process.standard_output !=
                 native.process.standard_output ||
-            dash.process.standard_error !=
+            reference.process.standard_error !=
                 native.process.standard_error ||
-            dash.files != native.files) {
-            std::cerr << item.path << " dash=" << dash.process.status
+            reference.files != native.files) {
+            std::cerr << item.path << " sh=" << reference.process.status
                       << " native=" << native.process.status << "\n"
-                      << "dash: " << dash.process.output << "\n"
+                      << "sh: " << reference.process.output << "\n"
                       << "native: " << native.process.output << "\n";
-            if (dash.files != native.files) {
-                const auto count = std::min(dash.files.size(),
+            if (reference.files != native.files) {
+                const auto count = std::min(reference.files.size(),
                                             native.files.size());
                 for (std::size_t i = 0; i < count; ++i) {
-                    if (dash.files[i] == native.files[i]) continue;
-                    std::cerr << "dash file: " << dash.files[i] << "\n"
+                    if (reference.files[i] == native.files[i]) continue;
+                    std::cerr << "sh file: " << reference.files[i] << "\n"
                               << "native file: " << native.files[i]
                               << "\n";
                     break;
                 }
-                std::cerr << "file counts: " << dash.files.size()
+                std::cerr << "file counts: " << reference.files.size()
                           << " vs " << native.files.size() << "\n";
             }
         }
-        expect(dash.process.status == native.process.status &&
-                   dash.process.standard_output ==
+        expect(reference.process.status == native.process.status &&
+                   reference.process.standard_output ==
                        native.process.standard_output &&
-                   dash.process.standard_error ==
+                   reference.process.standard_error ==
                        native.process.standard_error &&
-                   dash.files == native.files,
-               "isolated tracked script matches dash and fixture files");
+                   reference.files == native.files,
+               "isolated tracked script matches /bin/sh and fixture files");
     }
 }
 
-// Behaviours the native shell once got wrong, each run under both shells
-// and required to match dash byte for byte. Output avoids what may honestly
-// differ, such as an error message's wording or the value of $$.
-void regression_scripts_match_dash() {
-    if (!std::filesystem::exists("/bin/dash")) return;
+void regression_scripts_match_reference() {
+    if (!std::filesystem::exists("/bin/sh")) return;
     const auto binary = shell_binary();
     struct Case {
         std::string_view name;
         std::string_view source;
     };
     constexpr Case scripts[]{
-        // A later pipeline stage's redirection applies to it rather than
-        // becoming an argument, and its prefix assignment is its environment.
         {"pipeline-redirection.sh",
          "printf 'a\\n' | cat -n > one.txt; cat one.txt\n"
          "printf 'b\\n' | cat | cat >> one.txt; cat one.txt\n"
@@ -641,7 +636,6 @@ void regression_scripts_match_dash() {
          "printf 'd\\n' | cat < /dev/null; echo after\n"
          "printf 'e\\n' | cat missing-file 2> err.txt\n"
          "[ -s err.txt ] && echo error-redirected\n"},
-        // A compound command's redirections apply to everything inside it.
         {"compound-redirection.sh",
          "{ echo x; echo y; } > group.txt; cat group.txt\n"
          "( echo sub ) > sub.txt; cat sub.txt\n"
@@ -651,23 +645,18 @@ void regression_scripts_match_dash() {
          "if true; then echo yes; else echo no; fi > if.txt; cat if.txt\n"
          "case x in x) echo cx ;; esac > case.txt; cat case.txt\n"
          "{ echo out; echo err >&2; } 2> e.txt > o.txt; cat o.txt e.txt\n"},
-        // A subshell or a command substitution does not run the EXIT trap.
         {"exit-trap.sh",
          "on_exit() { echo EXIT; }\n"
          "trap on_exit EXIT\n"
          "x=$(echo inner); y=$( (echo nested) )\n"
          "( echo subshell )\n"
          "echo \"$x $y\"\n"},
-        // $$ is the shell's process, the same in every child, and a number
-        // arithmetic can use.
         {"dollar-dollar.sh",
          "a=$$\n"
          "[ \"$a\" -gt 1 ] && echo positive\n"
          "b=$(echo $$); c=$( (echo $$) )\n"
          "[ \"$a\" = \"$b\" ] && [ \"$a\" = \"$c\" ] && echo stable\n"
          "echo $(( $$ > 0 ))\n"},
-        // Arithmetic expands its parameters first and has every POSIX
-        // operator but assignment.
         {"arithmetic.sh",
          "x=4; set -- 5 6; false\n"
          "echo $(( $x + ${x} + $1 + $# + $? + $(echo 3) + ${x:-9} ))\n"
@@ -677,7 +666,6 @@ void regression_scripts_match_dash() {
          " $(( 6 & 3 )) $(( 6 | 3 )) $(( 6 ^ 3 ))\n"
          "echo $(( 1 << 4 )) $(( 256 >> 2 )) $(( 1 ? 7 : 8 ))"
          " $(( 0 ? 7 : 8 )) $(( 2 + 3 << 1 ))\n"},
-        // printf's octal escapes, and the POSIX classes in a bracket.
         {"classes.sh",
          "printf '\\101\\102\\n'\n"
          "for v in a \"$(printf '\\001')\" ' ' Z 9 _ f; do\n"
@@ -691,49 +679,66 @@ void regression_scripts_match_dash() {
          "echo\n"
          "case b in [![:digit:]]) echo negated ;; esac\n"
          "case a in [[:bogus:]]) echo matched ;; *) echo unknown-class ;; esac\n"},
-        // A prefix assignment on a pipeline stage overrides an exported
-        // value, and the last of two wins.
         {"pipeline-assignment.sh",
          "export FOO=old\n"
          "printf 'x\\n' | FOO=new printenv FOO\n"
          "printf 'x\\n' | FOO=1 FOO=2 printenv FOO\n"},
-        // A redirection before or between words takes only its operand.
         {"redirection-position.sh",
          "printf 'a\\n' | > one.txt cat -n; cat one.txt\n"
          "printf 'e\\n' | cat 2> err.txt missing-file\n"
          "[ -s err.txt ] && echo redirected\n"
          "echo 2>/dev/null hello\n"
          "echo > words.txt hello world; cat words.txt\n"},
-        // 2>&1 on a middle stage joins its output pipe, before a later >file.
         {"pipeline-stderr.sh",
          "printf 'x\\n' | cat missing 2>&1 | cat -n\n"
          "printf 'x\\n' | cat missing 2>&1 > out.txt | cat -n\n"
          "echo \"file: $(cat out.txt)\"\n"},
-        // A subshell runs its own EXIT action, not its parent's.
         {"subshell-exit-trap.sh",
          "on_top() { echo TOP; }\n"
          "trap on_top EXIT\n"
          "( on_sub() { echo SUB; }; trap on_sub EXIT; echo body )\n"
          "echo after\n"},
-        // An unknown or unterminated class matches nothing rather than
-        // failing, and two classes share a bracket.
         {"class-edges.sh",
          "case a in [[:whitespace:]]) echo yes ;; *) echo no ;; esac\n"
          "case : in [[:a]) echo yes ;; *) echo no ;; esac\n"
          "case 5 in [[:alpha:][:digit:]]) echo alnum ;; esac\n"},
-        // Arithmetic in a here-document expands its parameters too.
         {"heredoc-arithmetic.sh",
          "x=4\n"
          "cat <<EOF\n"
          "$(( $x + 1 )) and $(( x * 2 )) and ${x}\n"
          "EOF\n"},
-        // The side ?:, &&, and || do not take is not evaluated.
         {"short-circuit.sh",
          "d=0\n"
          "echo $(( d != 0 ? 10 / d : 99 )) $(( 0 && 1 / d )) $(( 1 || 1 / d ))\n"
          "set -u\n"
          "echo $(( 0 && nothere )) $(( 1 || nothere ))\n"},
-        // umask, honoured by redirections, and local to a subshell.
+        {"not-found.sh",
+         "echo start\n"
+         "nosuchcmd\n"
+         "echo \"status $?\"\n"
+         "printf 'x\\n' | nosuchcmd | cat; echo \"pipeline $?\"\n"
+         "printf 'x\\n' | cat |\n"
+         "  nosuchcmd2\n"
+         "nosuchcmd3 2> err.txt; cat err.txt\n"
+         "f() {\n"
+         "  nosuchcmd4\n"
+         "}\n"
+         "f\n"
+         "x=$(\n"
+         "  nosuchcmd5\n"
+         ")\n"},
+        {"arithmetic-error.sh",
+         "d=0; v=4\n"
+         "( echo $(( $v / d )) ); echo \"subshell $?\"\n"
+         "x=$(echo $(( 1 / d ))); echo \"substitution $?\"\n"
+         "cat <<EOF\n"
+         "$(( 1 / d ))\n"
+         "EOF\n"
+         "echo \"here-document $?\"\n"
+         "printf 'x\\n' | X=$(( 1 / d )) cat; echo \"stage $?\"\n"
+         "( echo $(( 1 + )) ); ( echo $(( 1 2 )) )\n"
+         "echo $(( v / d ))\n"
+         "echo never\n"},
         {"umask.sh",
          "umask 027; umask; umask -S\n"
          ": > masked.txt; ls -l masked.txt | cut -c1-10\n"
@@ -741,40 +746,40 @@ void regression_scripts_match_dash() {
          "x=$(umask 077; umask); echo \"$x\"; umask\n"},
     };
     for (const auto& item : scripts) {
-        const mm::test::scoped_tree dash_tree{"shell_regression_dash"};
+        const mm::test::scoped_tree reference_tree{"shell_regression_reference"};
         const mm::test::scoped_tree native_tree{"shell_regression_native"};
-        dash_tree.manifest("", "kind: project\nname: regression\n");
+        reference_tree.manifest("", "kind: project\nname: regression\n");
         native_tree.manifest("", "kind: project\nname: regression\n");
         const auto name = std::string{item.name};
-        script(dash_tree.root() / name, item.source, false);
+        script(reference_tree.root() / name, item.source, false);
         script(native_tree.root() / name, item.source, false);
-        const auto dash = invoke("/bin/dash", dash_tree.root(), {name},
-                                 false, {}, true);
+        const auto reference = invoke("/bin/sh", reference_tree.root(), {name},
+                                      false, {}, true);
         const auto native = invoke(binary, native_tree.root(),
                                    {"--run", name, "--"}, false, {}, true);
-        if (native.status != dash.status ||
-            native.standard_output != dash.standard_output ||
-            native.standard_error != dash.standard_error) {
-            std::cerr << name << " dash=" << dash.status
+        if (native.status != reference.status ||
+            native.standard_output != reference.standard_output ||
+            native.standard_error != reference.standard_error) {
+            std::cerr << name << " sh=" << reference.status
                       << " native=" << native.status << "\n"
-                      << "dash: " << dash.output << "\n"
+                      << "sh: " << reference.output << "\n"
                       << "native: " << native.output << "\n";
         }
-        expect(native.status == dash.status &&
-                   native.standard_output == dash.standard_output &&
-                   native.standard_error == dash.standard_error,
-               "a fixed behaviour matches dash exactly");
+        expect(native.status == reference.status &&
+                   native.standard_output == reference.standard_output &&
+                   native.standard_error == reference.standard_error,
+               "regression script matches /bin/sh exactly");
     }
 }
 
 const mm::test::case_ cases[]{
     {"native CLI modes and exit codes", &cli_modes_and_exit_codes},
-    {"fixed behaviours match dash", &regression_scripts_match_dash},
+    {"regression scripts match /bin/sh", &regression_scripts_match_reference},
     {"native child resolution", &native_child_resolution},
     {"all root wrapper contracts", &wrapper_contracts},
-    {"safe tracked script differential", &safe_script_dash_differential},
+    {"safe tracked script differential", &safe_script_differential},
     {"isolated tracked script differential",
-     &fixture_script_dash_differential},
+     &fixture_script_differential},
 };
 
 const mm::test::registrar reg{"mm.shell.posix CLI", cases};

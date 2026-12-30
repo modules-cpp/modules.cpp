@@ -117,7 +117,7 @@ public:
         if (!result.ok()) return result;
         blanks();
         if (at_ != text_.size()) {
-            return {ArithmeticStatus::Syntax, 0, at_};
+            return {ArithmeticStatus::Syntax, 0, at_, ArithmeticExpected::End};
         }
         return result;
     }
@@ -129,15 +129,8 @@ private:
                 text_[at_] == '\n')) ++at_;
     }
 
-    // POSIX shell arithmetic, loosest binding first: ?:, ||, &&, |, ^, &,
-    // == !=, < <= > >=, << >>, + -, * / %, then the unary operators.
-    // Assignment operators are absent: the evaluator only reads variables.
-    // The side ?:, &&, and || do not take is parsed but not evaluated, as
-    // POSIX requires: inside it skipping_ is nonzero, and a division by zero,
-    // an overflow, or an unset name under set -u is a value nobody reads
-    // rather than an error. A syntax error there is still an error.
-
-    // An evaluation failure inside a side not taken.
+    // POSIX arithmetic precedence (loosest first): ?:, ||, &&, |, ^, &, == !=,
+    // < <= > >=, << >>, + -, * / %, unary. Skipped branches still check syntax.
     [[nodiscard]] ArithmeticResult tolerate(ArithmeticResult result) const {
         if (skipping_ != 0 && (result.status == ArithmeticStatus::DivideByZero ||
                                result.status == ArithmeticStatus::Range ||
@@ -147,8 +140,6 @@ private:
         return result;
     }
 
-    // True when the operator spelled op starts here, and not a longer one
-    // that shares its first characters.
     [[nodiscard]] bool at_operator(std::string_view op,
                                    std::string_view longer = {}) {
         blanks();
@@ -169,7 +160,9 @@ private:
         const auto chosen = conditional();
         if (!take) --skipping_;
         if (!chosen.ok()) return chosen;
-        if (!at_operator(":")) return {ArithmeticStatus::Syntax, 0, at_};
+        if (!at_operator(":")) {
+            return {ArithmeticStatus::Syntax, 0, at_, ArithmeticExpected::Colon};
+        }
         ++at_;
         if (take) ++skipping_;
         const auto other = conditional();
@@ -298,8 +291,6 @@ private:
             }
             const auto count = static_cast<unsigned int>(right.value);
             if (to_left) {
-                // Shifting through the sign bit is undefined in C++; doing
-                // it on the unsigned representation is what a shell gets.
                 left.value = static_cast<std::int64_t>(
                     static_cast<std::uint64_t>(left.value) << count);
             } else {
@@ -405,7 +396,8 @@ private:
             if (!result.ok()) return result;
             blanks();
             if (at_ == text_.size() || text_[at_] != ')') {
-                return {ArithmeticStatus::Syntax, 0, at_};
+                return {ArithmeticStatus::Syntax, 0, at_,
+                        ArithmeticExpected::CloseParen};
             }
             ++at_;
             return result;
@@ -439,7 +431,7 @@ private:
     std::string_view text_;
     const ShellState& state_;
     std::size_t at_ = 0;
-    unsigned int skipping_ = 0;   // inside a side ?:, &&, or || does not take
+    unsigned int skipping_ = 0;
 };
 
 }  // namespace

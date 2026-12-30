@@ -97,7 +97,6 @@ void checked_operations() {
            "a conditional needs its colon");
 }
 
-// The value an expression over the posix_operators state evaluates to.
 mm::shell::VariableSlot operator_slots[4]{};
 char operator_text[64]{};
 ShellState operator_state{operator_slots, operator_text, {}, {}};

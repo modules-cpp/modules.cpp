@@ -313,9 +313,10 @@ void pipelines_run_real_processes() {
     broken[0].arguments = first;
     broken[1].arguments = absent;
     const auto failed = mm::shell::full::run_pipeline(broken, host.all());
-    expect(!failed.ok() && host.open_descriptors() == 0 &&
-               host.live_children() == 0,
-           "a failed launch leaks no descriptor and no child handle");
+    expect(failed.ok() && failed.exit_status == 127 &&
+               failed.missing.size() == 1 && failed.missing[0].index == 1 &&
+               host.open_descriptors() == 0 && host.live_children() == 0,
+           "a missing program exits 127 and leaks no descriptor and no child");
 }
 
 void signal_dispositions_install_and_restore() {

@@ -51,7 +51,7 @@ Development work not yet in a release.
   but assignment (comparisons, logical, bitwise, shifts, `?:`); bracket
   expressions accept the POSIX character classes (`[[:cntrl:]]`); `printf`
   takes octal escapes `\ddd`; new `umask` builtin, kept local to subshells.
-  Each is checked against dash in tests/mm/shell/posix.
+  Each is checked against `/bin/sh` in tests/mm/shell/posix.
 - `mm.shell` follow-ups: a redirection before or between words no longer
   swallows the next word (`echo 2>/dev/null hello`); a pipeline stage's
   prefix assignment overrides an exported value; `2>&1` on a middle stage
@@ -59,6 +59,14 @@ Development work not yet in a release.
   here-document expands its parameters; a script run as a program reports
   its own `$$`; `?:`, `&&`, and `||` short-circuit, so `d != 0 ? 10 / d : 99`
   works; an unknown or unterminated character class matches nothing.
+- `mm.shell` runtime diagnostics: `$0: LINE: name: not
+  found` (or `Permission denied`), with the file's line inside functions,
+  command substitutions, and pipelines, and for a pipeline stage too, whose
+  missing program no longer stops the pipeline; a failed arithmetic
+  expansion reports `$0: LINE: arithmetic expression: REASON: "EXPR"` and
+  ends the shell with status 2 instead of a parse error, ending only the
+  command for a here-document body or a pipeline stage, and only the child
+  in a subshell or substitution.
 
 ## [v1.3.4] — 2026-10-09
 
@@ -534,7 +542,7 @@ readers one scanner and one number reader. Manifests gain `mm: 1.3`.
   and the thirteen no-extension root launchers run their `.sh` scripts
   through it. `--legacy-sh`, or `MM_SHELL_LEGACY=1` for the launchers, is a
   one-release rollback to `/bin/sh`. The tracked scripts are compared with
-  dash for status, output, files, and the environment handed to child tools.
+  `/bin/sh` for status, output, files, and the environment handed to child tools.
   docs/modules-shell.mdy specifies all four levels.
 - **`mm.parse`.** One shell scanner, `Cursor`, for both shell dialects,
   driven through a function-pointer `Sink`, with the shared `TokenKind`,
@@ -578,7 +586,7 @@ readers one scanner and one number reader. Manifests gain `mm: 1.3`.
   JSON still refuses a number too large for a double.
 - **`.` in the full-profile shell.** `out/bin/shell --run` runs `. FILE`
   in the current shell, so the build scripts under `scripts/`, which share
-  `scripts/lib` that way, parse and run in the project shell as in dash: a
+  `scripts/lib` that way, parse and run in the project shell as in `/bin/sh`: a
   name without a slash is looked for on `PATH`, return ends the file, operands
   after it are its positional parameters while it runs, and an unreadable file
   ends the shell with status 2. `source` stays excluded. Inside a function

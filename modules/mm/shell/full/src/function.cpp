@@ -49,7 +49,8 @@ namespace {
 }  // namespace
 
 DefineResult FullFunctionLibrary::define(std::string_view name,
-                                         std::string_view body) {
+                                         std::string_view body,
+                                         std::size_t line_base) {
     if (!valid_name(name)) return {Status::BadArgument, {}};
     // The body is parsed into its own owning script first. Only a complete
     // parse reaches the table, so a failed redefinition is invisible.
@@ -60,6 +61,7 @@ DefineResult FullFunctionLibrary::define(std::string_view name,
                     : Status::BadArgument,
                 parsed.diagnostic};
     }
+    parsed.script.line_base = line_base;
     auto owned = std::make_shared<const FullScript>(
         std::move(parsed.script));
     for (auto& function : functions_) {

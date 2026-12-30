@@ -17,9 +17,8 @@ using mm::shell::Registry;
 using mm::shell::Status;
 using mm::test::expect;
 
-// The core pack owns SpecialBuiltin descriptors, which Registry::install
-// refuses by design. Focused tests therefore dispatch descriptors directly;
-// the atomic install_level1 entry point arrives with change set 8.
+// Registry::install refuses SpecialBuiltin descriptors, so focused tests
+// dispatch descriptors directly.
 struct Fixture {
     CommandDescriptor slots[mm::shell::core_builtin_count + 1]{};
     std::size_t count = 0;

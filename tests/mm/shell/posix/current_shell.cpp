@@ -37,9 +37,9 @@ private:
 void reflects_a_set_shell_variable() {
     const scoped_shell_variable guard;
 
-    (void)mm::shell::set(name, "/bin/dash");
+    (void)mm::shell::set(name, "/bin/sh");
 
-    mm::test::expect(mm::shell::current_shell() == std::filesystem::path("/bin/dash"),
+    mm::test::expect(mm::shell::current_shell() == std::filesystem::path("/bin/sh"),
                      "expected current_shell to return the path named by $SHELL");
 }
 

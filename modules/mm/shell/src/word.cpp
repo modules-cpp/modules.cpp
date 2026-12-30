@@ -55,10 +55,6 @@ struct Writer {
     }
 };
 
-// Free-function adapters so mm.parse::Cursor can drive the Writer through
-// the Sink function-pointer seam. The embedded dialect's TokenKind and
-// FragmentKind are aliases for mm::parse::TokenKind and
-// mm::parse::FragmentKind, so no translation is needed.
 static void sink_emit_fragment(void* ctx, mm::parse::FragmentKind kind,
                                 mm::parse::SourceSpan span, bool quoted) {
     auto* writer = static_cast<Writer*>(ctx);
@@ -73,8 +69,6 @@ static void sink_emit_token(void* ctx, mm::parse::TokenKind kind,
     (void)quoted;
 }
 
-// The embedded dialect drives mm.parse::Cursor through the Sink seam.
-// The Writer is the Sink context; fragments are the payload.
 [[nodiscard]] ScanOutcome scan_once(SourceView source,
                                      std::size_t offset,
                                      Writer& writer) {

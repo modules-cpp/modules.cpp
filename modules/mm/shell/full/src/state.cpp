@@ -16,8 +16,6 @@ import mm.shell;
 namespace mm::shell::full {
 namespace {
 
-// A shell variable name: a letter or underscore, then letters, digits, and
-// underscores.
 [[nodiscard]] bool shell_name(std::string_view name) {
     const auto first = [](char c) {
         return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
@@ -127,11 +125,7 @@ Status FullState::fork_into(FullState& child) const {
     child.core_.shell_id = core_.shell_id;
     child.directory_ = directory_;
     child.exported_ = exported_;
-    // A subshell, a command substitution, or a pipeline stage does not run its
-    // parent's EXIT action when it ends: POSIX resets it in a subshell, and
-    // otherwise a cleanup trap fires every time a $(...) finishes. INT and
-    // TERM stay, because a substitution runs in this process and a signal
-    // arriving during it must still find the script's action.
+    // Subshells reset EXIT; INT and TERM remain active for in-process substitutions.
     child.traps_.clear();
     for (const auto& trap : traps_) {
         if (trap.condition != 0) child.traps_.push_back(trap);

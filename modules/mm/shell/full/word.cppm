@@ -15,9 +15,6 @@ import mm.shell;
 
 export namespace mm::shell::full {
 
-// How a nested $(list) is run. Word expansion cannot execute a list itself, so
-// the interpreter supplies this and the expander only asks. out receives the
-// captured ordinary output with trailing newlines already removed.
 struct Substituter {
     void* context = nullptr;
     ServiceStatus (*run)(void* context, std::string_view source,
@@ -28,12 +25,9 @@ struct WordFields {
     Status status = Status::Ok;
     ServiceStatus service = ServiceStatus::Ok;
     std::vector<std::string> fields;
-    // Byte offset in the spelling where a malformed or unsupported form
-    // starts, for a diagnostic.
     std::size_t issue = 0;
-    // The status of the last command substitution the word ran, which is what
-    // a command consisting only of a substitution reports.
     int substitution_status = 0;
+    std::string arithmetic;
 
     [[nodiscard]] bool ok() const {
         return status == Status::Ok && service == ServiceStatus::Ok;
@@ -41,13 +35,8 @@ struct WordFields {
 };
 
 struct ExpandRequest {
-    // Split the result on IFS. False for an assignment value, a here-document
-    // operand, a case selector, and a redirection target.
     bool split = true;
-    // Match the result against the directory tree. False wherever POSIX says
-    // pathname expansion does not apply.
     bool pathname = true;
-    // The working directory a relative pattern resolves against.
     std::string_view directory;
 };
 

@@ -145,9 +145,9 @@ void pipelines_and_externals() {
            "echo after $?\n");
     expect(run.output ==
                "two\nthree\nstatus 0\n"
-               "mm-absent-program: not found\n"
+               "script: 3: mm-absent-program: not found\n"
                "after 127\n",
-           "a builtin feeds externals and a missing program is 127 on stderr");
+           "a builtin feeds externals and a missing program reports 127 on stderr");
     expect(run.spawns == 2, "the two external stages spawned once each");
 }
 
@@ -158,8 +158,7 @@ void command_substitution_and_state_isolation() {
            "echo value $value\n"
            "echo outer $outer\n"
            "echo nested $(echo $(echo deep))\n"
-           // dash expands $? before the substitution's status lands, so the
-           // old value is what a later word in the same command sees.
+           // $? expands before the substitution's status lands on the command.
            "echo status $(exit 5) $?\n");
     expect(run.status == 0, "the substitution script completes");
     expect(run.output ==

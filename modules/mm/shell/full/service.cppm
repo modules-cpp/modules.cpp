@@ -34,13 +34,10 @@ struct ProcessRequest {
     Handle input = invalid_handle;
     Handle output = invalid_handle;
     Handle error = invalid_handle;
-    // The stage duplicated its error stream onto its output pipe (2>&1 on a
-    // stage that writes to the next): run_pipeline makes the error that pipe.
     bool error_to_output_pipe = false;
-    // A pipeline may run a shell production in an isolated native child.
-    // Both pointers are borrowed until spawn forks; no POSIX type crosses
-    // this interface.
+    int status_without_running = -1;
     std::string_view native_source;
+    std::size_t native_line_base = 0;
     const FullState* native_state = nullptr;
     const FullFunctionLibrary* native_functions = nullptr;
 };
@@ -63,9 +60,7 @@ struct ProcessService {
                            Handle&) = nullptr;
     ServiceStatus (*wait)(void*, Handle, int&) = nullptr;
     ServiceStatus (*signal)(void*, Handle, int) = nullptr;
-    // The file-creation mask, which every file the shell opens and every
-    // child it spawns inherits. With set false it only reads: previous is
-    // the current mask either way, and value is installed only when set.
+    // Reads the file-creation mask into previous, and installs value when set.
     ServiceStatus (*mask)(void*, bool set, unsigned int value,
                           unsigned int& previous) = nullptr;
 };

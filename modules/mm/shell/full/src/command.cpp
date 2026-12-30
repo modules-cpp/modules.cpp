@@ -146,7 +146,6 @@ namespace {
         for (std::size_t i = 0; i < format.size(); ++i) {
             if (format[i] == '\\' && i + 1 < format.size()) {
                 ++i;
-                // \ddd is the byte with octal value ddd, one to three digits.
                 if (format[i] >= '0' && format[i] <= '7') {
                     unsigned int value = 0;
                     std::size_t digits = 0;
@@ -204,10 +203,13 @@ Interpreter::Step Interpreter::run_simple(const FullScript& script,
     Step failure;
     Command command;
     command.streams = streams_;
+    if (simple.first_token < script.tokens.size()) {
+        command.line = script.line(script.tokens[simple.first_token].source.offset);
+        current_line_ = command.line;
+    }
 
-    // Words live in the node's token range; only redirections are children, so
-    // a token inside a redirection's range is not a command word. A node's
-    // last_token is one past its end, so the range is half-open.
+    // Only redirections are children; half-open [first_token, last_token) spans
+    // mark tokens owned by a redirection rather than command words.
     std::vector<std::size_t> words;
     for (auto token = simple.first_token;
          token <= simple.last_token && token < script.tokens.size();
@@ -237,6 +239,9 @@ Interpreter::Step Interpreter::run_simple(const FullScript& script,
         const auto expanded = expand_word_full(
             spelling.substr(equal + 1), state_.core(),
             {false, false, state_.directory()}, services_.file, substituter);
+        if (!expanded.ok() && !expanded.arithmetic.empty()) {
+            return arithmetic_failure(command.line, expanded.arithmetic);
+        }
         if (!expanded.ok()) {
             failure.status = 1;
             failure.service = expanded.service;
@@ -259,12 +264,14 @@ Interpreter::Step Interpreter::run_simple(const FullScript& script,
 
     if (!apply_redirections(script, node, command, failure)) {
         release(command);
+        // A failed here-document body expansion fails only the command (status 2).
+        if (command.here_document_failed && failure.flow == Flow::Exit) {
+            failure.flow = Flow::Normal;
+        }
         return failure;
     }
 
     if (command.arguments.empty()) {
-        // An assignment-only command persists, and its status is that of the
-        // last substitution its values ran.
         for (std::size_t i = 0; i < names.size(); ++i) {
             if (state_.core().assign(names[i], values[i]).ok()) continue;
             release(command);
@@ -288,8 +295,6 @@ Interpreter::Step Interpreter::run_simple(const FullScript& script,
     const auto* function = functions_.find(name);
     const auto persist = keeps_assignments(name) || function != nullptr;
 
-    // A non-persisting prefix is restored afterwards, so IFS= read leaves IFS
-    // as it was.
     std::vector<std::string> saved;
     std::vector<bool> had;
     if (!persist) {
@@ -325,8 +330,7 @@ Interpreter::Step Interpreter::run_simple(const FullScript& script,
 
     if (!persist) {
         for (std::size_t i = 0; i < names.size(); ++i) {
-            // Restoring an unset name to empty is the closest this level gets
-            // to unsetting it, and it is what the corpus's IFS= needs.
+            // Core variables have no unset state, so previously absent names revert to empty.
             (void)state_.core().assign(names[i], had[i] ? saved[i]
                                                         : std::string{});
         }
@@ -375,17 +379,12 @@ Interpreter::Step Interpreter::run_pipeline_node(const FullScript& script,
     const std::string_view first_source{
         script.source.data() + begin, end - begin};
 
-    // The remaining stages are one external process each, wired by the
-    // portable pipeline coordinator. Each is planned as run_simple plans a
-    // command: a word inside a redirection is the redirection's operand, not
-    // an argument; the stage's redirections replace the pipe ends they name,
-    // which run_pipeline honours; and leading assignments go into that
-    // stage's environment alone.
     std::vector<std::string> environment;
     state_.environment(environment);
     std::vector<std::vector<std::string>> arguments;
     std::vector<std::vector<std::string>> environments;
     std::vector<Command> commands(children.size());
+    std::vector<bool> not_run(children.size(), false);
     arguments.push_back({"pipeline"});
     environments.push_back(environment);
     Step failure;
@@ -399,8 +398,6 @@ Interpreter::Step Interpreter::run_pipeline_node(const FullScript& script,
                                    "only a simple command may follow a pipe"}};
         }
         auto& command = commands[i];
-        // Input and output are the pipes unless redirected; the last stage
-        // writes to the shell's output; every stage shares its error stream.
         command.streams.input = invalid_handle;
         command.streams.output =
             i + 1 == children.size() ? streams_.output : invalid_handle;
@@ -424,6 +421,7 @@ Interpreter::Step Interpreter::run_pipeline_node(const FullScript& script,
         }
 
         auto stage_environment = environment;
+        auto stage_failed = false;
         std::size_t index = 0;
         for (; index < words.size(); ++index) {
             const auto spelling =
@@ -435,6 +433,14 @@ Interpreter::Step Interpreter::run_pipeline_node(const FullScript& script,
                 spelling.substr(equal + 1), state_.core(),
                 {false, false, state_.directory()}, services_.file,
                 substituter);
+            if (!expanded.ok() && !expanded.arithmetic.empty()) {
+                // Stage expansion runs in the stage's subshell context: fail only this stage.
+                (void)arithmetic_failure(
+                    script.line(script.tokens[words[index]].source.offset),
+                    expanded.arithmetic);
+                stage_failed = true;
+                break;
+            }
             if (!expanded.ok()) {
                 release(commands);
                 failure.status = 1;
@@ -443,9 +449,7 @@ Interpreter::Step Interpreter::run_pipeline_node(const FullScript& script,
                                       "assignment value"};
                 return failure;
             }
-            // The assignment replaces an inherited entry of the same name
-            // rather than following it: getenv and PATH lookup read the
-            // first one, and a later assignment of the name wins.
+            // Replace in place: getenv and PATH lookup read the first matching entry.
             const auto prefix = std::string{spelling.substr(0, equal + 1)};
             auto entry = prefix +
                 (expanded.fields.empty() ? std::string{} : expanded.fields[0]);
@@ -460,16 +464,31 @@ Interpreter::Step Interpreter::run_pipeline_node(const FullScript& script,
             if (!replaced) stage_environment.push_back(std::move(entry));
         }
         std::vector<std::string> fields;
-        for (; index < words.size(); ++index) {
+        for (; !stage_failed && index < words.size(); ++index) {
             if (!expand_fields(script, words[index], true, true, fields,
                                failure)) {
+                if (failure.flow == Flow::Exit && failure.status == 2) {
+                    stage_failed = true;
+                    break;
+                }
                 release(commands);
                 return failure;
             }
         }
-        if (!apply_redirections(script, stage_node, command, failure)) {
-            release(commands);
-            return failure;
+        if (!stage_failed &&
+            !apply_redirections(script, stage_node, command, failure)) {
+            if (failure.flow == Flow::Exit && failure.status == 2) {
+                stage_failed = true;
+            } else {
+                release(commands);
+                return failure;
+            }
+        }
+        if (stage_failed) {
+            arguments.push_back({"sh"});
+            environments.push_back(stage_environment);
+            not_run[i] = true;
+            continue;
         }
         if (fields.empty()) {
             release(commands);
@@ -508,6 +527,7 @@ Interpreter::Step Interpreter::run_pipeline_node(const FullScript& script,
             request.input = streams_.input;
             request.error = streams_.error;
             request.native_source = first_source;
+            request.native_line_base = script.line(begin) - 1;
             request.native_state = &state_;
             request.native_functions = &functions_;
         } else {
@@ -515,6 +535,7 @@ Interpreter::Step Interpreter::run_pipeline_node(const FullScript& script,
             request.output = commands[i].streams.output;
             request.error = commands[i].streams.error;
             request.error_to_output_pipe = commands[i].error_to_output_pipe;
+            if (not_run[i]) request.status_without_running = 2;
         }
         stages.push_back(request);
         if (i == 0) continue;
@@ -525,7 +546,25 @@ Interpreter::Step Interpreter::run_pipeline_node(const FullScript& script,
         externals_.push_back(record);
     }
     const auto outcome = run_pipeline(stages, services_);
+    for (const auto& stage : outcome.missing) {
+        if (stage.index == 0 || stage.index >= children.size()) continue;
+        if (stage.service != ServiceStatus::NotFound &&
+            stage.service != ServiceStatus::PermissionDenied) {
+            continue;
+        }
+        const auto& node = script.nodes[children[stage.index].node];
+        const auto line = node.first_token < script.tokens.size()
+            ? script.line(script.tokens[node.first_token].source.offset)
+            : current_line_;
+        const auto saved = streams_.error;
+        streams_.error = commands[stage.index].streams.error;
+        diagnose(line, arguments[stage.index][0] +
+                           (stage.service == ServiceStatus::NotFound
+                                ? ": not found" : ": Permission denied"));
+        streams_.error = saved;
+    }
     release(commands);
+
     if (outcome.stages_started > 1) {
         spawns_ += outcome.stages_started - 1;
     }
@@ -583,16 +622,15 @@ Interpreter::Step Interpreter::external(const Command& command) {
     Handle child = invalid_handle;
     const auto spawned = services_.process.spawn(
         services_.process.context, request, child);
-    if (spawned == ServiceStatus::NotFound) {
-        (void)emit(command.streams.error,
-                   command.arguments[0] + ": not found\n");
-        step.status = 127;
-        return step;
-    }
-    if (spawned == ServiceStatus::PermissionDenied) {
-        (void)emit(command.streams.error,
-                   command.arguments[0] + ": cannot execute\n");
-        step.status = 126;
+    if (spawned == ServiceStatus::NotFound ||
+        spawned == ServiceStatus::PermissionDenied) {
+        const bool missing = spawned == ServiceStatus::NotFound;
+        const auto saved = streams_.error;
+        streams_.error = command.streams.error;
+        diagnose(command.line, command.arguments[0] +
+                                   (missing ? ": not found" : ": Permission denied"));
+        streams_.error = saved;
+        step.status = missing ? 127 : 126;
         return step;
     }
     if (spawned != ServiceStatus::Ok) {
@@ -613,8 +651,6 @@ Interpreter::Step Interpreter::external(const Command& command) {
     return step;
 }
 
-// A function body runs in this shell with its own positional parameters, and
-// return leaves only the body.
 Interpreter::Step Interpreter::call(const FullScript& body,
                                     const Command& command) {
     Step step;
@@ -629,8 +665,6 @@ Interpreter::Step Interpreter::call(const FullScript& body,
     }
     std::vector<PositionalSlot> saved(64);
     PositionalFrame frame;
-    // $0 stays the script's name inside a function, as POSIX has it; only
-    // $1 onwards are the call's operands.
     const std::string name0{state_.core().positional(0).value};
     if (!state_.core()
              .push_positionals(name0, arguments, saved, frame)
@@ -661,8 +695,6 @@ Interpreter::Step Interpreter::call(const FullScript& body,
     return step;
 }
 
-// The whole of a readable file, through the same I/O service a redirection
-// uses. False when it cannot be opened or read.
 bool Interpreter::read_script(const std::string& path, std::string& text) {
     if (services_.io.open == nullptr || services_.io.read == nullptr) {
         return false;
@@ -693,13 +725,8 @@ bool Interpreter::read_script(const std::string& path, std::string& text) {
     return ok;
 }
 
-// . FILE runs FILE's commands in this shell, so its assignments, function
-// definitions, and traps remain afterwards, as dash's do. A FILE without a
-// slash is looked for on PATH, and a relative one is taken from the shell's
-// directory. return ends the file rather than its caller. Operands after FILE
-// become the positional parameters while it runs. A file that cannot be read
-// or parsed ends the shell with status 2, which is what dash does for a
-// special builtin's failure in a script.
+// Runs FILE in the current shell; PATH is searched when FILE has no slash,
+// and an unreadable or malformed script exits with status 2.
 Interpreter::Step Interpreter::dot(const Command& command) {
     Step step;
     if (command.arguments.size() < 2) {
@@ -859,9 +886,6 @@ Interpreter::Step Interpreter::builtin(const Command& command,
         return step;
     }
     if (name == "umask") {
-        // umask [-S] [octal]: print the file-creation mask, as four octal
-        // digits or with -S symbolically, or set it from an octal number.
-        // Symbolic modes are not set at this level.
         if (services_.process.mask == nullptr) {
             (void)emit(command.streams.error, "umask: not available here\n");
             step.status = 1;
@@ -1132,8 +1156,6 @@ Interpreter::Step Interpreter::builtin(const Command& command,
             step.status = 1;
             return step;
         }
-        // With IFS unset to empty the whole line reaches the first name, which
-        // is the form the tracked corpus uses.
         const auto ifs = state_.core().ifs();
         if (ifs.empty() || variables.size() == 1) {
             if (!state_.core().assign(variables[0], line).ok()) {
@@ -1180,8 +1202,6 @@ Interpreter::Step Interpreter::builtin(const Command& command,
             }
             return step;
         }
-        // command bypasses functions, so the remaining words run as an
-        // ordinary command with this shell's builtins and then the host.
         Command inner = command;
         inner.arguments.assign(operands.begin(), operands.end());
         auto inner_handled = false;
@@ -1193,9 +1213,7 @@ Interpreter::Step Interpreter::builtin(const Command& command,
             step.status = 2;
             return step;
         }
-        // No service replaces this process image, so exec runs the program and
-        // exits with its status. That is observationally the same for a script
-        // whose last action is exec, which is the corpus's only use.
+        // Abstract services cannot replace this process image, so spawn and exit.
         Command inner = command;
         inner.arguments.assign(operands.begin(), operands.end());
         step = external(inner);

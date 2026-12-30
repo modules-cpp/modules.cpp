@@ -41,7 +41,7 @@ is the host profile -- pipelines, redirections, here-documents, subshells,
 traps, functions, command substitution, and now `.` -- written against
 abstract services, and `tools/shell` runs it natively. The thirteen root
 launchers run their scripts through it, and every tracked script is compared
-with dash for status, output, files written, and the environment a child tool
+with `/bin/sh` for status, output, files written, and the environment a child tool
 sees. `--legacy-sh`, or `MM_SHELL_LEGACY=1`, restores `/bin/sh` for this
 release only.
 

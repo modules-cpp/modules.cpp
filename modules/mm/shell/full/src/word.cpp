@@ -324,7 +324,6 @@ private:
         return true;
     }
 
-    // Returns the offset just past the closing quote, or npos on failure.
     [[nodiscard]] std::size_t double_quoted(std::string_view text,
                                             std::size_t at,
                                             WordFields& result) {
@@ -369,7 +368,6 @@ private:
         return at + 1;
     }
 
-    // Returns the offset just past the expansion, or npos on failure.
     [[nodiscard]] std::size_t dollar(std::string_view text, std::size_t at,
                                      bool quoted, WordFields& result) {
         if (at + 2 < text.size() && text[at + 1] == '(' &&
@@ -380,10 +378,7 @@ private:
                 (void)fail(result, Status::BadArgument, at);
                 return std::string_view::npos;
             }
-            // POSIX expands the expression's parameters and command
-            // substitutions before it is evaluated, so $x, ${x:-1}, $1, $#,
-            // $?, $$, and $(...) are numbers by the time the evaluator sees
-            // them; a bare name it still resolves itself.
+            // Expand parameters and command substitutions before evaluating.
             std::string expression;
             if (!nested_value(text.substr(at + 3, inner - (at + 3)), at,
                               result, expression)) {
@@ -392,6 +387,7 @@ private:
             const auto value = evaluate_full_arithmetic(expression, state_);
             if (!value.ok()) {
                 (void)fail(result, Status::BadArgument, at);
+                result.arithmetic = arithmetic_message(value, expression);
                 return std::string_view::npos;
             }
             builder_.literal(std::to_string(value.value), quoted);
@@ -592,6 +588,7 @@ private:
             result.status = expanded.status;
             result.service = expanded.service;
             result.issue = at;
+            result.arithmetic = expanded.arithmetic;
             return false;
         }
         out = expanded.fields.empty() ? std::string{} : expanded.fields[0];

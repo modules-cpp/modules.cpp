@@ -308,7 +308,7 @@ the evaluator as numbers.
 Bracket expressions in the core pattern matcher, and so in case, trims, and
 pathname expansion, accept the twelve POSIX character classes, `[:alnum:]`
 through `[:xdigit:]`, with their C-locale (ASCII) meaning. An unknown class
-matches nothing, as in dash. A corpus parse proves syntax admission, not
+matches nothing. A corpus parse proves syntax admission, not
 that the script has executed.
 
 ## Full evaluation against abstract services
@@ -548,12 +548,45 @@ function after a pipe is Unsupported rather than approximated, because it
 would need a process no abstract service offers. A survey of the tracked corpus confirms that is sufficient: every
 pipeline there is a builtin or external followed by externals.
 
+A stage whose program cannot be run is not a pipeline failure:
+run_pipeline records it in PipelineOutcome::missing, closes its pipe ends so
+its neighbours see end of file, and the others run to their end; the stage
+exits 127 when the program is not found and 126 when it cannot be executed.
+A stage whose own expansion fails, such as an arithmetic error in one of its
+words, is not run either and exits 2, because each stage expands in its own
+subshell context.
+
+### Runtime diagnostics
+
+Runtime diagnostics are written to the command's error
+stream, so a `2>` on the command redirects them:
+
+Opening fence
+$0: LINE: name: not found
+$0: LINE: name: Permission denied
+$0: LINE: arithmetic expression: REASON: "EXPRESSION"
+Closing fence
+
+$0 is the script's name, or sh for -c. LINE is the line in the file the
+command starts on: FullScript::line_base gives the lines before a parsed text,
+so a function body, a command substitution, and a pipeline's native first
+stage report the file's line, not one counted from their own text. REASON is
+division by zero, expecting primary, expecting EOF, expecting ')', or
+expecting ':', or for this shell's checked arithmetic result out of range and
+parameter not set; EXPRESSION is the expression after parameter expansion.
+
+A missing or unexecutable program sets the status, 127 or 126, and the
+script goes on. A failed arithmetic expansion ends the non-interactive shell
+with status 2: in a subshell or a command substitution
+that ends only the child. A here-document body is expanded in an isolated
+command context, so its failure fails only the command, with status 2.
+
 ### set -e and tested contexts
 
 errexit is suppressed by a depth counter rather than a flag threaded through
 every production. The counter rises for a condition, an inverted command, and
 every non-final `&&` or `||` operand, so the whole subtree of a condition is
-exempt, which is what dash does. `if false; then ...; fi`, `false || recovered`,
+exempt. `if false; then ...; fi`, `false || recovered`,
 and `! false` therefore do not end a script under set -e, while a plain failing
 command does.
 
@@ -583,7 +616,7 @@ on PATH and a relative path is taken from the shell's directory. Its
 assignments, function definitions, and traps remain afterwards; return ends the
 file rather than its caller; operands after the file are the positional
 parameters only while it runs. A file that cannot be read or parsed ends the
-shell with status 2, as dash does.
+shell with status 2.
 
 Inside a function `$0` remains the script's name, as POSIX specifies; only `$1`
 onwards are the call's operands.
@@ -604,8 +637,8 @@ A substitution pipes the child's ordinary output back, forks the value state so
 the child cannot mutate the parent, and adopts the parent's function handles.
 The whole capture is read before the status is reported, so a child that wrote
 more than one pipe buffer is never truncated. Trailing newlines are removed.
-`$?` is not updated by a substitution partway through a word, which matches
-dash: a later word in the same command still sees the previous status.
+`$?` is not updated by a substitution partway through a word: a later word in
+the same command still sees the previous status.
 
 A subshell forks the same way, so its assignments, working directory, and traps
 stay inside it while its external side effects are real. exit inside a subshell
@@ -656,7 +689,7 @@ exactly once, and -c executes it zero times.
 
 Removal requires a later plan after one released migration cycle.
 
-The POSIX CLI suite compares the tracked shell-script corpus against dash in
+The POSIX CLI suite compares the tracked shell-script corpus against `/bin/sh` in
 disposable trees. It checks status, separate stdout and stderr, resulting
 files, and the argv/environment/working-directory trace of fixture tools.
 Provisioning and hardware scripts use safe fixture modes; they are not run
@@ -1157,8 +1190,8 @@ and self-hosting qualification evidence:
 - Native shell CLI: tools/shell executes scripts natively through --run and -c
   without relying on /bin/sh. --legacy-sh provides an explicit one-release
   rollback path that delegates through the process service.
-- Dash semantic differential: exact stdout, stderr, exit status, and fixture
-  file matching between dash and the native evaluator across safe invocations of
+- POSIX shell semantic differential: exact stdout, stderr, exit status, and fixture
+  file matching between `/bin/sh` and the native evaluator across safe invocations of
   every tracked project script.
 - Project-native child policy: scripts beginning with #!/bin/sh inside the
   canonical project root execute directly within the native evaluator, verified

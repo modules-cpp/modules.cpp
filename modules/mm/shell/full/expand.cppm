@@ -24,15 +24,15 @@ struct TrimResult {
 [[nodiscard]] TrimResult trim_parameter(
     std::string_view value, std::string_view pattern, TrimMode mode);
 
-// Hexadecimal literals are the only arithmetic addition at the full level.
-// All operators, width checks, and variable semantics remain in mm.shell.
+// Formats "<reason>: \"<expression>\"" for a failed arithmetic expansion.
+[[nodiscard]] std::string arithmetic_message(const ArithmeticResult& result,
+                                             std::string_view expression);
+
 [[nodiscard]] ArithmeticResult evaluate_full_arithmetic(
     std::string_view expression, const ShellState& state);
 
 enum class HereSegmentKind {
     Literal,
-    // The inner source of a $(list). Running a list is the evaluator's job,
-    // so planning hands the request back rather than performing it.
     Substitution,
 };
 
@@ -44,10 +44,9 @@ struct HereSegment {
 struct HereBody {
     Status status = Status::Ok;
     std::vector<HereSegment> segments;
-    // True when the delimiter was unquoted, so the body was expanded.
     bool expanded = false;
-    // Where an unsupported or malformed form starts, for a diagnostic.
     std::size_t issue = 0;
+    std::string arithmetic;
 };
 
 // Expands a here-document body. A quoted delimiter yields the body verbatim
