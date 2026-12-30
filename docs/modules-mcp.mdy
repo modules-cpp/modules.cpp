@@ -70,6 +70,7 @@ public:
     [[nodiscard]] Status integer(std::string_view key, long long&) const;
     [[nodiscard]] Status number(std::string_view key, double&) const;
     [[nodiscard]] Status boolean(std::string_view key, bool&) const;
+    [[nodiscard]] Status object(std::string_view key, Arguments&) const;
 };
 Closing fence
 
@@ -81,7 +82,9 @@ the server. A handler's result text must stay valid until it returns; the
 server writes it at once.
 
 Arguments reads the call's arguments object in place, by top-level member
-name, and changes an output only on Ok. Otherwise it answers NotFound,
+name, and changes an output only on Ok. object gives a nested object as
+Arguments of its own, viewing exactly its bytes, so the same readers serve
+nested settings or a JSON document a program stored. Otherwise it answers NotFound,
 WrongType, Overflow -- for a string, with the length it needed; for a
 number, one long long or double cannot hold -- or Malformed. It is valid
 only while the handler it was passed to runs.

@@ -48,6 +48,23 @@ Status find_member(std::string_view object, std::string_view key, mm::json::Even
     }
 }
 
+std::string_view container(std::string_view text) {
+    mm::json::Scanner scanner{text};
+    mm::json::Event event{};
+    if (scanner.next(event) != mm::json::Status::Ok) return {};
+    if (event.token != mm::json::Token::ObjectBegin &&
+        event.token != mm::json::Token::ArrayBegin)
+        return {};
+    const auto depth = event.depth;
+    while (true) {
+        if (scanner.next(event) != mm::json::Status::Ok) return {};
+        if ((event.token == mm::json::Token::ObjectEnd ||
+             event.token == mm::json::Token::ArrayEnd) &&
+            event.depth == depth)
+            return text.substr(0, event.offset + 1);
+    }
+}
+
 }  // namespace mm::mcp::detail
 
 namespace mm::mcp {
@@ -107,6 +124,21 @@ Status Arguments::boolean(std::string_view key, bool& value) const {
     if (event.token == mm::json::Token::True) value = true;
     else if (event.token == mm::json::Token::False) value = false;
     else return Status::WrongType;
+    return Status::Ok;
+}
+
+}  // namespace mm::mcp
+
+namespace mm::mcp {
+
+Status Arguments::object(std::string_view key, Arguments& value) const {
+    mm::json::Event event{};
+    const auto found = detail::find_member(json_, key, event);
+    if (found != Status::Ok) return found;
+    if (event.token != mm::json::Token::ObjectBegin) return Status::WrongType;
+    const auto bytes = detail::container(json_.substr(event.offset));
+    if (bytes.empty()) return Status::Malformed;
+    value = Arguments{bytes};
     return Status::Ok;
 }
 

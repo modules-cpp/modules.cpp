@@ -22,8 +22,9 @@ public:
     [[nodiscard]] virtual Status initialize() { return Status::Unsupported; }
 
     // Joins the network if needed, resolves the broker, and waits for its
-    // CONNACK, all within options.timeout_ms. Connecting while connected is
-    // Busy; disconnect first.
+    // CONNACK, all within options.timeout_ms. A provider already on another
+    // network than options.network leaves it and joins the one named.
+    // Connecting while connected is Busy; disconnect first.
     [[nodiscard]] virtual Status connect(const Options&) { return Status::Unsupported; }
 
     // Sends DISCONNECT and drops the connection; the broker then discards the
@@ -62,6 +63,16 @@ public:
         return Status::Unsupported;
     }
     [[nodiscard]] virtual std::size_t dropped() const { return 0; }
+
+    // The network beneath the connection. A provider whose host is already
+    // on a network reports Up or answers Unsupported.
+    [[nodiscard]] virtual Status network(NetworkInfo& info) {
+        info = {};
+        return Status::Unsupported;
+    }
+    // Disconnects from the broker if connected, then leaves the network, so
+    // the next connect joins again, with whatever network it names.
+    [[nodiscard]] virtual Status leave_network() { return Status::Unsupported; }
 
     // Text is the common payload, so it has its own spelling.
     [[nodiscard]] Status publish(std::string_view topic, std::string_view text,

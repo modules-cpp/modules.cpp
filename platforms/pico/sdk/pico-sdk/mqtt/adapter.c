@@ -18,6 +18,7 @@
 #include "lwip/apps/mqtt.h"
 #include "lwip/dns.h"
 #include "lwip/ip_addr.h"
+#include "lwip/netif.h"
 #include "pico/cyw43_arch.h"
 #include "pico/error.h"
 #include "pico/time.h"
@@ -37,6 +38,8 @@
 static struct {
     int initialized;
     mqtt_client_t* client;
+    // The network this adapter joined, terminated; empty when none.
+    char network[MM_PICO_MQTT_MAX_NETWORK + 1];
     uint32_t timeout_ms;
 
     char client_id[MM_PICO_MQTT_MAX_IDENTITY + 1];
@@ -200,25 +203,39 @@ int mm_pico_mqtt_initialize(void) {
     return MM_PICO_MQTT_OK;
 }
 
+static void leave_network(void) {
+    cyw43_arch_lwip_begin();
+    cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
+    cyw43_arch_lwip_end();
+    state.network[0] = 0;
+}
+
 static int join_network(const mm_pico_mqtt_options* options, absolute_time_t deadline) {
+    char network[MM_PICO_MQTT_MAX_NETWORK + 1];
+    char secret[MM_PICO_MQTT_MAX_SECRET + 1];
+    if (!copy_text(network, sizeof network, options->network) ||
+        !copy_text(secret, sizeof secret, options->network_secret))
+        return MM_PICO_MQTT_BAD_ARGUMENT;
+
     cyw43_arch_lwip_begin();
     const int up = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA) == CYW43_LINK_UP;
     cyw43_arch_lwip_end();
-    if (up) return MM_PICO_MQTT_OK;
-
-    char network[MM_PICO_MQTT_MAX_NETWORK + 1];
-    char secret[MM_PICO_MQTT_MAX_SECRET + 1];
-    if (options->network.size == 0 ||
-        !copy_text(network, sizeof network, options->network) ||
-        !copy_text(secret, sizeof secret, options->network_secret))
-        return MM_PICO_MQTT_BAD_ARGUMENT;
+    // Already on the network asked for, or on one and asked for none.
+    if (up && (options->network.size == 0 || strcmp(network, state.network) == 0))
+        return MM_PICO_MQTT_OK;
+    if (options->network.size == 0) return MM_PICO_MQTT_BAD_ARGUMENT;
+    // On another network: leave it, so the join below is the one named.
+    if (up) leave_network();
     const int open = options->network_secret.size == 0;
     const uint32_t ms = remaining_ms(deadline);
     if (ms == 0) return MM_PICO_MQTT_TIMEOUT;
     const int result = cyw43_arch_wifi_connect_timeout_ms(
         network, open ? NULL : secret,
         open ? CYW43_AUTH_OPEN : CYW43_AUTH_WPA2_AES_PSK, ms);
-    if (result == 0) return MM_PICO_MQTT_OK;
+    if (result == 0) {
+        memcpy(state.network, network, sizeof state.network);
+        return MM_PICO_MQTT_OK;
+    }
     return result == PICO_ERROR_TIMEOUT ? MM_PICO_MQTT_TIMEOUT : MM_PICO_MQTT_NETWORK_ERROR;
 }
 
@@ -406,3 +423,50 @@ int mm_pico_mqtt_receive(mm_pico_mqtt_message* message, int* received) {
 }
 
 uint32_t mm_pico_mqtt_dropped(void) { return state.dropped; }
+
+int mm_pico_mqtt_network(mm_pico_mqtt_network_info* info) {
+    if (info == NULL) return MM_PICO_MQTT_BAD_ARGUMENT;
+    memset(info, 0, sizeof *info);
+    if (!state.initialized) return MM_PICO_MQTT_NOT_INITIALIZED;
+    const size_t name_size = strlen(state.network);
+    memcpy(info->name, state.network, name_size);
+    info->name_size = name_size;
+    cyw43_arch_lwip_begin();
+    const int link = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
+    if (link == CYW43_LINK_UP) {
+        const ip4_addr_t* address = netif_ip4_addr(&cyw43_state.netif[CYW43_ITF_STA]);
+        info->address[0] = ip4_addr1(address);
+        info->address[1] = ip4_addr2(address);
+        info->address[2] = ip4_addr3(address);
+        info->address[3] = ip4_addr4(address);
+        int32_t rssi = 0;
+        if (cyw43_wifi_get_rssi(&cyw43_state, &rssi) == 0) {
+            info->rssi_dbm = rssi;
+            info->rssi_known = 1;
+        }
+    }
+    cyw43_arch_lwip_end();
+    switch (link) {
+        case CYW43_LINK_JOIN: info->state = MM_PICO_MQTT_NETWORK_JOINING; break;
+        case CYW43_LINK_NOIP: info->state = MM_PICO_MQTT_NETWORK_NO_ADDRESS; break;
+        case CYW43_LINK_UP: info->state = MM_PICO_MQTT_NETWORK_UP; break;
+        case CYW43_LINK_FAIL: info->state = MM_PICO_MQTT_NETWORK_FAILED; break;
+        case CYW43_LINK_NONET: info->state = MM_PICO_MQTT_NETWORK_NOT_FOUND; break;
+        case CYW43_LINK_BADAUTH: info->state = MM_PICO_MQTT_NETWORK_BAD_AUTH; break;
+        default: info->state = MM_PICO_MQTT_NETWORK_DOWN; break;
+    }
+    return MM_PICO_MQTT_OK;
+}
+
+int mm_pico_mqtt_leave(void) {
+    if (!state.initialized) return MM_PICO_MQTT_NOT_INITIALIZED;
+    if (state.connecting) return MM_PICO_MQTT_BUSY;
+    if (state.client != NULL) {
+        cyw43_arch_lwip_begin();
+        mqtt_disconnect(state.client);
+        state.connected = 0;
+        cyw43_arch_lwip_end();
+    }
+    leave_network();
+    return MM_PICO_MQTT_OK;
+}

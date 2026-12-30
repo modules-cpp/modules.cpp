@@ -66,7 +66,15 @@ subscribe(topic, Qos)                 wait for SUBACK
 unsubscribe(topic)                    wait for UNSUBACK
 receive(Message&, bool& received)     take the oldest received message, no wait
 dropped()                             messages lost to a full queue or long topic
+network(NetworkInfo&)                 the network beneath: state, name, address, RSSI
+leave_network()                       disconnect, then leave the network
 Closing fence
+
+NetworkInfo reports the network the provider last joined and its state:
+Down, Joining, NoAddress (joined, awaiting DHCP), Up with an IPv4 address,
+or the last join's failure (Failed, NotFound, BadAuth), with the signal
+strength when the radio reports it. leave_network lets the next connect join
+again; connect also leaves a network other than the one its options name.
 
 Messages are polled, not called back: mm.mcu has no callback registration,
 and a caller that polls never runs inside the network stack. Every limit is a
@@ -116,8 +124,12 @@ caller's thread until a callback answers it or its deadline passes; a late
 answer is recognised by generation number and ignored. Up to four received
 messages are queued.
 
-connect skips the join when the station link is already up. Otherwise it
-joins with WPA2-AES, or as an open network when the secret is empty. The SSID
+connect skips the join when the station link is already up on the network
+its options name, or on any network when they name none. On another network
+it leaves first. It joins with WPA2-AES, or as an open network when the
+secret is empty. network reads the CYW43 link status, the station
+interface's address, and the RSSI; leave_network disconnects from the broker
+and leaves with cyw43_wifi_leave. The SSID
 is at most 32 bytes and the passphrase at most 63.
 
 The lwIP MQTT client does not report whether a received message was

@@ -127,6 +127,33 @@ public:
 
     [[nodiscard]] std::size_t dropped() const override { return mm_pico_mqtt_dropped(); }
 
+    [[nodiscard]] mm::mqtt::Status network(mm::mqtt::NetworkInfo& info) override {
+        mm_pico_mqtt_network_info raw{};
+        const auto status = from(mm_pico_mqtt_network(&raw));
+        info = {};
+        if (status != mm::mqtt::Status::Ok) return status;
+        using mm::mqtt::NetworkState;
+        switch (raw.state) {
+            case MM_PICO_MQTT_NETWORK_JOINING: info.state = NetworkState::Joining; break;
+            case MM_PICO_MQTT_NETWORK_NO_ADDRESS: info.state = NetworkState::NoAddress; break;
+            case MM_PICO_MQTT_NETWORK_UP: info.state = NetworkState::Up; break;
+            case MM_PICO_MQTT_NETWORK_FAILED: info.state = NetworkState::Failed; break;
+            case MM_PICO_MQTT_NETWORK_NOT_FOUND: info.state = NetworkState::NotFound; break;
+            case MM_PICO_MQTT_NETWORK_BAD_AUTH: info.state = NetworkState::BadAuth; break;
+            default: info.state = NetworkState::Down; break;
+        }
+        info.name_length = std::min(raw.name_size, info.name_buffer.size());
+        std::copy_n(raw.name, info.name_length, info.name_buffer.begin());
+        std::copy_n(raw.address, 4, info.address.begin());
+        info.rssi_dbm = raw.rssi_dbm;
+        info.rssi_known = raw.rssi_known != 0;
+        return status;
+    }
+
+    [[nodiscard]] mm::mqtt::Status leave_network() override {
+        return from(mm_pico_mqtt_leave());
+    }
+
 private:
     // The adapter's message record, kept here rather than on the stack: it
     // is as large as a Message.

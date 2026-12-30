@@ -34,6 +34,8 @@ public:
     // Any number member, integers included.
     [[nodiscard]] Status number(std::string_view key, double& value) const;
     [[nodiscard]] Status boolean(std::string_view key, bool& value) const;
+    // An object member, as Arguments of its own over the same bytes.
+    [[nodiscard]] Status object(std::string_view key, Arguments& value) const;
 
 private:
     std::string_view json_ = "{}";
@@ -53,5 +55,9 @@ namespace mm::mcp::detail {
 // member has that name, Malformed when the scanner refused it.
 [[nodiscard]] Status find_member(std::string_view object, std::string_view key,
                                  mm::json::Event& value);
+
+// The bytes of the container that text begins with, through its closing
+// bracket; empty when text does not begin with a well-formed container.
+[[nodiscard]] std::string_view container(std::string_view text);
 
 }

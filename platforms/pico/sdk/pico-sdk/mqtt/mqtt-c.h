@@ -67,7 +67,29 @@ typedef struct {
     int truncated;
 } mm_pico_mqtt_message;
 
+// The station link, numbered in mm::mqtt::NetworkState's order.
+enum {
+    MM_PICO_MQTT_NETWORK_DOWN = 0,
+    MM_PICO_MQTT_NETWORK_JOINING,
+    MM_PICO_MQTT_NETWORK_NO_ADDRESS,
+    MM_PICO_MQTT_NETWORK_UP,
+    MM_PICO_MQTT_NETWORK_FAILED,
+    MM_PICO_MQTT_NETWORK_NOT_FOUND,
+    MM_PICO_MQTT_NETWORK_BAD_AUTH
+};
+
+typedef struct {
+    int state;
+    char name[32];          // not terminated
+    size_t name_size;
+    uint8_t address[4];
+    int32_t rssi_dbm;
+    int rssi_known;
+} mm_pico_mqtt_network_info;
+
 int mm_pico_mqtt_initialize(void);
+int mm_pico_mqtt_network(mm_pico_mqtt_network_info* info);
+int mm_pico_mqtt_leave(void);
 int mm_pico_mqtt_connect(const mm_pico_mqtt_options* options);
 int mm_pico_mqtt_disconnect(void);
 int mm_pico_mqtt_connected(int* value);

@@ -48,6 +48,27 @@ struct Options {
     Will will{};
 };
 
+// The network a provider joins to reach the broker, as far as it can tell.
+// Down: not joined. Joining: association or authentication in progress.
+// NoAddress: joined, waiting for DHCP. Up: joined with an address. Failed,
+// NotFound, and BadAuth: the last join failed, found no such network, or
+// was refused its passphrase.
+enum class NetworkState { Down, Joining, NoAddress, Up, Failed, NotFound, BadAuth };
+
+struct NetworkInfo {
+    NetworkState state = NetworkState::Down;
+    // The network this client last joined; empty when it joined none.
+    std::array<char, 32> name_buffer{};
+    std::size_t name_length = 0;
+    // The IPv4 address, meaningful when state is Up.
+    std::array<unsigned char, 4> address{};
+    // Signal strength, when the radio reports it.
+    int rssi_dbm = 0;
+    bool rssi_known = false;
+
+    [[nodiscard]] std::string_view name() const { return {name_buffer.data(), name_length}; }
+};
+
 // One received PUBLISH. truncated says the payload was longer than
 // max_payload_length and only its head is here. A message whose topic is
 // longer than max_topic_length is not delivered; the provider counts it as

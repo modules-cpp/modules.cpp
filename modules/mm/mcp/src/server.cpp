@@ -34,25 +34,6 @@ constexpr std::string_view default_schema = R"({"type":"object"})";
 // blocking, so without a bound a vanished reader would hold the server here.
 constexpr unsigned int write_attempts = 1000;
 
-// The bytes of the container that text begins with, through its closing
-// bracket; empty when text does not begin with a well-formed container.
-std::string_view container(std::string_view text) {
-    mm::json::Scanner scanner{text};
-    mm::json::Event event{};
-    if (scanner.next(event) != mm::json::Status::Ok) return {};
-    if (event.token != mm::json::Token::ObjectBegin &&
-        event.token != mm::json::Token::ArrayBegin)
-        return {};
-    const auto depth = event.depth;
-    while (true) {
-        if (scanner.next(event) != mm::json::Status::Ok) return {};
-        if ((event.token == mm::json::Token::ObjectEnd ||
-             event.token == mm::json::Token::ArrayEnd) &&
-            event.depth == depth)
-            return text.substr(0, event.offset + 1);
-    }
-}
-
 // Whether text is exactly one JSON value, and what its first token is.
 bool well_formed(std::string_view text, mm::json::Token& first) {
     mm::json::Scanner scanner{text};
@@ -214,7 +195,7 @@ Status Server::handle(std::string_view message) {
         if (value.token != mm::json::Token::ObjectBegin &&
             value.token != mm::json::Token::ArrayBegin)
             return reply_error(id, invalid_request, "Invalid Request");
-        params = container(message.substr(value.offset));
+        params = detail::container(message.substr(value.offset));
     }
 
     if (!request) {
@@ -288,7 +269,7 @@ Status Server::answer_tools_call(std::string_view id, std::string_view params) {
     if (found == Status::Ok) {
         if (value.token != mm::json::Token::ObjectBegin)
             return reply_error(id, invalid_params, "Invalid params");
-        arguments = Arguments{container(params.substr(value.offset))};
+        arguments = Arguments{detail::container(params.substr(value.offset))};
     } else if (found != Status::NotFound) {
         return reply_error(id, invalid_params, "Invalid params");
     }

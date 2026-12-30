@@ -239,6 +239,13 @@ void arguments_report_what_they_find() {
     expect(arguments.has("o") && !arguments.has("inner"),
            "only top-level members are found, past a nested object");
     expect(mm::mcp::Arguments{}.json() == "{}", "default arguments are an empty object");
+    mm::mcp::Arguments inner;
+    expect(arguments.object("o", inner) == Status::Ok && inner.json() == R"({"s":"inner"})" &&
+               inner.string("s", enough, length) == Status::Ok &&
+               std::string_view(enough.data(), length) == "inner",
+           "a nested object reads as Arguments over exactly its bytes");
+    expect(arguments.object("s", inner) == Status::WrongType, "a string is not an object");
+    expect(arguments.object("none", inner) == Status::NotFound, "nor is a missing member");
 }
 
 const mm::test::case_ cases[] = {

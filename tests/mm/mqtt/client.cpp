@@ -93,6 +93,12 @@ void an_unserved_client_answers_unsupported() {
     expect(bare.receive(message, flag) == Status::Unsupported && !flag,
            "receive answers Unsupported and nothing received");
     expect(bare.dropped() == 0, "an unserved client drops nothing");
+    mm::mqtt::NetworkInfo info;
+    info.name_length = 3;
+    expect(bare.network(info) == Status::Unsupported &&
+               info.state == mm::mqtt::NetworkState::Down && info.name().empty(),
+           "network answers Unsupported and an empty, down network");
+    expect(bare.leave_network() == Status::Unsupported, "so does leave_network");
 }
 
 void a_registered_client_is_selected() {
