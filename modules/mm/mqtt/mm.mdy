@@ -14,9 +14,11 @@ file: src/mqtt.cpp
 # mm.mqtt
 
 A portable MQTT 3.1.1 client interface: connect to one broker, publish,
-subscribe, and take received messages. Broker discovery, topic layout,
-payload encoding, reconnection policy, and TLS are policy above this module or
-future work; sockets and radios are detail below it.
+subscribe, and take received messages. Options carries optional TLS
+credentials and verification settings, and Status::TlsError reports certificate,
+key, or handshake failures. Broker discovery, topic layout, payload encoding,
+and reconnection policy are policy above this module; sockets, TLS libraries,
+and radios are detail below it.
 
 Messages arrive by polling, not by callback, as in mm.touch and mm.rtc:
 receive takes the oldest queued message without waiting, and a provider

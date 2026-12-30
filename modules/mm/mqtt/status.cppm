@@ -17,6 +17,8 @@ enum class Status {
     // The network could not be joined, the broker's name did not resolve, or
     // the connection dropped.
     NetworkError,
+    // A certificate, private key, or TLS handshake failed.
+    TlsError,
     TransportError
 };
 

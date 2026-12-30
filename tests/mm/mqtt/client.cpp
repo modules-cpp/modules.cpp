@@ -24,8 +24,15 @@ public:
         return Status::Ok;
     }
     [[nodiscard]] Status connect(const mm::mqtt::Options& options) override {
+        if (fail_tls && options.tls.enabled) return Status::TlsError;
         broker = std::string{options.broker};
         port = options.port;
+        tls_enabled = options.tls.enabled;
+        tls_verify = options.tls.verify;
+        tls_server_name = std::string{options.tls.server_name};
+        ca_size = options.tls.ca_pem.size();
+        cert_size = options.tls.client_cert_pem.size();
+        key_size = options.tls.client_key_pem.size();
         is_connected = true;
         return Status::Ok;
     }
@@ -66,9 +73,16 @@ public:
 
     int initialized = 0;
     bool is_connected = false;
+    bool fail_tls = false;
     bool pending = true;
     std::string broker;
     unsigned int port = 0;
+    bool tls_enabled = false;
+    bool tls_verify = true;
+    std::string tls_server_name;
+    std::size_t ca_size = 0;
+    std::size_t cert_size = 0;
+    std::size_t key_size = 0;
     std::string last_topic;
     std::string last_payload;
     Qos last_qos = Qos::AtMostOnce;
@@ -147,11 +161,47 @@ void a_message_views_its_own_buffers() {
            "a Message holds the interface's limits");
 }
 
+void tls_options_and_status_are_carried() {
+    mm::mqtt::Options defaults;
+    expect(!defaults.tls.enabled && defaults.tls.verify && defaults.tls.ca_pem.empty() &&
+               defaults.tls.client_cert_pem.empty() && defaults.tls.client_key_pem.empty() &&
+               defaults.tls.server_name.empty(),
+           "TLS is disabled by default with verification enabled and empty credentials");
+
+    RecordingClient recording;
+    mm::mqtt::set_client(recording);
+    constexpr std::string_view ca = "ca-pem";
+    constexpr std::string_view cert = "cert-pem";
+    constexpr std::string_view key = "key-pem";
+    mm::mqtt::Options options;
+    options.broker = "10.0.0.2";
+    options.port = 8883;
+    options.tls = {
+        .enabled = true,
+        .ca_pem = std::as_bytes(std::span<const char>{ca.data(), ca.size()}),
+        .client_cert_pem = std::as_bytes(std::span<const char>{cert.data(), cert.size()}),
+        .client_key_pem = std::as_bytes(std::span<const char>{key.data(), key.size()}),
+        .server_name = "broker.example",
+        .verify = false,
+    };
+    expect(mm::mqtt::selected_client().connect(options) == Status::Ok &&
+               recording.port == 8883 && recording.tls_enabled && !recording.tls_verify &&
+               recording.tls_server_name == "broker.example" && recording.ca_size == ca.size() &&
+               recording.cert_size == cert.size() && recording.key_size == key.size(),
+           "TLS configuration reaches the selected client intact");
+
+    expect(mm::mqtt::selected_client().disconnect() == Status::Ok, "disconnects");
+    recording.fail_tls = true;
+    expect(mm::mqtt::selected_client().connect(options) == Status::TlsError,
+           "a failed TLS handshake reports Status::TlsError");
+}
+
 const mm::test::case_ cases[] = {
     {"unserved answers Unsupported", &an_unserved_client_answers_unsupported},
     {"a registered client is selected", &a_registered_client_is_selected},
     {"text publishes as bytes", &text_publishes_as_bytes},
     {"a message views its own buffers", &a_message_views_its_own_buffers},
+    {"TLS options and status", &tls_options_and_status_are_carried},
 };
 
 const mm::test::registrar reg{"mm.mqtt", cases};

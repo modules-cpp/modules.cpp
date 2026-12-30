@@ -35,6 +35,7 @@ static_assert(mm::mqtt::max_will_payload_length == MM_PICO_MQTT_MAX_WILL_PAYLOAD
         case MM_PICO_MQTT_TIMEOUT: return Status::Timeout;
         case MM_PICO_MQTT_REFUSED: return Status::Refused;
         case MM_PICO_MQTT_NETWORK_ERROR: return Status::NetworkError;
+        case MM_PICO_MQTT_TLS_ERROR: return Status::TlsError;
         default: return Status::TransportError;
     }
 }
@@ -61,6 +62,7 @@ public:
     [[nodiscard]] mm::mqtt::Status connect(const mm::mqtt::Options& options) override {
         if (options.port > 0xffffu || options.keep_alive_s > 0xffffu)
             return mm::mqtt::Status::BadArgument;
+        if (options.tls.enabled) return mm::mqtt::Status::Unsupported;
         mm_pico_mqtt_options record{};
         record.network = text(options.network);
         record.network_secret = text(options.network_secret);

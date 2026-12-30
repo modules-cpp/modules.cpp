@@ -17,8 +17,10 @@ Development work not yet in a release.
 - MQTT client interface (`mm.mqtt`) and its Pico W / Pico 2 W provider
   (`platform.pico.mqtt`) over CYW43 Wi-Fi and lwIP's MQTT client: connect
   (joining Wi-Fi first), publish, subscribe, and polled receive. The Pico SDK
-  bridge links the radio and lwIP only for a program that uses it. No TLS and
-  no host provider yet. See docs/modules-mqtt.mdy.
+  bridge links the radio and lwIP only for a program that uses it. `Options::tls`
+  and `Status::TlsError` specify the portable TLS surface (providers refuse
+  `tls.enabled` with `Unsupported` until provider TLS lands); no host provider
+  yet. See docs/modules-mqtt.mdy.
 - Model Context Protocol server (`mm.mcp`) over the selected `mm.stdio`
   console: newline-delimited JSON-RPC 2.0 with initialize, ping, tools/list,
   and tools/call, reading arguments in place with `mm.json`'s scanner and

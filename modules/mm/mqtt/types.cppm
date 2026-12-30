@@ -28,6 +28,16 @@ struct Will {
     bool retain = false;
 };
 
+// TLS configuration for connect. Ignored while enabled is false.
+struct Tls {
+    bool enabled = false;
+    std::span<const std::byte> ca_pem{};          // empty: OS store (Linux) / refuse (Pico)
+    std::span<const std::byte> client_cert_pem{}; // optional mTLS
+    std::span<const std::byte> client_key_pem{};  // optional mTLS
+    std::string_view server_name{};               // SNI + hostname check; default = broker
+    bool verify = true;                           // false = insecure, for testing
+};
+
 // Everything connect needs. Views must stay valid only for the call: a
 // provider copies what it keeps.
 //
@@ -46,6 +56,7 @@ struct Options {
     unsigned int keep_alive_s = 60;
     unsigned int timeout_ms = 30000;      // bounds each blocking call
     Will will{};
+    Tls tls{};
 };
 
 // The network a provider joins to reach the broker, as far as it can tell.

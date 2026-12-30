@@ -57,6 +57,10 @@ void arguments_are_checked_without_a_broker() {
     options.password = {};
     options.broker = {};
     expect(client().connect(options) == Status::BadArgument, "an empty broker is refused");
+    options.broker = "localhost";
+    options.tls.enabled = true;
+    expect(client().connect(options) == Status::Unsupported,
+           "TLS is refused rather than downgraded to plain TCP");
 
     bool connected = true;
     expect(client().connected(connected) == Status::Ok && !connected, "not connected");
@@ -109,11 +113,12 @@ void a_round_trip_through_the_broker() {
     const auto host = broker();
     const auto topics = root();
     const auto will = topics + "/online";
+    const auto id = "mm-test-" + std::to_string(::getpid());
     constexpr std::string_view offline = "0";
     mm::mqtt::Options options;
     options.broker = host;
     options.port = port();
-    options.client_id = "mm-test-" + std::to_string(::getpid());
+    options.client_id = id;
     options.timeout_ms = 5000;
     options.will = {.topic = will,
                     .payload = std::as_bytes(std::span<const char>{offline.data(), offline.size()}),

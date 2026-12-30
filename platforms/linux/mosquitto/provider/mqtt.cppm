@@ -67,6 +67,8 @@ constexpr std::size_t max_publish_payload = mm::mqtt::max_payload_length;
         case MOSQ_ERR_EAI:
         case MOSQ_ERR_LOOKUP: return Status::NetworkError;
         case MOSQ_ERR_TIMEOUT: return Status::Timeout;
+        case MOSQ_ERR_TLS:
+        case MOSQ_ERR_TLS_HANDSHAKE: return Status::TlsError;
         case MOSQ_ERR_NOT_SUPPORTED: return Status::Unsupported;
         default: return Status::TransportError;
     }
@@ -131,6 +133,7 @@ public:
         std::string will_topic;
         if (!options.will.topic.empty() && !topic_text(options.will.topic, will_topic))
             return Status::BadArgument;
+        if (options.tls.enabled) return Status::Unsupported;
 
         // A fresh handle per connection, so a new client identifier applies.
         release();
