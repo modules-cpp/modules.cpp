@@ -34,6 +34,9 @@ struct ProcessRequest {
     Handle input = invalid_handle;
     Handle output = invalid_handle;
     Handle error = invalid_handle;
+    // The stage duplicated its error stream onto its output pipe (2>&1 on a
+    // stage that writes to the next): run_pipeline makes the error that pipe.
+    bool error_to_output_pipe = false;
     // A pipeline may run a shell production in an isolated native child.
     // Both pointers are borrowed until spawn forks; no POSIX type crosses
     // this interface.

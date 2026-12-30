@@ -49,6 +49,9 @@ PipelineOutcome run_pipeline(
         if (request.output == invalid_handle) {
             request.output = next_write;
         }
+        if (request.error_to_output_pipe && next_write != invalid_handle) {
+            request.error = next_write;
+        }
         Handle child = invalid_handle;
         failure = services.process.spawn(
             services.process.context, request, child);

@@ -206,7 +206,8 @@ Interpreter::Step Interpreter::run_simple(const FullScript& script,
     command.streams = streams_;
 
     // Words live in the node's token range; only redirections are children, so
-    // a token inside a redirection's range is not a command word.
+    // a token inside a redirection's range is not a command word. A node's
+    // last_token is one past its end, so the range is half-open.
     std::vector<std::size_t> words;
     for (auto token = simple.first_token;
          token <= simple.last_token && token < script.tokens.size();
@@ -216,7 +217,7 @@ Interpreter::Step Interpreter::run_simple(const FullScript& script,
         for (const auto child : simple.children) {
             const auto& part = script.nodes[child.node];
             if (part.kind != NodeKind::Redirection) continue;
-            if (token >= part.first_token && token <= part.last_token) {
+            if (token >= part.first_token && token < part.last_token) {
                 redirected = true;
                 break;
             }
@@ -414,7 +415,7 @@ Interpreter::Step Interpreter::run_pipeline_node(const FullScript& script,
             for (const auto child : stage.children) {
                 const auto& part = script.nodes[child.node];
                 if (part.kind != NodeKind::Redirection) continue;
-                if (token >= part.first_token && token <= part.last_token) {
+                if (token >= part.first_token && token < part.last_token) {
                     redirected = true;
                     break;
                 }
@@ -442,9 +443,21 @@ Interpreter::Step Interpreter::run_pipeline_node(const FullScript& script,
                                       "assignment value"};
                 return failure;
             }
-            stage_environment.push_back(
-                std::string{spelling.substr(0, equal + 1)} +
-                (expanded.fields.empty() ? std::string{} : expanded.fields[0]));
+            // The assignment replaces an inherited entry of the same name
+            // rather than following it: getenv and PATH lookup read the
+            // first one, and a later assignment of the name wins.
+            const auto prefix = std::string{spelling.substr(0, equal + 1)};
+            auto entry = prefix +
+                (expanded.fields.empty() ? std::string{} : expanded.fields[0]);
+            auto replaced = false;
+            for (auto& existing : stage_environment) {
+                if (existing.compare(0, prefix.size(), prefix) == 0) {
+                    existing = entry;
+                    replaced = true;
+                    break;
+                }
+            }
+            if (!replaced) stage_environment.push_back(std::move(entry));
         }
         std::vector<std::string> fields;
         for (; index < words.size(); ++index) {
@@ -501,6 +514,7 @@ Interpreter::Step Interpreter::run_pipeline_node(const FullScript& script,
             request.input = commands[i].streams.input;
             request.output = commands[i].streams.output;
             request.error = commands[i].streams.error;
+            request.error_to_output_pipe = commands[i].error_to_output_pipe;
         }
         stages.push_back(request);
         if (i == 0) continue;

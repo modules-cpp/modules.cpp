@@ -98,8 +98,8 @@ void checked_operations() {
 }
 
 // The value an expression over the posix_operators state evaluates to.
-mm::shell::VariableSlot operator_slots[2]{};
-char operator_text[32]{};
+mm::shell::VariableSlot operator_slots[4]{};
+char operator_text[64]{};
 ShellState operator_state{operator_slots, operator_text, {}, {}};
 
 std::int64_t value(std::string_view expression) {
@@ -124,6 +124,16 @@ void posix_operators() {
                value("1 | 2 ^ 3 & 4") == 3 && value("x > 5 ? x * 2 : 0") == 12 &&
                value("(1 || 0) + 1") == 2,
            "C precedence, loosest first: ?:, ||, &&, |, ^, &, ==, <, <<, +, *");
+    expect(operator_state.assign("zero", "0").ok(), "a zero divisor installs");
+    expect(value("zero != 0 ? 10 / zero : 99") == 99 && value("0 && 1 / zero") == 0 &&
+               value("1 || 1 / zero") == 1 && value("1 ? 2 : 1 / zero") == 2 &&
+               value("0 ? 1 << 99 : 3") == 3,
+           "the side ?:, &&, or || does not take is not evaluated");
+    expect(mm::shell::evaluate_arithmetic("1 / zero", operator_state).status ==
+               ArithmeticStatus::DivideByZero &&
+               mm::shell::evaluate_arithmetic("0 && (1 +", operator_state).status ==
+                   ArithmeticStatus::Syntax,
+           "the side taken still fails, and a skipped side's syntax still counts");
 }
 
 void numeric_test_boundaries() {

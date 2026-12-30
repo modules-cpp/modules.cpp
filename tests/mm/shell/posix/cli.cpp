@@ -691,6 +691,48 @@ void regression_scripts_match_dash() {
          "echo\n"
          "case b in [![:digit:]]) echo negated ;; esac\n"
          "case a in [[:bogus:]]) echo matched ;; *) echo unknown-class ;; esac\n"},
+        // A prefix assignment on a pipeline stage overrides an exported
+        // value, and the last of two wins.
+        {"pipeline-assignment.sh",
+         "export FOO=old\n"
+         "printf 'x\\n' | FOO=new printenv FOO\n"
+         "printf 'x\\n' | FOO=1 FOO=2 printenv FOO\n"},
+        // A redirection before or between words takes only its operand.
+        {"redirection-position.sh",
+         "printf 'a\\n' | > one.txt cat -n; cat one.txt\n"
+         "printf 'e\\n' | cat 2> err.txt missing-file\n"
+         "[ -s err.txt ] && echo redirected\n"
+         "echo 2>/dev/null hello\n"
+         "echo > words.txt hello world; cat words.txt\n"},
+        // 2>&1 on a middle stage joins its output pipe, before a later >file.
+        {"pipeline-stderr.sh",
+         "printf 'x\\n' | cat missing 2>&1 | cat -n\n"
+         "printf 'x\\n' | cat missing 2>&1 > out.txt | cat -n\n"
+         "echo \"file: $(cat out.txt)\"\n"},
+        // A subshell runs its own EXIT action, not its parent's.
+        {"subshell-exit-trap.sh",
+         "on_top() { echo TOP; }\n"
+         "trap on_top EXIT\n"
+         "( on_sub() { echo SUB; }; trap on_sub EXIT; echo body )\n"
+         "echo after\n"},
+        // An unknown or unterminated class matches nothing rather than
+        // failing, and two classes share a bracket.
+        {"class-edges.sh",
+         "case a in [[:whitespace:]]) echo yes ;; *) echo no ;; esac\n"
+         "case : in [[:a]) echo yes ;; *) echo no ;; esac\n"
+         "case 5 in [[:alpha:][:digit:]]) echo alnum ;; esac\n"},
+        // Arithmetic in a here-document expands its parameters too.
+        {"heredoc-arithmetic.sh",
+         "x=4\n"
+         "cat <<EOF\n"
+         "$(( $x + 1 )) and $(( x * 2 )) and ${x}\n"
+         "EOF\n"},
+        // The side ?:, &&, and || do not take is not evaluated.
+        {"short-circuit.sh",
+         "d=0\n"
+         "echo $(( d != 0 ? 10 / d : 99 )) $(( 0 && 1 / d )) $(( 1 || 1 / d ))\n"
+         "set -u\n"
+         "echo $(( 0 && nothere )) $(( 1 || nothere ))\n"},
         // umask, honoured by redirections, and local to a subshell.
         {"umask.sh",
          "umask 027; umask; umask -S\n"

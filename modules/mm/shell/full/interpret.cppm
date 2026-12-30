@@ -100,6 +100,8 @@ private:
         std::vector<std::string> assignments;
         Streams streams;
         std::vector<Handle> opened;
+        // 2>&1 while the output was a pipe run_pipeline has yet to make.
+        bool error_to_output_pipe = false;
     };
 
     [[nodiscard]] Step run_node(const FullScript& script, std::size_t node);

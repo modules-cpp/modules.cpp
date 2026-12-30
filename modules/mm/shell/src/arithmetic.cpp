@@ -132,8 +132,20 @@ private:
     // POSIX shell arithmetic, loosest binding first: ?:, ||, &&, |, ^, &,
     // == !=, < <= > >=, << >>, + -, * / %, then the unary operators.
     // Assignment operators are absent: the evaluator only reads variables.
-    // Every operand is evaluated, so a ?: or || cannot skip a division by
-    // zero on the side not taken.
+    // The side ?:, &&, and || do not take is parsed but not evaluated, as
+    // POSIX requires: inside it skipping_ is nonzero, and a division by zero,
+    // an overflow, or an unset name under set -u is a value nobody reads
+    // rather than an error. A syntax error there is still an error.
+
+    // An evaluation failure inside a side not taken.
+    [[nodiscard]] ArithmeticResult tolerate(ArithmeticResult result) const {
+        if (skipping_ != 0 && (result.status == ArithmeticStatus::DivideByZero ||
+                               result.status == ArithmeticStatus::Range ||
+                               result.status == ArithmeticStatus::Unset)) {
+            return {};
+        }
+        return result;
+    }
 
     // True when the operator spelled op starts here, and not a longer one
     // that shares its first characters.
@@ -152,20 +164,28 @@ private:
         if (!test.ok()) return test;
         if (!at_operator("?")) return test;
         ++at_;
+        const bool take = test.value != 0;
+        if (!take) ++skipping_;
         const auto chosen = conditional();
+        if (!take) --skipping_;
         if (!chosen.ok()) return chosen;
         if (!at_operator(":")) return {ArithmeticStatus::Syntax, 0, at_};
         ++at_;
+        if (take) ++skipping_;
         const auto other = conditional();
+        if (take) --skipping_;
         if (!other.ok()) return other;
-        return test.value != 0 ? chosen : other;
+        return take ? chosen : other;
     }
 
     [[nodiscard]] ArithmeticResult logical_or() {
         auto left = logical_and();
         while (left.ok() && at_operator("||")) {
             at_ += 2;
+            const bool decided = left.value != 0;
+            if (decided) ++skipping_;
             const auto right = logical_and();
+            if (decided) --skipping_;
             if (!right.ok()) return right;
             left.value = (left.value != 0 || right.value != 0) ? 1 : 0;
         }
@@ -176,7 +196,10 @@ private:
         auto left = bit_or();
         while (left.ok() && at_operator("&&")) {
             at_ += 2;
+            const bool decided = left.value == 0;
+            if (decided) ++skipping_;
             const auto right = bit_or();
+            if (decided) --skipping_;
             if (!right.ok()) return right;
             left.value = (left.value != 0 && right.value != 0) ? 1 : 0;
         }
@@ -270,6 +293,7 @@ private:
             const auto right = sum();
             if (!right.ok()) return right;
             if (right.value < 0 || right.value > 63) {
+                if (skipping_ != 0) continue;
                 return {ArithmeticStatus::Range, 0, operator_at};
             }
             const auto count = static_cast<unsigned int>(right.value);
@@ -295,8 +319,8 @@ private:
             const auto operation = text_[at_++];
             const auto right = product();
             if (!right.ok()) return right;
-            left = operation == '+' ? add(left.value, right.value)
-                                    : subtract(left.value, right.value);
+            left = tolerate(operation == '+' ? add(left.value, right.value)
+                                             : subtract(left.value, right.value));
             if (!left.ok()) {
                 left.issue_offset = at_;
                 return left;
@@ -315,10 +339,10 @@ private:
             const auto operation = text_[at_++];
             const auto right = unary();
             if (!right.ok()) return right;
-            left = operation == '*'
-                       ? multiply(left.value, right.value)
-                       : divide(left.value, right.value,
-                                operation == '%');
+            left = tolerate(operation == '*'
+                                ? multiply(left.value, right.value)
+                                : divide(left.value, right.value,
+                                         operation == '%'));
             if (!left.ok()) {
                 left.issue_offset = at_;
                 return left;
@@ -361,6 +385,7 @@ private:
             auto result = unary();
             if (!result.ok() || !negative) return result;
             if (result.value == signed_min) {
+                if (skipping_ != 0) return {};
                 return {ArithmeticStatus::Range, 0, sign_at};
             }
             result.value = -result.value;
@@ -398,7 +423,7 @@ private:
             const auto name = text_.substr(start, at_ - start);
             const auto value = state_.lookup(name);
             if (!value.found) {
-                if (state_.nounset) {
+                if (state_.nounset && skipping_ == 0) {
                     return {ArithmeticStatus::Unset, 0, start};
                 }
                 return {};
@@ -414,6 +439,7 @@ private:
     std::string_view text_;
     const ShellState& state_;
     std::size_t at_ = 0;
+    unsigned int skipping_ = 0;   // inside a side ?:, &&, or || does not take
 };
 
 }  // namespace

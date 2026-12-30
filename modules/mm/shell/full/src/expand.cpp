@@ -292,8 +292,25 @@ HereBody expand_here_document(std::string_view body, bool expand,
                 result.issue = at;
                 return result;
             }
-            const auto expression = body.substr(at + 3,
-                                                inner - (at + 3));
+            // The expression's parameters expand first, as in a word, by the
+            // body's own rules. A command substitution inside it would need
+            // the evaluator, which planning does not run.
+            const auto inner_body = expand_here_document(
+                body.substr(at + 3, inner - (at + 3)), true, state);
+            if (inner_body.status != Status::Ok) {
+                result.status = inner_body.status;
+                result.issue = at;
+                return result;
+            }
+            std::string expression;
+            for (const auto& segment : inner_body.segments) {
+                if (segment.kind != HereSegmentKind::Literal) {
+                    result.status = Status::Unsupported;
+                    result.issue = at;
+                    return result;
+                }
+                expression += segment.text;
+            }
             const auto value = evaluate_full_arithmetic(expression, state);
             if (!value.ok()) {
                 result.status = Status::BadArgument;

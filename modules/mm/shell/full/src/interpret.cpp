@@ -360,6 +360,8 @@ bool Interpreter::apply_redirections(const FullScript& script,
             // descriptor the shell does not hold cannot be duplicated.
             if (operand == "1") {
                 command.streams.error = command.streams.output;
+                command.error_to_output_pipe =
+                    command.streams.output == invalid_handle;
             } else if (operand == "2") {
                 command.streams.output = command.streams.error;
             } else if (operand == "-") {
@@ -367,6 +369,7 @@ bool Interpreter::apply_redirections(const FullScript& script,
                     command.streams.input = invalid_handle;
                 } else if (step.target == 2) {
                     command.streams.error = invalid_handle;
+                    command.error_to_output_pipe = false;
                 } else {
                     command.streams.output = invalid_handle;
                 }
@@ -404,6 +407,7 @@ bool Interpreter::apply_redirections(const FullScript& script,
             command.streams.input = opened;
         } else if (step.target == 2) {
             command.streams.error = opened;
+            command.error_to_output_pipe = false;
         } else {
             command.streams.output = opened;
         }

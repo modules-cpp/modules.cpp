@@ -439,6 +439,13 @@ Interpreter::Step Interpreter::run_subshell(const FullScript& script,
     // As for a substitution: a umask inside the subshell stays inside it.
     const auto mask = save_mask();
     auto step = nested.run_node(script, children[0].node);
+    // An EXIT action the subshell installed runs as it ends; its parent's
+    // was not inherited, so this is the subshell's own.
+    const auto fired = nested.fire_traps(step.status);
+    if (!fired.ok() && step.ok()) {
+        step.service = fired.service;
+        step.diagnostic = fired.diagnostic;
+    }
     restore_mask(mask);
     spawns_ += nested.spawns_;
     for (const auto& record : nested.externals_) {

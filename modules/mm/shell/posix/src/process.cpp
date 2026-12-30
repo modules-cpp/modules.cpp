@@ -301,6 +301,9 @@ full::ServiceStatus HostServices::spawn_callback(
                 if (state.seed_environment(request.environment) !=
                     mm::shell::Status::Ok) ::_exit(1);
                 state.set_directory(directory);
+                // A script run as a program is a new shell: $$ is this
+                // child's own process, not its parent's.
+                state.core().shell_id = mm::shell::process_id();
             }
             full::Interpreter interpreter{state, self.all()};
             interpreter.set_streams({

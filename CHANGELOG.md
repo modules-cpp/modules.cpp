@@ -52,6 +52,13 @@ Development work not yet in a release.
   expressions accept the POSIX character classes (`[[:cntrl:]]`); `printf`
   takes octal escapes `\ddd`; new `umask` builtin, kept local to subshells.
   Each is checked against dash in tests/mm/shell/posix.
+- `mm.shell` follow-ups: a redirection before or between words no longer
+  swallows the next word (`echo 2>/dev/null hello`); a pipeline stage's
+  prefix assignment overrides an exported value; `2>&1` on a middle stage
+  joins its output pipe; a subshell runs its own EXIT trap; arithmetic in a
+  here-document expands its parameters; a script run as a program reports
+  its own `$$`; `?:`, `&&`, and `||` short-circuit, so `d != 0 ? 10 / d : 99`
+  works; an unknown or unterminated character class matches nothing.
 
 ## [v1.3.4] — 2026-10-09
 

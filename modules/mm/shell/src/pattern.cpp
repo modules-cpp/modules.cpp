@@ -2,6 +2,7 @@
 // 32bitmicro LLC (C) 2026
 module;
 
+#include <array>
 #include <cstddef>
 #include <span>
 #include <string_view>
@@ -79,7 +80,8 @@ struct ClassResult {
         const auto first = pattern[at].value;
         had_member = true;
         // [:name:] names a character class; its own ] does not close the
-        // bracket expression.
+        // bracket expression. Without a closing :] it is no class, and the
+        // [ is an ordinary member, as in dash.
         if (!pattern[at].quoted && first == '[' && at + 1 < pattern.size() &&
             !pattern[at + 1].quoted && pattern[at + 1].value == ':') {
             auto end = at + 2;
@@ -87,16 +89,23 @@ struct ClassResult {
                    !(pattern[end].value == ':' && pattern[end + 1].value == ']')) {
                 ++end;
             }
-            if (end + 1 >= pattern.size()) return {Status::BadArgument};
-            char name[8] = {};
-            const auto length = end - (at + 2);
-            if (length == 0 || length >= sizeof(name)) return {Status::BadArgument};
-            for (std::size_t i = 0; i < length; ++i) name[i] = pattern[at + 2 + i].value;
-            // An unknown class matches nothing, as dash treats it.
-            const auto in_class = character_class({name, length}, value);
-            if (in_class.known && in_class.member) matched = true;
-            at = end + 2;
-            continue;
+            if (end + 1 < pattern.size()) {
+                // No POSIX class name is longer than six bytes, so a longer
+                // one is unknown; an unknown class matches nothing, as in
+                // dash, rather than making the pattern malformed.
+                std::array<char, 6> name{};
+                const auto length = end - (at + 2);
+                if (length <= name.size()) {
+                    for (std::size_t i = 0; i < length; ++i) {
+                        name[i] = pattern[at + 2 + i].value;
+                    }
+                    const auto in_class =
+                        character_class({name.data(), length}, value);
+                    if (in_class.known && in_class.member) matched = true;
+                }
+                at = end + 2;
+                continue;
+            }
         }
         if (at + 2 < pattern.size() && !pattern[at + 1].quoted &&
             pattern[at + 1].value == '-' &&
