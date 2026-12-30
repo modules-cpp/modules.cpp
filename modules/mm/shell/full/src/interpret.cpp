@@ -229,7 +229,11 @@ ServiceStatus Interpreter::substitute(void* context, std::string_view source,
     const auto adopted = nested.functions_.adopt_from(self.functions_);
     (void)adopted;
 
+    // The mask is process-wide and this child runs in this process: what the
+    // substitution sets with umask must not outlive it.
+    const auto mask = self.save_mask();
     const auto outcome = nested.run_text(source);
+    self.restore_mask(mask);
     self.spawns_ += nested.spawns_;
     for (const auto& record : nested.externals_) {
         self.externals_.push_back(record);
@@ -414,6 +418,27 @@ void Interpreter::release(Command& command) {
         }
     }
     command.opened.clear();
+}
+
+void Interpreter::release(std::vector<Command>& commands) {
+    for (auto& command : commands) release(command);
+}
+
+long Interpreter::save_mask() {
+    if (services_.process.mask == nullptr) return -1;
+    unsigned int mask = 0;
+    if (services_.process.mask(services_.process.context, false, 0, mask) !=
+        ServiceStatus::Ok) {
+        return -1;
+    }
+    return static_cast<long>(mask);
+}
+
+void Interpreter::restore_mask(long mask) {
+    if (mask < 0 || services_.process.mask == nullptr) return;
+    unsigned int previous = 0;
+    (void)services_.process.mask(services_.process.context, true,
+                                 static_cast<unsigned int>(mask), previous);
 }
 
 }  // namespace mm::shell::full

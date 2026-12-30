@@ -60,6 +60,11 @@ struct ProcessService {
                            Handle&) = nullptr;
     ServiceStatus (*wait)(void*, Handle, int&) = nullptr;
     ServiceStatus (*signal)(void*, Handle, int) = nullptr;
+    // The file-creation mask, which every file the shell opens and every
+    // child it spawns inherits. With set false it only reads: previous is
+    // the current mask either way, and value is installed only when set.
+    ServiceStatus (*mask)(void*, bool set, unsigned int value,
+                          unsigned int& previous) = nullptr;
 };
 
 struct SignalService {

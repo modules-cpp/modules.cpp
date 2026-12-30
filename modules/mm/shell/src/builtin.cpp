@@ -97,6 +97,24 @@ void printf_handler(void*, std::span<const std::string_view> args,
     for (;;) {
         const auto consumed = next;
         for (std::size_t i = 0; i < format.size(); ++i) {
+            if (format[i] == '\\' && i + 1 < format.size() &&
+                format[i + 1] >= '0' && format[i + 1] <= '7') {
+                // \ddd is the byte with octal value ddd, one to three digits.
+                unsigned int value = 0;
+                std::size_t digits = 0;
+                auto at = i + 1;
+                while (digits < 3 && at < format.size() &&
+                       format[at] >= '0' && format[at] <= '7') {
+                    value = value * 8u + static_cast<unsigned int>(format[at] - '0');
+                    ++at;
+                    ++digits;
+                }
+                i = at - 1;
+                if (!emit(context.io.out, static_cast<char>(value & 0xffu), result)) {
+                    return;
+                }
+                continue;
+            }
             if (format[i] == '\\' && i + 1 < format.size()) {
                 char byte = 0;
                 if (!escape_byte(format[i + 1], byte) &&

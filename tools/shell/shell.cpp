@@ -187,6 +187,9 @@ struct HostStreams {
         return mm::build::exit_run;
     }
     state.set_directory(directory);
+    // $$ is this shell's process: every subshell, substitution, and pipeline
+    // stage forked from this state keeps it, as POSIX requires.
+    state.core().shell_id = mm::shell::process_id();
     for (const auto& entry : exports) {
         const auto assignment = split_assignment(entry);
         if (!state.core().assign(assignment.name, assignment.value).ok()) {

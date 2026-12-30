@@ -23,6 +23,35 @@ import mm.shell;
 
 namespace mm::shell::full {
 
+namespace {
+
+// A compound command's parts without its redirections, which the parser
+// appends to the same children: positions and counts are the parts' alone.
+[[nodiscard]] std::vector<Child> parts(const FullScript& script, std::size_t node) {
+    std::vector<Child> result;
+    for (const auto& child : script.nodes[node].children) {
+        if (script.nodes[child.node].kind != NodeKind::Redirection) {
+            result.push_back(child);
+        }
+    }
+    return result;
+}
+
+[[nodiscard]] bool redirected(const FullScript& script, std::size_t node) {
+    for (const auto& child : script.nodes[node].children) {
+        if (script.nodes[child.node].kind == NodeKind::Redirection) return true;
+    }
+    return false;
+}
+
+[[nodiscard]] bool compound(NodeKind kind) {
+    return kind == NodeKind::If || kind == NodeKind::While ||
+           kind == NodeKind::For || kind == NodeKind::Case ||
+           kind == NodeKind::Subshell || kind == NodeKind::BraceGroup;
+}
+
+}  // namespace
+
 RunOutcome Interpreter::run_text(std::string_view text) {
     auto parsed = parse_full(text);
     if (!parsed.ok()) {
@@ -109,6 +138,34 @@ Interpreter::Step Interpreter::run_node(const FullScript& script,
         return {.status = 2,
                 .diagnostic = {ParseStatus::Malformed, 0, "node depth"}};
     }
+    // A compound command's redirections apply to everything inside it.
+    if (compound(script.nodes[node].kind) && redirected(script, node)) {
+        return run_redirected(script, node);
+    }
+    return run_compound(script, node);
+}
+
+Interpreter::Step Interpreter::run_redirected(const FullScript& script,
+                                              std::size_t node) {
+    Command command;
+    command.streams = streams_;
+    Step failure;
+    if (!apply_redirections(script, node, command, failure)) {
+        release(command);
+        return failure;
+    }
+    // Everything inside reads and writes the redirected streams; the shell's
+    // own are restored afterwards, so nothing has to be undone on failure.
+    const auto saved = streams_;
+    streams_ = command.streams;
+    auto step = run_compound(script, node);
+    streams_ = saved;
+    release(command);
+    return step;
+}
+
+Interpreter::Step Interpreter::run_compound(const FullScript& script,
+                                            std::size_t node) {
     switch (script.nodes[node].kind) {
         case NodeKind::List: return run_list(script, node);
         case NodeKind::AndOr: return run_and_or(script, node, false);
@@ -147,7 +204,7 @@ Interpreter::Step Interpreter::run_node(const FullScript& script,
 Interpreter::Step Interpreter::run_list(const FullScript& script,
                                         std::size_t node) {
     Step step;
-    for (const auto& child : script.nodes[node].children) {
+    for (const auto& child : parts(script, node)) {
         step = run_node(script, child.node);
         if (step.flow != Flow::Normal || !step.ok()) return step;
         const auto signalled = poll_signals();
@@ -180,7 +237,7 @@ Interpreter::Step Interpreter::run_and_or(const FullScript& script,
 
 Interpreter::Step Interpreter::run_if(const FullScript& script,
                                       std::size_t node) {
-    const auto& children = script.nodes[node].children;
+    const auto children = parts(script, node);
     // Children are condition, body, then alternating condition and body for
     // each elif, with a trailing body for else.
     std::size_t at = 0;
@@ -206,7 +263,7 @@ Interpreter::Step Interpreter::run_if(const FullScript& script,
 
 Interpreter::Step Interpreter::run_while(const FullScript& script,
                                          std::size_t node) {
-    const auto& children = script.nodes[node].children;
+    const auto children = parts(script, node);
     if (children.size() != 2) {
         return {.status = 2,
                 .diagnostic = {ParseStatus::Malformed, 0, "while shape"}};
@@ -246,7 +303,8 @@ Interpreter::Step Interpreter::run_while(const FullScript& script,
 Interpreter::Step Interpreter::run_for(const FullScript& script,
                                        std::size_t node) {
     const auto& loop = script.nodes[node];
-    if (loop.children.empty() ||
+    const auto body_parts = parts(script, node);
+    if (body_parts.empty() ||
         loop.first_token + 1 >= script.tokens.size()) {
         return {.status = 2,
                 .diagnostic = {ParseStatus::Malformed, 0, "for shape"}};
@@ -283,7 +341,7 @@ Interpreter::Step Interpreter::run_for(const FullScript& script,
                     .diagnostic = {ParseStatus::Malformed, 0,
                                    "loop variable capacity"}};
         }
-        auto body = run_node(script, loop.children.back().node);
+        auto body = run_node(script, body_parts.back().node);
         if (!body.ok()) return body;
         if (body.flow == Flow::Break) {
             if (body.levels > 1) {
@@ -362,7 +420,7 @@ Interpreter::Step Interpreter::run_case(const FullScript& script,
 // side effects are real, exactly as a real subshell's are.
 Interpreter::Step Interpreter::run_subshell(const FullScript& script,
                                             std::size_t node) {
-    const auto& children = script.nodes[node].children;
+    const auto children = parts(script, node);
     if (children.empty()) {
         return {.status = 2,
                 .diagnostic = {ParseStatus::Malformed, 0, "subshell shape"}};
@@ -378,7 +436,10 @@ Interpreter::Step Interpreter::run_subshell(const FullScript& script,
     nested.depth_ = depth_ + 1;
     nested.streams_ = streams_;
     (void)nested.functions_.adopt_from(functions_);
+    // As for a substitution: a umask inside the subshell stays inside it.
+    const auto mask = save_mask();
     auto step = nested.run_node(script, children[0].node);
+    restore_mask(mask);
     spawns_ += nested.spawns_;
     for (const auto& record : nested.externals_) {
         externals_.push_back(record);

@@ -113,7 +113,7 @@ public:
         : text_(text), state_(state) {}
 
     [[nodiscard]] ArithmeticResult run() {
-        const auto result = sum();
+        const auto result = conditional();
         if (!result.ok()) return result;
         blanks();
         if (at_ != text_.size()) {
@@ -127,6 +127,162 @@ private:
         while (at_ < text_.size() &&
                (text_[at_] == ' ' || text_[at_] == '\t' ||
                 text_[at_] == '\n')) ++at_;
+    }
+
+    // POSIX shell arithmetic, loosest binding first: ?:, ||, &&, |, ^, &,
+    // == !=, < <= > >=, << >>, + -, * / %, then the unary operators.
+    // Assignment operators are absent: the evaluator only reads variables.
+    // Every operand is evaluated, so a ?: or || cannot skip a division by
+    // zero on the side not taken.
+
+    // True when the operator spelled op starts here, and not a longer one
+    // that shares its first characters.
+    [[nodiscard]] bool at_operator(std::string_view op,
+                                   std::string_view longer = {}) {
+        blanks();
+        if (text_.substr(at_, op.size()) != op) return false;
+        if (!longer.empty() && text_.substr(at_, longer.size()) == longer) {
+            return false;
+        }
+        return true;
+    }
+
+    [[nodiscard]] ArithmeticResult conditional() {
+        auto test = logical_or();
+        if (!test.ok()) return test;
+        if (!at_operator("?")) return test;
+        ++at_;
+        const auto chosen = conditional();
+        if (!chosen.ok()) return chosen;
+        if (!at_operator(":")) return {ArithmeticStatus::Syntax, 0, at_};
+        ++at_;
+        const auto other = conditional();
+        if (!other.ok()) return other;
+        return test.value != 0 ? chosen : other;
+    }
+
+    [[nodiscard]] ArithmeticResult logical_or() {
+        auto left = logical_and();
+        while (left.ok() && at_operator("||")) {
+            at_ += 2;
+            const auto right = logical_and();
+            if (!right.ok()) return right;
+            left.value = (left.value != 0 || right.value != 0) ? 1 : 0;
+        }
+        return left;
+    }
+
+    [[nodiscard]] ArithmeticResult logical_and() {
+        auto left = bit_or();
+        while (left.ok() && at_operator("&&")) {
+            at_ += 2;
+            const auto right = bit_or();
+            if (!right.ok()) return right;
+            left.value = (left.value != 0 && right.value != 0) ? 1 : 0;
+        }
+        return left;
+    }
+
+    [[nodiscard]] ArithmeticResult bit_or() {
+        auto left = bit_xor();
+        while (left.ok() && at_operator("|", "||")) {
+            ++at_;
+            const auto right = bit_xor();
+            if (!right.ok()) return right;
+            left.value = left.value | right.value;
+        }
+        return left;
+    }
+
+    [[nodiscard]] ArithmeticResult bit_xor() {
+        auto left = bit_and();
+        while (left.ok() && at_operator("^")) {
+            ++at_;
+            const auto right = bit_and();
+            if (!right.ok()) return right;
+            left.value = left.value ^ right.value;
+        }
+        return left;
+    }
+
+    [[nodiscard]] ArithmeticResult bit_and() {
+        auto left = equality();
+        while (left.ok() && at_operator("&", "&&")) {
+            ++at_;
+            const auto right = equality();
+            if (!right.ok()) return right;
+            left.value = left.value & right.value;
+        }
+        return left;
+    }
+
+    [[nodiscard]] ArithmeticResult equality() {
+        auto left = relational();
+        while (left.ok()) {
+            bool equal = false;
+            if (at_operator("==")) {
+                equal = true;
+            } else if (!at_operator("!=")) {
+                return left;
+            }
+            at_ += 2;
+            const auto right = relational();
+            if (!right.ok()) return right;
+            left.value = (left.value == right.value) == equal ? 1 : 0;
+        }
+        return left;
+    }
+
+    [[nodiscard]] ArithmeticResult relational() {
+        auto left = shift();
+        while (left.ok()) {
+            int kind = 0;   // 1 <=, 2 >=, 3 <, 4 >
+            if (at_operator("<=")) kind = 1;
+            else if (at_operator(">=")) kind = 2;
+            else if (at_operator("<", "<<")) kind = 3;
+            else if (at_operator(">", ">>")) kind = 4;
+            else return left;
+            at_ += kind <= 2 ? 2 : 1;
+            const auto right = shift();
+            if (!right.ok()) return right;
+            const auto a = left.value;
+            const auto b = right.value;
+            const bool truth = kind == 1 ? a <= b
+                             : kind == 2 ? a >= b
+                             : kind == 3 ? a < b
+                                         : a > b;
+            left.value = truth ? 1 : 0;
+        }
+        return left;
+    }
+
+    [[nodiscard]] ArithmeticResult shift() {
+        auto left = sum();
+        while (left.ok()) {
+            bool to_left = false;
+            if (at_operator("<<")) {
+                to_left = true;
+            } else if (!at_operator(">>")) {
+                return left;
+            }
+            const auto operator_at = at_;
+            at_ += 2;
+            const auto right = sum();
+            if (!right.ok()) return right;
+            if (right.value < 0 || right.value > 63) {
+                return {ArithmeticStatus::Range, 0, operator_at};
+            }
+            const auto count = static_cast<unsigned int>(right.value);
+            if (to_left) {
+                // Shifting through the sign bit is undefined in C++; doing
+                // it on the unsigned representation is what a shell gets.
+                left.value = static_cast<std::int64_t>(
+                    static_cast<std::uint64_t>(left.value) << count);
+            } else {
+                left.value = left.value >> count;
+            }
+        }
+        return left;
     }
 
     [[nodiscard]] ArithmeticResult sum() {
@@ -175,6 +331,21 @@ private:
         if (at_ == text_.size()) {
             return {ArithmeticStatus::Syntax, 0, at_};
         }
+        if (text_[at_] == '!' &&
+            (at_ + 1 >= text_.size() || text_[at_ + 1] != '=')) {
+            ++at_;
+            auto result = unary();
+            if (!result.ok()) return result;
+            result.value = result.value == 0 ? 1 : 0;
+            return result;
+        }
+        if (text_[at_] == '~') {
+            ++at_;
+            auto result = unary();
+            if (!result.ok()) return result;
+            result.value = ~result.value;
+            return result;
+        }
         if (text_[at_] == '+' || text_[at_] == '-') {
             const bool negative = text_[at_++] == '-';
             const auto sign_at = at_ - 1;
@@ -205,7 +376,7 @@ private:
         }
         if (text_[at_] == '(') {
             ++at_;
-            const auto result = sum();
+            const auto result = conditional();
             if (!result.ok()) return result;
             blanks();
             if (at_ == text_.size() || text_[at_] != ')') {

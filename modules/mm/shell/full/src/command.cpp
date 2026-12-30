@@ -2,6 +2,7 @@
 // 32bitmicro LLC (C) 2026
 module;
 
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <span>
@@ -145,10 +146,28 @@ namespace {
         for (std::size_t i = 0; i < format.size(); ++i) {
             if (format[i] == '\\' && i + 1 < format.size()) {
                 ++i;
+                // \ddd is the byte with octal value ddd, one to three digits.
+                if (format[i] >= '0' && format[i] <= '7') {
+                    unsigned int value = 0;
+                    std::size_t digits = 0;
+                    while (digits < 3 && i < format.size() &&
+                           format[i] >= '0' && format[i] <= '7') {
+                        value = value * 8u + static_cast<unsigned int>(format[i] - '0');
+                        ++i;
+                        ++digits;
+                    }
+                    --i;
+                    out.push_back(static_cast<char>(value & 0xffu));
+                    continue;
+                }
                 switch (format[i]) {
                     case 'n': out.push_back('\n'); break;
                     case 't': out.push_back('\t'); break;
                     case 'r': out.push_back('\r'); break;
+                    case 'a': out.push_back('\a'); break;
+                    case 'b': out.push_back('\b'); break;
+                    case 'f': out.push_back('\f'); break;
+                    case 'v': out.push_back('\v'); break;
                     case '\\': out.push_back('\\'); break;
                     default:
                         out.push_back('\\');
@@ -356,72 +375,143 @@ Interpreter::Step Interpreter::run_pipeline_node(const FullScript& script,
         script.source.data() + begin, end - begin};
 
     // The remaining stages are one external process each, wired by the
-    // portable pipeline coordinator.
-    std::vector<std::vector<std::string>> arguments;
-    arguments.push_back({"pipeline"});
+    // portable pipeline coordinator. Each is planned as run_simple plans a
+    // command: a word inside a redirection is the redirection's operand, not
+    // an argument; the stage's redirections replace the pipe ends they name,
+    // which run_pipeline honours; and leading assignments go into that
+    // stage's environment alone.
     std::vector<std::string> environment;
     state_.environment(environment);
+    std::vector<std::vector<std::string>> arguments;
+    std::vector<std::vector<std::string>> environments;
+    std::vector<Command> commands(children.size());
+    arguments.push_back({"pipeline"});
+    environments.push_back(environment);
     Step failure;
     for (std::size_t i = 1; i < children.size(); ++i) {
-        const auto& stage = script.nodes[children[i].node];
+        const auto stage_node = children[i].node;
+        const auto& stage = script.nodes[stage_node];
         if (stage.kind != NodeKind::Simple) {
+            release(commands);
             return {.status = 2,
                     .diagnostic = {ParseStatus::Unsupported, 0,
                                    "only a simple command may follow a pipe"}};
         }
-        std::vector<std::string> fields;
+        auto& command = commands[i];
+        // Input and output are the pipes unless redirected; the last stage
+        // writes to the shell's output; every stage shares its error stream.
+        command.streams.input = invalid_handle;
+        command.streams.output =
+            i + 1 == children.size() ? streams_.output : invalid_handle;
+        command.streams.error = streams_.error;
+
+        std::vector<std::size_t> words;
         for (auto token = stage.first_token;
              token <= stage.last_token && token < script.tokens.size();
              ++token) {
             if (script.tokens[token].kind != TokenKind::Word) continue;
-            if (!expand_fields(script, token, true, true, fields, failure)) {
+            auto redirected = false;
+            for (const auto child : stage.children) {
+                const auto& part = script.nodes[child.node];
+                if (part.kind != NodeKind::Redirection) continue;
+                if (token >= part.first_token && token <= part.last_token) {
+                    redirected = true;
+                    break;
+                }
+            }
+            if (!redirected) words.push_back(token);
+        }
+
+        auto stage_environment = environment;
+        std::size_t index = 0;
+        for (; index < words.size(); ++index) {
+            const auto spelling =
+                script.text(script.tokens[words[index]].source);
+            if (!assignment_word(spelling)) break;
+            const auto equal = spelling.find('=');
+            const Substituter substituter{this, &Interpreter::substitute};
+            const auto expanded = expand_word_full(
+                spelling.substr(equal + 1), state_.core(),
+                {false, false, state_.directory()}, services_.file,
+                substituter);
+            if (!expanded.ok()) {
+                release(commands);
+                failure.status = 1;
+                failure.service = expanded.service;
+                failure.diagnostic = {ParseStatus::Malformed, 0,
+                                      "assignment value"};
+                return failure;
+            }
+            stage_environment.push_back(
+                std::string{spelling.substr(0, equal + 1)} +
+                (expanded.fields.empty() ? std::string{} : expanded.fields[0]));
+        }
+        std::vector<std::string> fields;
+        for (; index < words.size(); ++index) {
+            if (!expand_fields(script, words[index], true, true, fields,
+                               failure)) {
+                release(commands);
                 return failure;
             }
         }
+        if (!apply_redirections(script, stage_node, command, failure)) {
+            release(commands);
+            return failure;
+        }
         if (fields.empty()) {
+            release(commands);
             return {.status = 2,
                     .diagnostic = {ParseStatus::Malformed, 0,
                                    "pipeline stage has no command"}};
         }
         arguments.push_back(fields);
+        environments.push_back(stage_environment);
     }
 
     std::vector<std::vector<std::string_view>> views;
-    std::vector<std::string_view> environment_views;
-    for (const auto& entry : environment) environment_views.push_back(entry);
+    std::vector<std::vector<std::string_view>> environment_views;
     views.reserve(arguments.size());
-    for (const auto& stage : arguments) {
+    environment_views.reserve(environments.size());
+    for (std::size_t i = 0; i < arguments.size(); ++i) {
         std::vector<std::string_view> stage_views;
-        stage_views.reserve(stage.size());
-        for (const auto& field : stage) stage_views.push_back(field);
+        stage_views.reserve(arguments[i].size());
+        for (const auto& field : arguments[i]) stage_views.push_back(field);
         views.push_back(stage_views);
+        std::vector<std::string_view> stage_environment;
+        stage_environment.reserve(environments[i].size());
+        for (const auto& entry : environments[i]) {
+            stage_environment.push_back(entry);
+        }
+        environment_views.push_back(stage_environment);
     }
     std::vector<ProcessRequest> stages;
     stages.reserve(views.size());
     for (std::size_t i = 0; i < views.size(); ++i) {
         ProcessRequest request;
         request.arguments = views[i];
-        request.environment = environment_views;
+        request.environment = environment_views[i];
         request.directory = state_.directory();
         if (i == 0) {
             request.input = streams_.input;
+            request.error = streams_.error;
             request.native_source = first_source;
             request.native_state = &state_;
             request.native_functions = &functions_;
+        } else {
+            request.input = commands[i].streams.input;
+            request.output = commands[i].streams.output;
+            request.error = commands[i].streams.error;
         }
-        if (i + 1 == views.size()) {
-            request.output = streams_.output;
-        }
-        request.error = streams_.error;
         stages.push_back(request);
         if (i == 0) continue;
         ExternalRecord record;
         record.arguments = arguments[i];
-        record.environment = environment;
+        record.environment = environments[i];
         record.directory = std::string{state_.directory()};
         externals_.push_back(record);
     }
     const auto outcome = run_pipeline(stages, services_);
+    release(commands);
     if (outcome.stages_started > 1) {
         spawns_ += outcome.stages_started - 1;
     }
@@ -750,6 +840,70 @@ Interpreter::Step Interpreter::builtin(const Command& command,
     if (name == "pwd") {
         if (!emit(command.streams.output,
                   std::string{state_.directory()} + "\n")) {
+            step.status = 1;
+        }
+        return step;
+    }
+    if (name == "umask") {
+        // umask [-S] [octal]: print the file-creation mask, as four octal
+        // digits or with -S symbolically, or set it from an octal number.
+        // Symbolic modes are not set at this level.
+        if (services_.process.mask == nullptr) {
+            (void)emit(command.streams.error, "umask: not available here\n");
+            step.status = 1;
+            return step;
+        }
+        auto rest = operands;
+        const bool symbolic = !rest.empty() && rest.front() == "-S";
+        if (symbolic) rest = rest.subspan(1);
+        if (rest.size() > 1) {
+            (void)emit(command.streams.error, "umask: usage: umask [-S] [mode]\n");
+            step.status = 2;
+            return step;
+        }
+        unsigned int mask = 0;
+        if (rest.empty()) {
+            if (services_.process.mask(services_.process.context, false, 0,
+                                       mask) != ServiceStatus::Ok) {
+                step.status = 1;
+                return step;
+            }
+            std::string text;
+            if (symbolic) {
+                const auto allowed = ~mask & 0777u;
+                constexpr std::array<std::string_view, 3> who = {"u=", ",g=", ",o="};
+                for (std::size_t part = 0; part < who.size(); ++part) {
+                    const auto bits = (allowed >> (6 - 3 * static_cast<unsigned int>(part))) & 7u;
+                    text += who[part];
+                    if (bits & 4u) text.push_back('r');
+                    if (bits & 2u) text.push_back('w');
+                    if (bits & 1u) text.push_back('x');
+                }
+            } else {
+                text = "0";
+                for (int shift = 6; shift >= 0; shift -= 3) {
+                    text.push_back(static_cast<char>('0' + ((mask >> shift) & 7u)));
+                }
+            }
+            if (!emit(command.streams.output, text + "\n")) step.status = 1;
+            return step;
+        }
+        const auto& mode = rest.front();
+        auto valid = !mode.empty() && mode.size() <= 4;
+        for (const char c : mode) {
+            if (c < '0' || c > '7') valid = false;
+            else mask = mask * 8u + static_cast<unsigned int>(c - '0');
+        }
+        if (!valid || mask > 0777u) {
+            (void)emit(command.streams.error,
+                       "umask: " + mode +
+                           ": an octal mode of at most 0777 is required\n");
+            step.status = 2;
+            return step;
+        }
+        unsigned int previous = 0;
+        if (services_.process.mask(services_.process.context, true, mask,
+                                   previous) != ServiceStatus::Ok) {
             step.status = 1;
         }
         return step;

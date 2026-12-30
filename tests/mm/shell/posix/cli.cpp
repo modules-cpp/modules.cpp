@@ -621,8 +621,113 @@ void fixture_script_dash_differential() {
     }
 }
 
+// Behaviours the native shell once got wrong, each run under both shells
+// and required to match dash byte for byte. Output avoids what may honestly
+// differ, such as an error message's wording or the value of $$.
+void regression_scripts_match_dash() {
+    if (!std::filesystem::exists("/bin/dash")) return;
+    const auto binary = shell_binary();
+    struct Case {
+        std::string_view name;
+        std::string_view source;
+    };
+    constexpr Case scripts[]{
+        // A later pipeline stage's redirection applies to it rather than
+        // becoming an argument, and its prefix assignment is its environment.
+        {"pipeline-redirection.sh",
+         "printf 'a\\n' | cat -n > one.txt; cat one.txt\n"
+         "printf 'b\\n' | cat | cat >> one.txt; cat one.txt\n"
+         "printf 'c\\n' | LC_ALL=C tr c C\n"
+         "printf 'd\\n' | cat < /dev/null; echo after\n"
+         "printf 'e\\n' | cat missing-file 2> err.txt\n"
+         "[ -s err.txt ] && echo error-redirected\n"},
+        // A compound command's redirections apply to everything inside it.
+        {"compound-redirection.sh",
+         "{ echo x; echo y; } > group.txt; cat group.txt\n"
+         "( echo sub ) > sub.txt; cat sub.txt\n"
+         "printf '1\\n2\\n' > in.txt\n"
+         "while read line; do echo \"got $line\"; done < in.txt\n"
+         "for i in a b; do echo $i; done > for.txt; cat for.txt\n"
+         "if true; then echo yes; else echo no; fi > if.txt; cat if.txt\n"
+         "case x in x) echo cx ;; esac > case.txt; cat case.txt\n"
+         "{ echo out; echo err >&2; } 2> e.txt > o.txt; cat o.txt e.txt\n"},
+        // A subshell or a command substitution does not run the EXIT trap.
+        {"exit-trap.sh",
+         "on_exit() { echo EXIT; }\n"
+         "trap on_exit EXIT\n"
+         "x=$(echo inner); y=$( (echo nested) )\n"
+         "( echo subshell )\n"
+         "echo \"$x $y\"\n"},
+        // $$ is the shell's process, the same in every child, and a number
+        // arithmetic can use.
+        {"dollar-dollar.sh",
+         "a=$$\n"
+         "[ \"$a\" -gt 1 ] && echo positive\n"
+         "b=$(echo $$); c=$( (echo $$) )\n"
+         "[ \"$a\" = \"$b\" ] && [ \"$a\" = \"$c\" ] && echo stable\n"
+         "echo $(( $$ > 0 ))\n"},
+        // Arithmetic expands its parameters first and has every POSIX
+        // operator but assignment.
+        {"arithmetic.sh",
+         "x=4; set -- 5 6; false\n"
+         "echo $(( $x + ${x} + $1 + $# + $? + $(echo 3) + ${x:-9} ))\n"
+         "echo $(( 5 > 1 )) $(( 1 >= 2 )) $(( 1 < 2 )) $(( 2 <= 2 ))"
+         " $(( 3 == 3 )) $(( 3 != 3 ))\n"
+         "echo $(( 1 && 0 )) $(( 1 || 0 )) $(( !0 )) $(( ~0 ))"
+         " $(( 6 & 3 )) $(( 6 | 3 )) $(( 6 ^ 3 ))\n"
+         "echo $(( 1 << 4 )) $(( 256 >> 2 )) $(( 1 ? 7 : 8 ))"
+         " $(( 0 ? 7 : 8 )) $(( 2 + 3 << 1 ))\n"},
+        // printf's octal escapes, and the POSIX classes in a bracket.
+        {"classes.sh",
+         "printf '\\101\\102\\n'\n"
+         "for v in a \"$(printf '\\001')\" ' ' Z 9 _ f; do\n"
+         "  case \"$v\" in\n"
+         "    *[[:cntrl:]]*) printf C ;; [[:upper:]]) printf U ;;\n"
+         "    [[:digit:]]) printf D ;; [[:space:]]) printf S ;;\n"
+         "    [[:xdigit:]]) printf X ;; [[:alpha:]]) printf A ;;\n"
+         "    [[:punct:]]) printf P ;;\n"
+         "  esac\n"
+         "done\n"
+         "echo\n"
+         "case b in [![:digit:]]) echo negated ;; esac\n"
+         "case a in [[:bogus:]]) echo matched ;; *) echo unknown-class ;; esac\n"},
+        // umask, honoured by redirections, and local to a subshell.
+        {"umask.sh",
+         "umask 027; umask; umask -S\n"
+         ": > masked.txt; ls -l masked.txt | cut -c1-10\n"
+         "umask 022; (umask 077); umask\n"
+         "x=$(umask 077; umask); echo \"$x\"; umask\n"},
+    };
+    for (const auto& item : scripts) {
+        const mm::test::scoped_tree dash_tree{"shell_regression_dash"};
+        const mm::test::scoped_tree native_tree{"shell_regression_native"};
+        dash_tree.manifest("", "kind: project\nname: regression\n");
+        native_tree.manifest("", "kind: project\nname: regression\n");
+        const auto name = std::string{item.name};
+        script(dash_tree.root() / name, item.source, false);
+        script(native_tree.root() / name, item.source, false);
+        const auto dash = invoke("/bin/dash", dash_tree.root(), {name},
+                                 false, {}, true);
+        const auto native = invoke(binary, native_tree.root(),
+                                   {"--run", name, "--"}, false, {}, true);
+        if (native.status != dash.status ||
+            native.standard_output != dash.standard_output ||
+            native.standard_error != dash.standard_error) {
+            std::cerr << name << " dash=" << dash.status
+                      << " native=" << native.status << "\n"
+                      << "dash: " << dash.output << "\n"
+                      << "native: " << native.output << "\n";
+        }
+        expect(native.status == dash.status &&
+                   native.standard_output == dash.standard_output &&
+                   native.standard_error == dash.standard_error,
+               "a fixed behaviour matches dash exactly");
+    }
+}
+
 const mm::test::case_ cases[]{
     {"native CLI modes and exit codes", &cli_modes_and_exit_codes},
+    {"fixed behaviours match dash", &regression_scripts_match_dash},
     {"native child resolution", &native_child_resolution},
     {"all root wrapper contracts", &wrapper_contracts},
     {"safe tracked script differential", &safe_script_dash_differential},

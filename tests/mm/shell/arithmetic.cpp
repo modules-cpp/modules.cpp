@@ -84,9 +84,46 @@ void checked_operations() {
            "division and remainder by zero are typed failures");
     expect(mm::shell::evaluate_arithmetic("2**3", state).status ==
                ArithmeticStatus::Syntax &&
-               mm::shell::evaluate_arithmetic("1<<2", state).status ==
+               mm::shell::evaluate_arithmetic("x=1", state).status ==
                    ArithmeticStatus::Syntax,
-           "excluded operators are syntax errors");
+           "operators POSIX arithmetic lacks, and assignment, are syntax errors");
+    expect(mm::shell::evaluate_arithmetic("1<<64", state).status ==
+               ArithmeticStatus::Range &&
+               mm::shell::evaluate_arithmetic("1>>-1", state).status ==
+                   ArithmeticStatus::Range,
+           "a shift count outside 0 to 63 is a range error");
+    expect(mm::shell::evaluate_arithmetic("1 ? 2", state).status ==
+               ArithmeticStatus::Syntax,
+           "a conditional needs its colon");
+}
+
+// The value an expression over the posix_operators state evaluates to.
+mm::shell::VariableSlot operator_slots[2]{};
+char operator_text[32]{};
+ShellState operator_state{operator_slots, operator_text, {}, {}};
+
+std::int64_t value(std::string_view expression) {
+    return mm::shell::evaluate_arithmetic(expression, operator_state).value;
+}
+
+void posix_operators() {
+    expect(operator_state.assign("x", "6").ok(), "integer variable installed");
+    expect(value("5 > 1") == 1 && value("1 >= 2") == 0 && value("1 < 2") == 1 &&
+               value("2 <= 2") == 1 && value("3 == 3") == 1 && value("3 != 3") == 0,
+           "comparisons answer 1 or 0");
+    expect(value("1 && 0") == 0 && value("1 || 0") == 1 && value("!0") == 1 &&
+               value("!5") == 0 && value("~0") == -1,
+           "logical operators and the unary ! and ~");
+    expect(value("x & 3") == 2 && value("x | 3") == 7 && value("x ^ 3") == 5 &&
+               value("1 << 4") == 16 && value("256 >> 2") == 64 && value("-8 >> 1") == -4,
+           "bitwise operators and shifts");
+    expect(value("1 ? 7 : 8") == 7 && value("0 ? 7 : 8") == 8 &&
+               value("0 ? 1 : 0 ? 2 : 3") == 3,
+           "the conditional, right-associative");
+    expect(value("1 + 2 == 3 && 4 > 3") == 1 && value("2 + 3 << 1") == 10 &&
+               value("1 | 2 ^ 3 & 4") == 3 && value("x > 5 ? x * 2 : 0") == 12 &&
+               value("(1 || 0) + 1") == 2,
+           "C precedence, loosest first: ?:, ||, &&, |, ^, &, ==, <, <<, +, *");
 }
 
 void numeric_test_boundaries() {
@@ -105,6 +142,7 @@ const mm::test::case_ cases[]{
     {"decimal boundaries", &decimal_boundaries},
     {"precedence and variables", &precedence_and_variables},
     {"checked operations", &checked_operations},
+    {"POSIX operators", &posix_operators},
     {"numeric test boundaries", &numeric_test_boundaries},
 };
 

@@ -290,7 +290,23 @@ suppresses it. The parser retains that flag and the exact body span.
 
 Full-profile helpers recognize hexadecimal arithmetic literals within the
 same signed 64-bit limit and implement the four positional pattern trims
-through the core pattern matcher. A corpus parse proves syntax admission, not
+through the core pattern matcher.
+
+Arithmetic, in both profiles, has every POSIX operator but assignment, with
+C precedence from loosest: `?:`, `||`, `&&`, `|`, `^`, `&`, `==` `!=`,
+`<` `<=` `>` `>=`, `<<` `>>`, `+` `-`, `*` `/` `%`, and the unary `+` `-`
+`!` `~`. Comparisons and the logical operators answer 1 or 0; a shift count
+outside 0 to 63 is a range error; `**` and the assignment operators are
+syntax errors, because the evaluator only reads variables. Every operand is
+evaluated, so `0 && 1/0` is still a division by zero. In the full profile the
+expression is parameter-expanded and command-substituted first, as POSIX
+requires, so `$x`, `${x:-1}`, `$1`, `$#`, `$?`, `$$`, and `$(...)` all reach
+the evaluator as numbers.
+
+Bracket expressions in the core pattern matcher, and so in case, trims, and
+pathname expansion, accept the twelve POSIX character classes, `[:alnum:]`
+through `[:xdigit:]`, with their C-locale (ASCII) meaning. An unknown class
+matches nothing, as in dash. A corpus parse proves syntax admission, not
 that the script has executed.
 
 ## Full evaluation against abstract services
@@ -369,7 +385,12 @@ TERM the same. A mixed condition list is valid and a repeated condition is
 refused. `-` restores the default action for every named condition. EXIT is a
 shell event, so it installs no operating-system hook; only INT and TERM reach
 SignalService. Handler state belongs to the shell child that installed it, so a
-child's reset leaves its parent's action in place. poll_trap resolves a pending
+child's reset leaves its parent's action in place. A child -- a subshell, a
+command substitution, or a pipeline stage -- starts without its parent's EXIT
+action, as POSIX resets it in a subshell, so a cleanup trap runs once, when
+the script ends, and not each time a `$(...)` finishes. It keeps the INT and
+TERM actions: a substitution runs in the same process, and a signal arriving
+during it must still find the script's action. poll_trap resolves a pending
 signal against the owning state's action.
 
 ### Full-profile functions
@@ -473,7 +494,8 @@ the four pattern trims `#`, `##`, `%`, `%%` through trim_parameter. An operand
 is itself a word, so it expands by the same rules with splitting and pathname
 expansion off, bounded by a recursion limit. `$#`, `$?`, `$$`, a positional, and
 both argument-vector forms are resolved directly; `$!` and `$-` are absent
-because there is no job control and no option string at this level.
+because there is no job control and no option string at this level. tools/shell
+sets `$$` to its own process ID, and every child keeps it.
 
 ## The full-profile interpreter
 
@@ -505,13 +527,23 @@ that set and an external receives it in its ProcessRequest, so nothing has to be
 undone and a failure cannot leave the shell's own streams altered. A
 here-document becomes a pipe the shell fills before the command runs.
 
+A compound command -- a brace group, a subshell, if, while, for, or case --
+takes redirections after its closing word, as in `while read line; do ...;
+done < file` or `{ ...; } > log`. They are applied once, the shell's streams
+are replaced by the result for everything inside, and the shell's own are
+restored afterwards.
+
 ### Pipelines
 
 The first stage runs in this shell with its output on a pipe, so a builtin such
 as echo or printf can feed the rest, and every later stage is one external
-process wired by the service. A builtin or function after a pipe is Unsupported
-rather than approximated, because it would need a process no abstract service
-offers. A survey of the tracked corpus confirms that is sufficient: every
+process wired by the service. A later stage is planned as a simple command
+is: a word inside one of its redirections is the redirection's operand, not
+an argument; its redirections replace the pipe ends they name, so `a | b >
+file` writes b's output to the file; and its leading assignments, as in `a |
+LC_ALL=C tr x y`, go into that stage's environment alone. A builtin or
+function after a pipe is Unsupported rather than approximated, because it
+would need a process no abstract service offers. A survey of the tracked corpus confirms that is sufficient: every
 pipeline there is a builtin or external followed by externals.
 
 ### set -e and tested contexts
@@ -526,9 +558,22 @@ command does.
 ### Builtins
 
 `:`, `.`, true, false, echo, printf, test, `[`, pwd, cd, exit, return, break,
-continue, shift, set, export, trap, read, command, and exec. These are the ones
-the tracked corpus uses; `local`, `eval`, `source`, `until`, `getopts`, and
-`type` are absent because no tracked script uses them.
+continue, shift, set, export, trap, read, command, exec, and umask. These are
+the ones the tracked corpus and the applications' scripts use; `local`, `eval`,
+`source`, `until`, `getopts`, and `type` are absent because no tracked script
+uses them.
+
+printf takes `%s`, `%%`, the escapes `\n \t \r \a \b \f \v \\`, and `\ddd`,
+the byte with octal value ddd (one to three digits), in both profiles.
+
+umask prints the file-creation mask as four octal digits, or with -S
+symbolically, and sets it from an octal mode of at most 0777; a symbolic mode
+is not set at this level. It reaches the process through
+ProcessService::mask, which the host implements with umask(2), so every file
+the shell creates and every child it spawns inherits it. A subshell and a
+command substitution run in this process, so the shell saves the mask before
+running one and restores it afterwards: a umask inside stays inside, as POSIX
+requires.
 
 `.` runs a file's commands in the current shell, which is how the build
 scripts under scripts/ share scripts/lib. A name without a slash is looked for

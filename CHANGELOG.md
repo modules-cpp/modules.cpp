@@ -39,6 +39,20 @@ Development work not yet in a release.
   See docs/modules-fs.mdy, "Migration: McuStorage and McuFlash moved to
   mm.fs.mcu".
 
+### Fixed
+
+- `mm.shell` (tools/shell): a redirection on a later pipeline stage applies
+  to that stage instead of becoming an argument, and its prefix assignments
+  are that stage's environment; redirections on brace groups, subshells,
+  `if`, `while`, `for`, and `case` apply (`while read l; do ...; done < f`);
+  a subshell, command substitution, or pipeline stage no longer runs the
+  parent's EXIT trap; `$$` is the shell's process ID; arithmetic expands its
+  parameters and command substitutions first and has every POSIX operator
+  but assignment (comparisons, logical, bitwise, shifts, `?:`); bracket
+  expressions accept the POSIX character classes (`[[:cntrl:]]`); `printf`
+  takes octal escapes `\ddd`; new `umask` builtin, kept local to subshells.
+  Each is checked against dash in tests/mm/shell/posix.
+
 ## [v1.3.4] — 2026-10-09
 
 Something to share and connect with. v1.3.4 introduces configure-managed

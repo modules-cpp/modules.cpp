@@ -27,7 +27,8 @@ full::IoService HostServices::io() {
 
 full::ProcessService HostServices::process() {
     return {this, &HostServices::spawn_callback,
-            &HostServices::wait_callback, &HostServices::kill_callback};
+            &HostServices::wait_callback, &HostServices::kill_callback,
+            &HostServices::mask_callback};
 }
 
 full::SignalService HostServices::signal() {

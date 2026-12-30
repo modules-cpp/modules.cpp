@@ -127,7 +127,15 @@ Status FullState::fork_into(FullState& child) const {
     child.core_.shell_id = core_.shell_id;
     child.directory_ = directory_;
     child.exported_ = exported_;
-    child.traps_ = traps_;
+    // A subshell, a command substitution, or a pipeline stage does not run its
+    // parent's EXIT action when it ends: POSIX resets it in a subshell, and
+    // otherwise a cleanup trap fires every time a $(...) finishes. INT and
+    // TERM stay, because a substitution runs in this process and a signal
+    // arriving during it must still find the script's action.
+    child.traps_.clear();
+    for (const auto& trap : traps_) {
+        if (trap.condition != 0) child.traps_.push_back(trap);
+    }
     return Status::Ok;
 }
 

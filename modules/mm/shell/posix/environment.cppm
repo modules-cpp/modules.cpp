@@ -2,6 +2,7 @@
 // 32bitmicro LLC (C) 2026
 module;
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -28,5 +29,8 @@ export namespace mm::shell {
 [[nodiscard]] bool unset(std::string_view name);
 // Captures this process's exported environment for a new owning FullState.
 [[nodiscard]] std::vector<std::string> snapshot_environment();
+
+// This process's ID, which the host shell reports as $$.
+[[nodiscard]] std::uint32_t process_id();
 
 }  // namespace mm::shell

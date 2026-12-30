@@ -103,6 +103,9 @@ private:
     };
 
     [[nodiscard]] Step run_node(const FullScript& script, std::size_t node);
+    [[nodiscard]] Step run_compound(const FullScript& script, std::size_t node);
+    [[nodiscard]] Step run_redirected(const FullScript& script,
+                                      std::size_t node);
     [[nodiscard]] Step run_list(const FullScript& script, std::size_t node);
     [[nodiscard]] Step run_and_or(const FullScript& script,
                                   std::size_t node, bool tested);
@@ -133,6 +136,11 @@ private:
                                           std::size_t node, Command& command,
                                           Step& failure);
     void release(Command& command);
+    void release(std::vector<Command>& commands);
+    // The file-creation mask around a child run in this process; -1 when the
+    // process service cannot report it.
+    [[nodiscard]] long save_mask();
+    void restore_mask(long mask);
     [[nodiscard]] bool emit(Handle stream, std::string_view text);
     [[nodiscard]] Step fire_traps(int status);
     [[nodiscard]] Step poll_signals();

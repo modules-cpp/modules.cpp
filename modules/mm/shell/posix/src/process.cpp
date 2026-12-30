@@ -13,6 +13,7 @@ module;
 #include <span>
 #include <string>
 #include <string_view>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <utility>
@@ -415,6 +416,16 @@ full::ServiceStatus HostServices::kill_callback(void* context,
         return errno == ESRCH ? full::ServiceStatus::NotFound
                               : full::ServiceStatus::Failed;
     }
+    return full::ServiceStatus::Ok;
+}
+
+// umask(2) always installs, so reading alone reinstalls what it read.
+full::ServiceStatus HostServices::mask_callback(void*, bool set,
+                                                unsigned int value,
+                                                unsigned int& previous) {
+    const auto old = ::umask(static_cast<mode_t>(set ? value & 0777 : 0));
+    if (!set) (void)::umask(old);
+    previous = static_cast<unsigned int>(old);
     return full::ServiceStatus::Ok;
 }
 

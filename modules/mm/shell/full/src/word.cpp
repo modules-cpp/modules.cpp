@@ -380,8 +380,16 @@ private:
                 (void)fail(result, Status::BadArgument, at);
                 return std::string_view::npos;
             }
-            const auto value = evaluate_full_arithmetic(
-                text.substr(at + 3, inner - (at + 3)), state_);
+            // POSIX expands the expression's parameters and command
+            // substitutions before it is evaluated, so $x, ${x:-1}, $1, $#,
+            // $?, $$, and $(...) are numbers by the time the evaluator sees
+            // them; a bare name it still resolves itself.
+            std::string expression;
+            if (!nested_value(text.substr(at + 3, inner - (at + 3)), at,
+                              result, expression)) {
+                return std::string_view::npos;
+            }
+            const auto value = evaluate_full_arithmetic(expression, state_);
             if (!value.ok()) {
                 (void)fail(result, Status::BadArgument, at);
                 return std::string_view::npos;

@@ -20,6 +20,40 @@ struct AtomResult {
     std::size_t next = 0;
 };
 
+// The POSIX character classes, as the C locale defines them: bytes outside
+// ASCII belong to none. Known is false for a name POSIX does not define,
+// which matches nothing.
+struct ClassResult {
+    bool known = false;
+    bool member = false;
+};
+
+[[nodiscard]] ClassResult character_class(std::string_view name, char value) {
+    const auto c = static_cast<unsigned char>(value);
+    const bool upper = c >= 'A' && c <= 'Z';
+    const bool lower = c >= 'a' && c <= 'z';
+    const bool digit = c >= '0' && c <= '9';
+    const bool alpha = upper || lower;
+    const bool cntrl = c < 0x20 || c == 0x7f;
+    const bool print = c >= 0x20 && c < 0x7f;
+    const bool graph = c > 0x20 && c < 0x7f;
+    if (name == "alnum") return {true, alpha || digit};
+    if (name == "alpha") return {true, alpha};
+    if (name == "blank") return {true, c == ' ' || c == '\t'};
+    if (name == "cntrl") return {true, cntrl};
+    if (name == "digit") return {true, digit};
+    if (name == "graph") return {true, graph};
+    if (name == "lower") return {true, lower};
+    if (name == "print") return {true, print};
+    if (name == "punct") return {true, graph && !alpha && !digit};
+    if (name == "space") return {true, c == ' ' || (c >= '\t' && c <= '\r')};
+    if (name == "upper") return {true, upper};
+    if (name == "xdigit") {
+        return {true, digit || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')};
+    }
+    return {};
+}
+
 [[nodiscard]] AtomResult bracket(std::span<const PatternByte> pattern,
                                   std::size_t start, char value) {
     auto at = start + 1;
@@ -44,6 +78,26 @@ struct AtomResult {
         }
         const auto first = pattern[at].value;
         had_member = true;
+        // [:name:] names a character class; its own ] does not close the
+        // bracket expression.
+        if (!pattern[at].quoted && first == '[' && at + 1 < pattern.size() &&
+            !pattern[at + 1].quoted && pattern[at + 1].value == ':') {
+            auto end = at + 2;
+            while (end + 1 < pattern.size() &&
+                   !(pattern[end].value == ':' && pattern[end + 1].value == ']')) {
+                ++end;
+            }
+            if (end + 1 >= pattern.size()) return {Status::BadArgument};
+            char name[8] = {};
+            const auto length = end - (at + 2);
+            if (length == 0 || length >= sizeof(name)) return {Status::BadArgument};
+            for (std::size_t i = 0; i < length; ++i) name[i] = pattern[at + 2 + i].value;
+            // An unknown class matches nothing, as dash treats it.
+            const auto in_class = character_class({name, length}, value);
+            if (in_class.known && in_class.member) matched = true;
+            at = end + 2;
+            continue;
+        }
         if (at + 2 < pattern.size() && !pattern[at + 1].quoted &&
             pattern[at + 1].value == '-' &&
             (pattern[at + 2].quoted || pattern[at + 2].value != ']')) {

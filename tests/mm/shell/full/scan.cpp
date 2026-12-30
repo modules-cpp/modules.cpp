@@ -199,6 +199,7 @@ void owning_child_state() {
     parent.set_directory("/project");
     parent.export_name("MODE");
     parent.set_trap(0, "echo parent");
+    parent.set_trap(2, "on_interrupt");
 
     full::FullState child;
     expect(parent.fork_into(child) == mm::shell::Status::Ok &&
@@ -206,8 +207,10 @@ void owning_child_state() {
                child.core().positional(2).value == "second" &&
                child.directory() == "/project" &&
                child.is_exported("MODE") &&
-               child.trap(0) == "echo parent",
+               child.trap(2) == "on_interrupt",
            "child owns a complete initial host state");
+    expect(child.trap(0).empty() && parent.trap(0) == "echo parent",
+           "a child does not inherit the EXIT action, which stays its parent's");
     expect(child.core().assign("MODE", "child").ok(),
            "child value changes");
     const std::string_view new_args[]{"other"};

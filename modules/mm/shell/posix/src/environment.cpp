@@ -2,6 +2,7 @@
 // 32bitmicro LLC (C) 2026
 module;
 
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
@@ -52,6 +53,10 @@ std::vector<std::string> snapshot_environment() {
         entries.emplace_back(*entry);
     }
     return entries;
+}
+
+std::uint32_t process_id() {
+    return static_cast<std::uint32_t>(::getpid());
 }
 
 }  // namespace mm::shell

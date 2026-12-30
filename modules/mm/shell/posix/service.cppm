@@ -75,6 +75,8 @@ private:
                                               full::Handle&);
     static full::ServiceStatus wait_callback(void*, full::Handle, int&);
     static full::ServiceStatus kill_callback(void*, full::Handle, int);
+    static full::ServiceStatus mask_callback(void*, bool, unsigned int,
+                                             unsigned int&);
     static full::ServiceStatus install_callback(void*, int);
     static full::ServiceStatus restore_callback(void*, int);
     static full::ServiceStatus poll_callback(void*, int&);
