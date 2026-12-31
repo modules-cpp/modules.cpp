@@ -62,7 +62,6 @@ public:
     [[nodiscard]] mm::mqtt::Status connect(const mm::mqtt::Options& options) override {
         if (options.port > 0xffffu || options.keep_alive_s > 0xffffu)
             return mm::mqtt::Status::BadArgument;
-        if (options.tls.enabled) return mm::mqtt::Status::Unsupported;
         mm_pico_mqtt_options record{};
         record.network = text(options.network);
         record.network_secret = text(options.network_secret);
@@ -78,6 +77,17 @@ public:
         record.will_payload_size = options.will.payload.size();
         record.will_qos = qos(options.will.qos);
         record.will_retain = options.will.retain ? 1 : 0;
+        record.tls_enabled = options.tls.enabled ? 1 : 0;
+        record.tls_verify = options.tls.verify ? 1 : 0;
+        record.tls_server_name = text(options.tls.server_name);
+        record.tls_ca_pem = reinterpret_cast<const std::uint8_t*>(options.tls.ca_pem.data());
+        record.tls_ca_pem_size = options.tls.ca_pem.size();
+        record.tls_client_cert_pem =
+            reinterpret_cast<const std::uint8_t*>(options.tls.client_cert_pem.data());
+        record.tls_client_cert_pem_size = options.tls.client_cert_pem.size();
+        record.tls_client_key_pem =
+            reinterpret_cast<const std::uint8_t*>(options.tls.client_key_pem.data());
+        record.tls_client_key_pem_size = options.tls.client_key_pem.size();
         return from(mm_pico_mqtt_connect(&record));
     }
 

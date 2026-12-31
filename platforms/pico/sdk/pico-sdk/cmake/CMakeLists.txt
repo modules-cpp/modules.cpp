@@ -184,7 +184,8 @@ endif()
 # sources come in through its interface libraries and are compiled in
 # mm_external, which is why lwipopts.h goes on mm_external's include path.
 if(MM_OBJECTS MATCHES "/platforms/pico/sdk/pico-sdk/mqtt/provider/")
-  if(NOT TARGET pico_cyw43_arch_lwip_threadsafe_background OR NOT TARGET pico_lwip_mqtt)
+  if(NOT TARGET pico_cyw43_arch_lwip_threadsafe_background OR NOT TARGET pico_lwip_mqtt
+     OR NOT TARGET pico_lwip_mbedtls OR NOT TARGET pico_mbedtls)
     message(FATAL_ERROR "this program uses MQTT; board ${MM_BOARD} has no CYW43 "
       "wireless support with lwIP in the Pico SDK")
   endif()
@@ -193,9 +194,12 @@ if(MM_OBJECTS MATCHES "/platforms/pico/sdk/pico-sdk/mqtt/provider/")
   set_source_files_properties(${MM_MQTT}/adapter.c PROPERTIES
     COMPILE_OPTIONS "-std=gnu11;-Wall;-Wextra;-Werror;-Wno-psabi")
   target_include_directories(mm_external PRIVATE ${MM_MQTT})
+  suppress_mbedtls_warnings()
   target_link_libraries(mm_external
     pico_cyw43_arch_lwip_threadsafe_background
-    pico_lwip_mqtt)
+    pico_lwip_mqtt
+    pico_lwip_mbedtls
+    pico_mbedtls)
 endif()
 pico_enable_stdio_semihosting(mm_external 1)
 # Every image links TinyUSB's RP2040 device driver; ext/adapter.c wraps one of

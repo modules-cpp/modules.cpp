@@ -956,9 +956,9 @@ check the analog smoke makes and this document does not yet claim.
 - RP2350 RISC-V hardware has not been exercised at all.
 - CYW43 GPIO, Bluetooth, TinyUSB classes beyond the USB CDC console, flash
   boot policy, and signed images are outside this integration, though their
-  sources are present in the recursive checkout. Wi-Fi station mode and lwIP
-  are linked only for platform.pico.mqtt, as docs/modules-mqtt.mdy specifies;
-  no other interface reaches them.
+  sources are present in the recursive checkout. Wi-Fi station mode, lwIP, and
+  Mbed TLS are linked only for platform.pico.mqtt, as docs/modules-mqtt.mdy
+  specifies; no other interface reaches them.
   Pico W and Pico 2 W are supported for the same RP GPIO, hardware SPI,
   hardware UART, and timer surface as the non-wireless boards.
 - picotool is required, not vendored. A hermetic image pipeline would vendor it.

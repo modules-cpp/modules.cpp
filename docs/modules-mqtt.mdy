@@ -14,11 +14,11 @@ status: official gives the implemented portions of this document the same
 authority as the other implemented specifications. This document specifies
 the portable MQTT client interface, mm.mqtt, its Pico W provider,
 platform.pico.mqtt, and its Linux provider, platform.linux.mqtt. All exist;
-the interface has host tests, the Pico provider builds and links for pico-w
-and pico2-w-arm, and the Linux provider has tests in tests/mm/linux, whose
-broker round trip runs where a broker answers. Its behaviour against a broker
-over Wi-Fi is a hardware check not yet made, and pico2-w-riscv has not been
-built. Neither is claimed here.
+the interface has host tests, the Pico provider builds and links for pico-w,
+pico2-w-arm, and pico2-w-riscv, and the Linux provider has tests in
+tests/mm/linux (loopback TLS and mutual TLS plus an external broker round trip
+where a broker answers). Behaviour against a broker over Wi-Fi remains a
+hardware check not yet made and is not claimed here.
 
 docs/modules-platforms.mdy remains authoritative for SDK and board selection,
 and docs/modules-platform-pico.mdy for the Pico SDK bridge.
@@ -36,8 +36,8 @@ portable application
         |
 selected board MQTT provider
         |                                    \
-platform.pico.mqtt                    platform.linux.mqtt
-lwIP MQTT client, lwIP, CYW43 radio   libmosquitto, OpenSSL (system libraries)
+platform.pico.mqtt                        platform.linux.mqtt
+lwIP MQTT + altcp TLS, Mbed TLS, CYW43    libmosquitto, OpenSSL (system libraries)
 Closing fence
 
 An application declares:
@@ -115,13 +115,14 @@ requires.
 platform.pico.mqtt is bound by the pico-w, pico2-w-arm, and pico2-w-riscv
 boards. It follows platform.pico.fs.littlefs: the module includes only
 mqtt-c.h, the project-owned private ABI, through mqtt-cxx.h, and
-mqtt/adapter.c alone includes CYW43 and lwIP.
+mqtt/adapter.c alone includes CYW43, lwIP, and Mbed TLS.
 
 The bridge recognises the provider's object among MM_OBJECTS and only then
 compiles the adapter into mm_external, links
-pico_cyw43_arch_lwip_threadsafe_background and pico_lwip_mqtt, and puts
-mqtt/lwipopts.h on the include path. A board for which the Pico SDK defines
-no CYW43 lwIP library refuses such a program at CMake configuration:
+pico_cyw43_arch_lwip_threadsafe_background, pico_lwip_mqtt, pico_lwip_mbedtls,
+and pico_mbedtls, and puts mqtt/lwipopts.h and mqtt/mbedtls_config.h on the
+include path. A board for which the Pico SDK defines no CYW43 lwIP library
+refuses such a program at CMake configuration:
 
 Opening fence
 this program uses MQTT; board <board> has no CYW43 wireless support with lwIP in the Pico SDK
@@ -144,6 +145,21 @@ is at most 32 bytes and the passphrase at most 63.
 
 The lwIP MQTT client does not report whether a received message was
 retained, so Message does not carry that.
+
+When options.tls.enabled is true, connect builds an lwIP altcp TLS 1.2 client
+configuration over Mbed TLS 3.x (entropy from pico_rand). Because the Pico has
+no host certificate store, an empty ca_pem with verify enabled is BadArgument;
+verify = false permits an empty ca_pem for testing. Optional client_cert_pem
+and client_key_pem configure mutual TLS (parsed with hardware RNG blinding and
+checked with mbedtls_pk_check_pair; one without the other is BadArgument). Non-
+terminated PEM byte spans are temporarily zero-terminated and wiped before the
+handshake begins. server_name (or broker when empty) sets SNI and X.509 DNS
+name verification when it is a host name, while IP literals omit SNI per RFC
+6066 and check iPAddress Subject Alternative Names when verify is true. PEM,
+key, and TLS handshake failures report TlsError, distinct from a refused TCP
+port (NetworkError). Because a wireless Pico boots without wall-clock time
+unless an external RTC or SNTP has run, MBEDTLS_HAVE_TIME_DATE is omitted and
+certificate validity dates are not checked.
 
 # Linux provider
 
@@ -192,10 +208,8 @@ messages are queued.
 
 # Not provided
 
-- Pico W TLS. platform.linux.mqtt implements Options::tls over OpenSSL, while
-  platform.pico.mqtt connects only on plain TCP and refuses tls.enabled with
-  Unsupported; lwIP's altcp TLS over mbedTLS in the Pico SDK checkout remains
-  provider work.
+- Certificate validity-date checking on Pico W. Without SNTP or a guaranteed
+  wall-clock source at boot, platform.pico.mqtt omits MBEDTLS_HAVE_TIME_DATE.
 - Automatic reconnection. connected reports the loss; the application decides.
 - A host-lane provider. On the host lane mm.mqtt is the Unsupported
   fallback; a target board without a binding makes an application using it

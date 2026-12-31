@@ -58,6 +58,15 @@ typedef struct {
     size_t will_payload_size;
     uint8_t will_qos;
     uint8_t will_retain;
+    uint8_t tls_enabled;
+    uint8_t tls_verify;
+    mm_pico_mqtt_text tls_server_name;     // size 0: use broker
+    const uint8_t* tls_ca_pem;
+    size_t tls_ca_pem_size;
+    const uint8_t* tls_client_cert_pem;
+    size_t tls_client_cert_pem_size;
+    const uint8_t* tls_client_key_pem;
+    size_t tls_client_key_pem_size;
 } mm_pico_mqtt_options;
 
 typedef struct {
