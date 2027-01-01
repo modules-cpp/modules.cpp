@@ -149,10 +149,14 @@ bool issue_certificate(Credential& out, const char* common_name, const Credentia
 // PUBLISH back to the connected client (acknowledging QoS 1 with PUBACK).
 class LoopbackTlsBroker {
 public:
-    LoopbackTlsBroker(const Credential& ca, const Credential& server, bool require_client_cert) {
+    LoopbackTlsBroker(const Credential& ca, const Credential& server, bool require_client_cert,
+                      long min_proto = TLS1_2_VERSION, long max_proto = TLS1_3_VERSION) {
         ctx_ = SSL_CTX_new(TLS_server_method());
         expect(ctx_ != nullptr, "server SSL_CTX created");
         if (ctx_ == nullptr) return;
+        expect(SSL_CTX_ctrl(ctx_, SSL_CTRL_SET_MIN_PROTO_VERSION, min_proto, nullptr) == 1 &&
+                   SSL_CTX_ctrl(ctx_, SSL_CTRL_SET_MAX_PROTO_VERSION, max_proto, nullptr) == 1,
+               "server TLS version bounds installed");
         expect(SSL_CTX_use_certificate(ctx_, server.x509) == 1 &&
                    SSL_CTX_use_PrivateKey(ctx_, server.pkey) == 1,
                "server certificate and key installed");
@@ -203,6 +207,11 @@ public:
     [[nodiscard]] bool last_had_peer_cert() const {
         const std::lock_guard<std::mutex> lock{mutex_};
         return last_had_peer_cert_;
+    }
+
+    [[nodiscard]] std::string last_protocol() const {
+        const std::lock_guard<std::mutex> lock{mutex_};
+        return last_protocol_;
     }
 
 private:
@@ -327,9 +336,11 @@ private:
                 (void)SSL_set_fd(ssl, accepted);
                 const int accepted_tls = SSL_accept(ssl);
                 X509* peer = SSL_get1_peer_certificate(ssl);
+                const char* protocol = accepted_tls == 1 ? SSL_get_version(ssl) : nullptr;
                 {
                     const std::lock_guard<std::mutex> lock{mutex_};
                     last_had_peer_cert_ = peer != nullptr;
+                    last_protocol_ = protocol != nullptr ? protocol : "";
                 }
                 if (peer != nullptr) X509_free(peer);
                 if (accepted_tls == 1) {
@@ -350,6 +361,7 @@ private:
     std::thread worker_;
     mutable std::mutex mutex_;
     std::string last_sni_;
+    std::string last_protocol_;
     bool last_had_peer_cert_ = false;
 };
 
@@ -384,6 +396,10 @@ void arguments_are_checked_without_a_broker() {
     expect(client().connect(options) == Status::BadArgument,
            "a server_name containing a zero byte is refused");
     options.tls.server_name = {};
+    options.tls.version = static_cast<mm::mqtt::TlsVersion>(99);
+    expect(client().connect(options) == Status::BadArgument,
+           "an unknown TLS version enumerator is refused");
+    options.tls.version = mm::mqtt::TlsVersion::Any;
     options.tls.ca_pem = bytes("not-a-valid-pem");
     expect(client().connect(options) == Status::TlsError,
            "a malformed CA PEM reports Status::TlsError");
@@ -473,6 +489,8 @@ void tls_verification_sni_and_round_trip() {
            "verified TLS connects when CA and server_name match");
     expect(tls_broker.last_sni() == "broker.example",
            "server_name is sent as TLS SNI");
+    expect(tls_broker.last_protocol() == "TLSv1.3",
+           "TlsVersion::Any negotiates TLS 1.3 when both peers support it");
     expect(client().subscribe("tls/#", Qos::AtLeastOnce) == Status::Ok,
            "subscribes over TLS");
     expect(client().publish("tls/a", "encrypted-0", Qos::AtMostOnce, false) == Status::Ok,
@@ -488,6 +506,32 @@ void tls_verification_sni_and_round_trip() {
            "receives QoS 1 message over TLS");
     expect(client().unsubscribe("tls/#") == Status::Ok && client().disconnect() == Status::Ok,
            "unsubscribes and disconnects cleanly over TLS");
+
+    // 1b. Explicit TLS version pinning (Tls1_2 vs Tls1_3) and version mismatch failure.
+    options.tls.version = mm::mqtt::TlsVersion::Tls1_2;
+    expect(client().connect(options) == Status::Ok && tls_broker.last_protocol() == "TLSv1.2",
+           "TlsVersion::Tls1_2 pins the session to TLS 1.2 against a 1.2/1.3 broker");
+    expect(client().disconnect() == Status::Ok, "disconnects after TLS 1.2 session");
+
+    options.tls.version = mm::mqtt::TlsVersion::Tls1_3;
+    expect(client().connect(options) == Status::Ok && tls_broker.last_protocol() == "TLSv1.3",
+           "TlsVersion::Tls1_3 pins the session to TLS 1.3");
+    expect(client().disconnect() == Status::Ok, "disconnects after TLS 1.3 session");
+
+    {
+        LoopbackTlsBroker tls12_only_broker{ca, server, false, TLS1_2_VERSION, TLS1_2_VERSION};
+        mm::mqtt::Options v_opts = options;
+        v_opts.port = tls12_only_broker.port();
+        v_opts.tls.version = mm::mqtt::TlsVersion::Tls1_3;
+        expect(client().connect(v_opts) == Status::TlsError,
+               "TlsVersion::Tls1_3 refuses to downgrade to a TLS-1.2-only broker");
+        v_opts.tls.version = mm::mqtt::TlsVersion::Any;
+        expect(client().connect(v_opts) == Status::Ok &&
+                   tls12_only_broker.last_protocol() == "TLSv1.2",
+               "TlsVersion::Any negotiates TLS 1.2 with a TLS-1.2-only broker");
+        expect(client().disconnect() == Status::Ok, "disconnects from TLS-1.2-only broker");
+    }
+    options.tls.version = mm::mqtt::TlsVersion::Any;
 
     // 2. Empty server_name defaults to broker ("127.0.0.1"): omits SNI and fails SAN check.
     options.tls.server_name = {};

@@ -4,7 +4,7 @@
 #
 #   scripts/build-pico.sh --board BOARD --app APP [--symbol PATTERN]...
 #                         [--no-symbol PATTERN]... [--abi SYMBOL]...
-#                         [--connect-delay MS]
+#                         [--connect-delay MS] [--mqtt-tls-level LEVEL]
 #                         [--control APP] [--flash] [--keep] [--dry-run]
 #
 # BOARD is any Pico board: one of the six the Pico SDK recognises, or a
@@ -29,6 +29,9 @@
 # --connect-delay MS sets the post-enumeration USB CDC connect delay in
 # milliseconds (default 500 ms), giving slow hosts time to bind cdc_acm and
 # open the serial port before reporting connected.
+#
+# --mqtt-tls-level LEVEL sets platform.pico.mqtt's compiled TLS capability:
+# none, 1.2, or 1.3 (default: 1.2 on RP2040 boards, 1.3 on RP2350 boards).
 #
 # --dry-run prints the lane, the commands, and every check, and touches
 # nothing; it needs no Pico tools. --keep leaves the board's lane configured
@@ -101,6 +104,19 @@ while [ "$#" -gt 0 ]; do
             export MM_PICO_STDIO_USB_CONNECT_DELAY_MS
             shift 2
             ;;
+        --mqtt-tls-level)
+            mm_option_value "$#" "$1" "a TLS level (none, 1.2, or 1.3)"
+            case "$2" in
+                none|1.2|1.3) ;;
+                *)
+                    echo "$test_name: --mqtt-tls-level requires none, 1.2, or 1.3: $2" >&2
+                    exit 64
+                    ;;
+            esac
+            MM_PICO_MQTT_TLS_LEVEL=$2
+            export MM_PICO_MQTT_TLS_LEVEL
+            shift 2
+            ;;
         --control)
             mm_option_value "$#" "$1" "an application"
             control_argument=$2
@@ -119,7 +135,7 @@ while [ "$#" -gt 0 ]; do
             shift
             ;;
         -h|--help)
-            sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,43p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *)
@@ -174,6 +190,7 @@ if [ "$dry_run" = yes ]; then
     for symbol in $abi; do echo "  abi $symbol"; done
     delay=${MM_PICO_STDIO_USB_CONNECT_DELAY_MS:-500}
     echo "  delay     ${delay} ms"
+    [ -n "${MM_PICO_MQTT_TLS_LEVEL:-}" ] && echo "  mqtt-tls  $MM_PICO_MQTT_TLS_LEVEL"
     echo "  uf2 $family"
     if [ -n "$control_path" ]; then
         echo "  control   ./build --target $control_path/"

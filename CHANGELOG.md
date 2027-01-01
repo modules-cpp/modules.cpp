@@ -16,11 +16,14 @@ Development work not yet in a release.
 - Manifest schema version 1.4 support.
 - MQTT client interface (`mm.mqtt`) and its Pico W / Pico 2 W provider
   (`platform.pico.mqtt`) over CYW43 Wi-Fi, lwIP's MQTT client, and lwIP
-  `altcp` TLS 1.2 over Mbed TLS 3.x: connect (joining Wi-Fi first), plain TCP
-  or TLS/mutual-TLS with `server_name` SNI/SAN verification, publish,
-  subscribe, and polled receive. The Pico SDK bridge links the radio, lwIP, and
-  Mbed TLS only for a program that uses `mm.mqtt`. No host provider yet. See
-  docs/modules-mqtt.mdy.
+  `altcp` TLS 1.2 / 1.3 over Mbed TLS 3.x: connect (joining Wi-Fi first), plain
+  TCP or TLS/mutual-TLS with `mm::mqtt::TlsVersion` (`Any`, `Tls1_2`, `Tls1_3`)
+  and `server_name` SNI/SAN verification, publish, subscribe, and polled
+  receive. Build-time `MM_PICO_MQTT_TLS_LEVEL` (`none`, `1.2`, `1.3`;
+  `scripts/build-pico.sh --mqtt-tls-level`) defaults to `1.2` on RP2040 boards
+  and `1.3` on RP2350 boards, omitting Mbed TLS entirely when set to `none`.
+  The Pico SDK bridge links the radio, lwIP, and Mbed TLS only for a program
+  that uses `mm.mqtt`. No host provider yet. See docs/modules-mqtt.mdy.
 - Model Context Protocol server (`mm.mcp`) over the selected `mm.stdio`
   console: newline-delimited JSON-RPC 2.0 with initialize, ping, tools/list,
   and tools/call, reading arguments in place with `mm.json`'s scanner and
@@ -28,10 +31,10 @@ Development work not yet in a release.
   docs/modules-mcp.mdy.
 - Linux MQTT provider (`platform.linux.mqtt`) over the system's libmosquitto
   and OpenSSL (`libmosquitto-dev`, `libssl-dev`), bound by the Linux SDKs,
-  supporting plain TCP and TLS 1.2+ (in-memory CA and mTLS PEM credentials,
-  system CA store fallback, `server_name` SNI/hostname override, and
-  `verify = false` testing mode), with automated loopback TLS/mTLS tests plus
-  an optional external broker round trip where
+  supporting plain TCP and TLS 1.2 / 1.3 (`mm::mqtt::TlsVersion`, in-memory CA
+  and mTLS PEM credentials, system CA store fallback, `server_name`
+  SNI/hostname override, and `verify = false` testing mode), with automated
+  loopback TLS/mTLS tests plus an optional external broker round trip where
   `MM_TEST_MQTT_BROKER`/`MM_TEST_MQTT_PORT` (default localhost:1883) answers.
   `mm.mqtt` gained `network()` and `leave_network()`, and `mm.mcp`
   `Arguments::object()`.

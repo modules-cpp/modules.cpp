@@ -28,6 +28,8 @@ struct Will {
     bool retain = false;
 };
 
+enum class TlsVersion { Any, Tls1_2, Tls1_3 };
+
 // TLS configuration for connect. Ignored while enabled is false.
 struct Tls {
     bool enabled = false;
@@ -36,6 +38,7 @@ struct Tls {
     std::span<const std::byte> client_key_pem{};  // optional mTLS
     std::string_view server_name{};               // SNI + hostname check; default = broker
     bool verify = true;                           // false = insecure, for testing
+    TlsVersion version = TlsVersion::Any;         // Any (1.2+), Tls1_2, or Tls1_3
 };
 
 // Everything connect needs. Views must stay valid only for the call: a

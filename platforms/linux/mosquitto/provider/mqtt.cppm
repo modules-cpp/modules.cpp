@@ -94,6 +94,25 @@ constexpr std::size_t max_publish_payload = mm::mqtt::max_payload_length;
     return -1;
 }
 
+[[nodiscard]] bool tls_versions(mm::mqtt::TlsVersion version, long& min_version,
+                                long& max_version) {
+    switch (version) {
+        case mm::mqtt::TlsVersion::Any:
+            min_version = TLS1_2_VERSION;
+            max_version = TLS1_3_VERSION;
+            return true;
+        case mm::mqtt::TlsVersion::Tls1_2:
+            min_version = TLS1_2_VERSION;
+            max_version = TLS1_2_VERSION;
+            return true;
+        case mm::mqtt::TlsVersion::Tls1_3:
+            min_version = TLS1_3_VERSION;
+            max_version = TLS1_3_VERSION;
+            return true;
+    }
+    return false;
+}
+
 // A topic as libmosquitto takes it: terminated, within the interface's
 // limit, with no zero byte inside.
 [[nodiscard]] bool topic_text(std::string_view topic, std::string& out) {
@@ -285,8 +304,11 @@ public:
         std::string will_topic;
         if (!options.will.topic.empty() && !topic_text(options.will.topic, will_topic))
             return Status::BadArgument;
+        long min_tls = TLS1_2_VERSION;
+        long max_tls = TLS1_3_VERSION;
         if (options.tls.enabled) {
-            if (options.tls.server_name.find('\0') != std::string_view::npos ||
+            if (!tls_versions(options.tls.version, min_tls, max_tls) ||
+                options.tls.server_name.find('\0') != std::string_view::npos ||
                 options.tls.client_cert_pem.empty() != options.tls.client_key_pem.empty())
                 return Status::BadArgument;
         }
@@ -323,7 +345,7 @@ public:
             }
         }
         if (options.tls.enabled) {
-            const auto tls_status = configure_tls(options);
+            const auto tls_status = configure_tls(options, min_tls, max_tls);
             if (tls_status != Status::Ok) {
                 release();
                 return tls_status;
@@ -592,14 +614,19 @@ private:
         return ack_refused_ ? Status::Refused : Status::Ok;
     }
 
-    [[nodiscard]] Status configure_tls(const mm::mqtt::Options& options) {
+    [[nodiscard]] Status configure_tls(const mm::mqtt::Options& options, long min_tls,
+                                       long max_tls) {
         ERR_clear_error();
         ssl_ctx_ = SSL_CTX_new(TLS_client_method());
         if (ssl_ctx_ == nullptr) {
             ERR_clear_error();
             return Status::TransportError;
         }
-        (void)SSL_CTX_ctrl(ssl_ctx_, SSL_CTRL_SET_MIN_PROTO_VERSION, TLS1_2_VERSION, nullptr);
+        if (SSL_CTX_ctrl(ssl_ctx_, SSL_CTRL_SET_MIN_PROTO_VERSION, min_tls, nullptr) != 1 ||
+            SSL_CTX_ctrl(ssl_ctx_, SSL_CTRL_SET_MAX_PROTO_VERSION, max_tls, nullptr) != 1) {
+            ERR_clear_error();
+            return Status::TlsError;
+        }
         if (!options.tls.ca_pem.empty()) {
             if (!load_ca_pem(ssl_ctx_, options.tls.ca_pem)) return Status::TlsError;
         } else if (options.tls.verify) {

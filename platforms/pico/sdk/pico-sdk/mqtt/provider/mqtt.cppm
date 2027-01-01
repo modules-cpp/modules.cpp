@@ -53,6 +53,15 @@ static_assert(mm::mqtt::max_will_payload_length == MM_PICO_MQTT_MAX_WILL_PAYLOAD
     return 3;  // refused by the adapter as a bad argument
 }
 
+[[nodiscard]] std::uint8_t tls_version(mm::mqtt::TlsVersion value) {
+    switch (value) {
+        case mm::mqtt::TlsVersion::Any: return MM_PICO_MQTT_TLS_ANY;
+        case mm::mqtt::TlsVersion::Tls1_2: return MM_PICO_MQTT_TLS_1_2;
+        case mm::mqtt::TlsVersion::Tls1_3: return MM_PICO_MQTT_TLS_1_3;
+    }
+    return 0xffu;  // refused by the adapter as a bad argument
+}
+
 class PicoClient final : public mm::mqtt::Client {
 public:
     [[nodiscard]] mm::mqtt::Status initialize() override {
@@ -79,6 +88,7 @@ public:
         record.will_retain = options.will.retain ? 1 : 0;
         record.tls_enabled = options.tls.enabled ? 1 : 0;
         record.tls_verify = options.tls.verify ? 1 : 0;
+        record.tls_version = tls_version(options.tls.version);
         record.tls_server_name = text(options.tls.server_name);
         record.tls_ca_pem = reinterpret_cast<const std::uint8_t*>(options.tls.ca_pem.data());
         record.tls_ca_pem_size = options.tls.ca_pem.size();

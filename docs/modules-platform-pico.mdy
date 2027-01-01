@@ -834,8 +834,10 @@ does. The image must then carry:
 - the symbols of every driver module a reached provider uses.
 
 An application reaching an interface the lane does not bind is reported
-unavailable with exit 77. --symbol, --no-symbol, and --abi add checks, and
---control builds a second application against its own closure. --dry-run
+unavailable with exit 77. --symbol, --no-symbol, and --abi add checks,
+--connect-delay overrides MM_PICO_STDIO_USB_CONNECT_DELAY_MS, --mqtt-tls-level
+(none, 1.2, or 1.3) overrides MM_PICO_MQTT_TLS_LEVEL for platform.pico.mqtt,
+and --control builds a second application against its own closure. --dry-run
 prints the lane, the commands, and every check without touching the tree or
 needing the Pico tools. --keep leaves the lane configured; otherwise the
 configuration record found at the start is restored on every exit.
@@ -956,9 +958,10 @@ check the analog smoke makes and this document does not yet claim.
 - RP2350 RISC-V hardware has not been exercised at all.
 - CYW43 GPIO, Bluetooth, TinyUSB classes beyond the USB CDC console, flash
   boot policy, and signed images are outside this integration, though their
-  sources are present in the recursive checkout. Wi-Fi station mode, lwIP, and
-  Mbed TLS are linked only for platform.pico.mqtt, as docs/modules-mqtt.mdy
-  specifies; no other interface reaches them.
+  sources are present in the recursive checkout. Wi-Fi station mode and lwIP
+  are linked only for platform.pico.mqtt (and Mbed TLS only when
+  MM_PICO_MQTT_TLS_LEVEL is 1.2 or 1.3), as docs/modules-mqtt.mdy specifies; no
+  other interface reaches them.
   Pico W and Pico 2 W are supported for the same RP GPIO, hardware SPI,
   hardware UART, and timer surface as the non-wireless boards.
 - picotool is required, not vendored. A hermetic image pipeline would vendor it.

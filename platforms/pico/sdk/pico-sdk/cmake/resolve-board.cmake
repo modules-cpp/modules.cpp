@@ -80,6 +80,33 @@ if(NOT MM_PICO_STDIO_USB_CONNECT_DELAY_MS MATCHES "^[0-9]+$")
     "integer number of milliseconds, not '${MM_PICO_STDIO_USB_CONNECT_DELAY_MS}'")
 endif()
 
+# Compiled MQTT TLS support level for platform.pico.mqtt: none, 1.2, or 1.3.
+# Defaults to 1.2 on RP2040 boards (pico, pico-w) and 1.3 (enabling both TLS 1.2
+# and TLS 1.3) on RP2350 boards (pico2-*). MM_PICO_MQTT_TLS_LEVEL passed to
+# CMake or set in the environment takes precedence.
+if(MM_VENDOR_BOARD STREQUAL "pico" OR MM_VENDOR_BOARD STREQUAL "pico-w")
+  set(MM_PICO_MQTT_TLS_LEVEL_DEFAULT "1.2")
+else()
+  set(MM_PICO_MQTT_TLS_LEVEL_DEFAULT "1.3")
+endif()
+if(NOT DEFINED MM_PICO_MQTT_TLS_LEVEL)
+  if(DEFINED ENV{MM_PICO_MQTT_TLS_LEVEL} AND NOT "$ENV{MM_PICO_MQTT_TLS_LEVEL}" STREQUAL "")
+    set(MM_PICO_MQTT_TLS_LEVEL "$ENV{MM_PICO_MQTT_TLS_LEVEL}")
+  else()
+    set(MM_PICO_MQTT_TLS_LEVEL "${MM_PICO_MQTT_TLS_LEVEL_DEFAULT}")
+  endif()
+endif()
+if(MM_PICO_MQTT_TLS_LEVEL STREQUAL "none")
+  set(MM_PICO_MQTT_TLS_LEVEL_NUM 0)
+elseif(MM_PICO_MQTT_TLS_LEVEL STREQUAL "1.2")
+  set(MM_PICO_MQTT_TLS_LEVEL_NUM 12)
+elseif(MM_PICO_MQTT_TLS_LEVEL STREQUAL "1.3")
+  set(MM_PICO_MQTT_TLS_LEVEL_NUM 13)
+else()
+  message(FATAL_ERROR "MM_PICO_MQTT_TLS_LEVEL must be 'none', '1.2', or '1.3', "
+    "not '${MM_PICO_MQTT_TLS_LEVEL}'")
+endif()
+
 # The flash region: data storage at the top of the flash the build assumes,
 # PICO_FLASH_SIZE_BYTES, which mm.mcu's flash-region calls address and
 # littlefs uses for a board's own files. A whole number of 4 KiB erase

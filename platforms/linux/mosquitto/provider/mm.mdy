@@ -15,10 +15,10 @@ thread: every callback runs inside mosquitto_loop on the caller's thread.
 receive and connected each run one slice that does not wait, which reads,
 writes, and keeps the connection alive; connect, subscribe, unsubscribe, and
 disconnect loop in ten-millisecond slices until their answer or the options'
-timeout. MQTT 3.1.1 over plain TCP or TLS (including mutual TLS, SNI and
-hostname override, and the system CA store via an in-memory OpenSSL SSL_CTX).
-Each connect makes a fresh handle, so a new client identifier and TLS context
-apply.
+timeout. MQTT 3.1.1 over plain TCP or TLS 1.2 / 1.3 (including protocol
+version pinning via mm::mqtt::TlsVersion, mutual TLS, SNI and hostname
+override, and the system CA store via an in-memory OpenSSL SSL_CTX). Each
+connect makes a fresh handle, so a new client identifier and TLS context apply.
 
 The host is already on its network: network reports Up, with the address of
 the interface the broker connection uses, and the options' network fields

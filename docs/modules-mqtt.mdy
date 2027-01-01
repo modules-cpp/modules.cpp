@@ -92,17 +92,22 @@ Closing fence
 Options carries the broker (a host name or dotted IPv4 address), port
 (1883 by default), client identifier, optional user name and password, keep
 alive, an optional will, optional TLS configuration (Tls: enabled, ca_pem,
-client_cert_pem, client_key_pem, server_name, and verify), and timeout_ms,
-which bounds each blocking call: connect as a whole, and each subscribe and
-unsubscribe. When tls.enabled is false the TLS fields are ignored; when true,
-an empty ca_pem selects the host trust store where one exists (and is refused
-where none does), client_cert_pem and client_key_pem supply optional mutual TLS
-credentials, server_name overrides broker for SNI and certificate hostname
-verification when non-empty, and verify disables peer verification only when
-set to false for testing. Options also carries network and network_secret, the
-Wi-Fi SSID and passphrase. Joining a network is folded into connect because no
-other interface owns Wi-Fi yet and a wireless board has no broker without it. A
-provider on a host that is already networked ignores the two fields.
+client_cert_pem, client_key_pem, server_name, verify, and version), and
+timeout_ms, which bounds each blocking call: connect as a whole, and each
+subscribe and unsubscribe. When tls.enabled is false the TLS fields are
+ignored; when true, version selects the protocol range (TlsVersion::Any
+negotiates the highest mutually supported version from TLS 1.2 upward;
+TlsVersion::Tls1_2 pins TLS 1.2; TlsVersion::Tls1_3 requires TLS 1.3 and
+reports Unsupported without downgrading when a provider was compiled without
+TLS 1.3), an empty ca_pem selects the host trust store where one exists (and is
+refused where none does), client_cert_pem and client_key_pem supply optional
+mutual TLS credentials, server_name overrides broker for SNI and certificate
+hostname verification when non-empty, and verify disables peer verification
+only when set to false for testing. Options also carries network and
+network_secret, the Wi-Fi SSID and passphrase. Joining a network is folded into
+connect because no other interface owns Wi-Fi yet and a wireless board has no
+broker without it. A provider on a host that is already networked ignores the
+two fields.
 
 Status distinguishes a broker that said no (Refused, for CONNACK refusals and
 failed subscriptions) from a network that failed (NetworkError), a certificate,
@@ -119,10 +124,16 @@ mqtt/adapter.c alone includes CYW43, lwIP, and Mbed TLS.
 
 The bridge recognises the provider's object among MM_OBJECTS and only then
 compiles the adapter into mm_external, links
-pico_cyw43_arch_lwip_threadsafe_background, pico_lwip_mqtt, pico_lwip_mbedtls,
-and pico_mbedtls, and puts mqtt/lwipopts.h and mqtt/mbedtls_config.h on the
-include path. A board for which the Pico SDK defines no CYW43 lwIP library
-refuses such a program at CMake configuration:
+pico_cyw43_arch_lwip_threadsafe_background and pico_lwip_mqtt, puts
+mqtt/lwipopts.h and mqtt/mbedtls_config.h on the include path, and links
+pico_lwip_mbedtls and pico_mbedtls according to MM_PICO_MQTT_TLS_LEVEL:
+none (plain TCP only; Mbed TLS is not linked and tls.enabled answers
+Unsupported), 1.2 (TLS 1.2; default on RP2040 boards such as pico-w;
+TlsVersion::Tls1_3 answers Unsupported), or 1.3 (TLS 1.2 and TLS 1.3 via PSA
+Crypto; default on RP2350 boards pico2-w-arm and pico2-w-riscv). CMake or the
+environment may set MM_PICO_MQTT_TLS_LEVEL (or scripts/build-pico.sh
+--mqtt-tls-level) to override a board's default. A board for which the Pico SDK
+defines no CYW43 lwIP library refuses such a program at CMake configuration:
 
 Opening fence
 this program uses MQTT; board <board> has no CYW43 wireless support with lwIP in the Pico SDK
@@ -146,9 +157,13 @@ is at most 32 bytes and the passphrase at most 63.
 The lwIP MQTT client does not report whether a received message was
 retained, so Message does not carry that.
 
-When options.tls.enabled is true, connect builds an lwIP altcp TLS 1.2 client
-configuration over Mbed TLS 3.x (entropy from pico_rand). Because the Pico has
-no host certificate store, an empty ca_pem with verify enabled is BadArgument;
+When options.tls.enabled is true, connect builds an lwIP altcp TLS client
+configuration over Mbed TLS 3.x (entropy from pico_rand, and PSA Crypto
+initialized in initialize() when built at level 1.3) bounded by
+options.tls.version (Any, Tls1_2, or Tls1_3). Requesting tls.enabled when built
+with MM_PICO_MQTT_TLS_LEVEL=none, or TlsVersion::Tls1_3 when built at 1.2,
+returns Unsupported before joining Wi-Fi. Because the Pico has no host
+certificate store, an empty ca_pem with verify enabled is BadArgument;
 verify = false permits an empty ca_pem for testing. Optional client_cert_pem
 and client_key_pem configure mutual TLS (parsed with hardware RNG blinding and
 checked with mbedtls_pk_check_pair; one without the other is BadArgument). Non-
@@ -184,9 +199,11 @@ second, so a "going offline" message published just before is delivered. The
 broker's name is resolved by the system resolver, which may block briefly.
 
 When options.tls.enabled is true, connect builds a fresh OpenSSL SSL_CTX
-(MOSQ_OPT_SSL_CTX, minimum TLS 1.2) from memory without temporary files:
-ca_pem loads into the context's trust store, or an empty ca_pem with verify
-enabled loads the system trust store via SSL_CTX_set_default_verify_paths.
+(MOSQ_OPT_SSL_CTX) from memory without temporary files and sets its protocol
+bounds from options.tls.version (Any: TLS 1.2..1.3; Tls1_2: TLS 1.2 only;
+Tls1_3: TLS 1.3 only): ca_pem loads into the context's trust store, or an empty
+ca_pem with verify enabled loads the system trust store via
+SSL_CTX_set_default_verify_paths.
 client_cert_pem (leaf plus optional chain) and client_key_pem configure mutual
 TLS and are checked against each other; providing one without the other is
 BadArgument, and an encrypted or malformed key or certificate is TlsError

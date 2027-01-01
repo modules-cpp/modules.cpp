@@ -13,12 +13,15 @@ option: buildable-host no
 mm.mqtt on the Pico W and Pico 2 W, over the CYW43 radio, lwIP, lwIP's MQTT
 client, and lwIP's altcp TLS layer over Mbed TLS 3.x, all compiled by the Pico
 SDK bridge. connect joins the Wi-Fi network the options name, unless the radio
-is already joined, resolves the broker, performs the optional TLS 1.2 (or
-mutual TLS) handshake, and waits for its CONNACK.
+is already joined, resolves the broker, performs the optional TLS 1.2 / 1.3 (or
+mutual TLS) handshake bounded by options.tls.version, and waits for its
+CONNACK.
 
 It is the platform.pico.fs.littlefs pattern: this module includes only the
 project-owned ABI header, mqtt-c.h, through its C++ shim, and the C adapter
 beside it, adapter.c, includes CYW43, lwIP, and Mbed TLS. The bridge recognises
 this module among a program's objects and only then links the radio, lwIP, and
-Mbed TLS and puts lwipopts.h and mbedtls_config.h on the include path; a board
-without CYW43 refuses to build such a program.
+(unless MM_PICO_MQTT_TLS_LEVEL=none) Mbed TLS — defaulting to TLS 1.2 on RP2040
+boards and TLS 1.3 (+ 1.2) on RP2350 boards — and puts lwipopts.h and
+mbedtls_config.h on the include path; a board without CYW43 refuses to build
+such a program.

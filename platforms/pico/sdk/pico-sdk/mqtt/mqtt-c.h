@@ -43,6 +43,13 @@ typedef struct {
     size_t size;
 } mm_pico_mqtt_text;
 
+// Requested TLS protocol version, matching mm::mqtt::TlsVersion.
+enum {
+    MM_PICO_MQTT_TLS_ANY = 0,
+    MM_PICO_MQTT_TLS_1_2 = 12,
+    MM_PICO_MQTT_TLS_1_3 = 13
+};
+
 typedef struct {
     mm_pico_mqtt_text network;
     mm_pico_mqtt_text network_secret;
@@ -60,6 +67,7 @@ typedef struct {
     uint8_t will_retain;
     uint8_t tls_enabled;
     uint8_t tls_verify;
+    uint8_t tls_version;
     mm_pico_mqtt_text tls_server_name;     // size 0: use broker
     const uint8_t* tls_ca_pem;
     size_t tls_ca_pem_size;

@@ -15,22 +15,31 @@
 
 #include "mqtt-c.h"
 
-#include "lwip/altcp.h"
-#include "lwip/altcp_tls.h"
+#ifndef MM_PICO_MQTT_TLS_LEVEL
+#define MM_PICO_MQTT_TLS_LEVEL 12
+#endif
+
 #include "lwip/apps/mqtt.h"
-#include "lwip/apps/mqtt_priv.h"
 #include "lwip/dns.h"
 #include "lwip/ip_addr.h"
 #include "lwip/netif.h"
+#if MM_PICO_MQTT_TLS_LEVEL > 0
+#include "lwip/altcp.h"
+#include "lwip/altcp_tls.h"
+#include "lwip/apps/mqtt_priv.h"
 #include "mbedtls/pk.h"
 #include "mbedtls/platform_time.h"
 #include "mbedtls/platform_util.h"
 #include "mbedtls/ssl.h"
 #include "mbedtls/x509.h"
 #include "mbedtls/x509_crt.h"
+#include "pico/rand.h"
+#endif
+#if MM_PICO_MQTT_TLS_LEVEL >= 13
+#include "psa/crypto.h"
+#endif
 #include "pico/cyw43_arch.h"
 #include "pico/error.h"
-#include "pico/rand.h"
 #include "pico/time.h"
 #include <stdlib.h>
 #include <string.h>
@@ -60,6 +69,7 @@ static struct {
     uint8_t will_payload[MM_PICO_MQTT_MAX_WILL_PAYLOAD + 1];
     struct mqtt_connect_client_info_t info;
 
+#if MM_PICO_MQTT_TLS_LEVEL > 0
     struct altcp_tls_config* tls_config;
     mbedtls_x509_crt own_cert;
     mbedtls_pk_context own_key;
@@ -70,6 +80,7 @@ static struct {
     char tls_host[MM_PICO_MQTT_MAX_BROKER + 1];
     uint32_t tls_ip_words[4];
     size_t tls_ip_size;
+#endif
 
     volatile int connecting;
     volatile int connect_status;
@@ -135,6 +146,7 @@ static uint32_t remaining_ms(absolute_time_t deadline) {
     return (uint32_t)((left + 999) / 1000);
 }
 
+#if MM_PICO_MQTT_TLS_LEVEL > 0
 mbedtls_ms_time_t mbedtls_ms_time(void) {
     return (mbedtls_ms_time_t)to_ms_since_boot(get_absolute_time());
 }
@@ -250,6 +262,9 @@ static void tls_err_cb(void* arg, err_t error) {
     }
     if (state.mqtt_err_cb != NULL) state.mqtt_err_cb(arg, error);
 }
+#else
+static void release_tls_locked(void) {}
+#endif
 
 // ---------------------------------------------------------------------------
 // lwIP callbacks, run in the async context with lwIP's lock held.
@@ -334,6 +349,9 @@ static void incoming_data_cb(void* arg, const u8_t* data, u16_t size, u8_t flags
 
 int mm_pico_mqtt_initialize(void) {
     if (state.initialized) return MM_PICO_MQTT_OK;
+#if MM_PICO_MQTT_TLS_LEVEL >= 13
+    if (psa_crypto_init() != PSA_SUCCESS) return MM_PICO_MQTT_TRANSPORT_ERROR;
+#endif
     if (cyw43_arch_init() != 0) return MM_PICO_MQTT_TRANSPORT_ERROR;
     cyw43_arch_enable_sta_mode();
     state.timeout_ms = 30000u;
@@ -422,6 +440,10 @@ int mm_pico_mqtt_connect(const mm_pico_mqtt_options* options) {
     if (will && !topic_text(state.will_topic, options->will_topic))
         return MM_PICO_MQTT_BAD_ARGUMENT;
     if (options->tls_enabled) {
+        if (options->tls_version != MM_PICO_MQTT_TLS_ANY &&
+            options->tls_version != MM_PICO_MQTT_TLS_1_2 &&
+            options->tls_version != MM_PICO_MQTT_TLS_1_3)
+            return MM_PICO_MQTT_BAD_ARGUMENT;
         if ((options->tls_verify && options->tls_ca_pem_size == 0) ||
             (options->tls_ca_pem_size != 0 && options->tls_ca_pem == NULL) ||
             ((options->tls_client_cert_pem_size == 0) !=
@@ -429,11 +451,19 @@ int mm_pico_mqtt_connect(const mm_pico_mqtt_options* options) {
             (options->tls_client_cert_pem_size != 0 &&
              (options->tls_client_cert_pem == NULL || options->tls_client_key_pem == NULL)))
             return MM_PICO_MQTT_BAD_ARGUMENT;
+        char target_host[MM_PICO_MQTT_MAX_BROKER + 1];
         const mm_pico_mqtt_text target_name =
             options->tls_server_name.size != 0 ? options->tls_server_name : options->broker;
-        if (target_name.size == 0 ||
-            !copy_text(state.tls_host, sizeof state.tls_host, target_name))
+        if (target_name.size == 0 || !copy_text(target_host, sizeof target_host, target_name))
             return MM_PICO_MQTT_BAD_ARGUMENT;
+#if MM_PICO_MQTT_TLS_LEVEL == 0
+        return MM_PICO_MQTT_UNSUPPORTED;
+#else
+#if MM_PICO_MQTT_TLS_LEVEL < 13
+        if (options->tls_version == MM_PICO_MQTT_TLS_1_3) return MM_PICO_MQTT_UNSUPPORTED;
+#endif
+        memcpy(state.tls_host, target_host, sizeof state.tls_host);
+#endif
     }
 
     const absolute_time_t deadline = make_timeout_time_ms(options->timeout_ms);
@@ -446,6 +476,7 @@ int mm_pico_mqtt_connect(const mm_pico_mqtt_options* options) {
     result = resolve_broker(options->broker, deadline);
     if (result != MM_PICO_MQTT_OK) return result;
 
+#if MM_PICO_MQTT_TLS_LEVEL > 0
     if (options->tls_enabled) {
         pem_buffer ca_pem;
         pem_buffer cert_pem;
@@ -481,7 +512,26 @@ int mm_pico_mqtt_connect(const mm_pico_mqtt_options* options) {
             cyw43_arch_lwip_begin();
             state.tls_config = altcp_tls_create_config_client(ca_pem.data, ca_pem.size);
             cyw43_arch_lwip_end();
-            if (state.tls_config == NULL) tls_setup_ok = 0;
+            if (state.tls_config == NULL) {
+                tls_setup_ok = 0;
+            } else {
+                // struct altcp_tls_config begins with mbedtls_ssl_config conf;
+                // configure version bounds before mqtt_client_connect runs mbedtls_ssl_setup.
+                mbedtls_ssl_config* ssl_conf = (mbedtls_ssl_config*)state.tls_config;
+#if MM_PICO_MQTT_TLS_LEVEL >= 13
+                const mbedtls_ssl_protocol_version min_tls =
+                    options->tls_version == MM_PICO_MQTT_TLS_1_3 ? MBEDTLS_SSL_VERSION_TLS1_3
+                                                                 : MBEDTLS_SSL_VERSION_TLS1_2;
+                const mbedtls_ssl_protocol_version max_tls =
+                    options->tls_version == MM_PICO_MQTT_TLS_1_2 ? MBEDTLS_SSL_VERSION_TLS1_2
+                                                                 : MBEDTLS_SSL_VERSION_TLS1_3;
+#else
+                const mbedtls_ssl_protocol_version min_tls = MBEDTLS_SSL_VERSION_TLS1_2;
+                const mbedtls_ssl_protocol_version max_tls = MBEDTLS_SSL_VERSION_TLS1_2;
+#endif
+                mbedtls_ssl_conf_min_tls_version(ssl_conf, min_tls);
+                mbedtls_ssl_conf_max_tls_version(ssl_conf, max_tls);
+            }
         }
 
         free_pem(&key_pem, 1);
@@ -498,13 +548,16 @@ int mm_pico_mqtt_connect(const mm_pico_mqtt_options* options) {
             mbedtls_x509_crt_parse_cn_inet_pton(state.tls_host, state.tls_ip_words);
         state.tls_active = 1;
     }
+#endif
 
     memset(&state.info, 0, sizeof state.info);
     state.info.client_id = state.client_id;
     state.info.client_user = options->username.size != 0 ? state.username : NULL;
     state.info.client_pass = options->password.size != 0 ? state.password : NULL;
     state.info.keep_alive = options->keep_alive_s;
+#if MM_PICO_MQTT_TLS_LEVEL > 0
     state.info.tls_config = state.tls_config;
+#endif
     if (will) {
         // A zero length makes lwIP measure the payload with strlen, so an
         // empty will carries a terminator to measure.
@@ -519,9 +572,11 @@ int mm_pico_mqtt_connect(const mm_pico_mqtt_options* options) {
     }
 
     state.connecting = 1;
+#if MM_PICO_MQTT_TLS_LEVEL > 0
     state.tls_handshake_failed = 0;
-    state.connect_status = MQTT_CONNECT_TIMEOUT;
     int tls_context_failed = 0;
+#endif
+    state.connect_status = MQTT_CONNECT_TIMEOUT;
     cyw43_arch_lwip_begin();
     if (state.client == NULL) state.client = mqtt_client_new();
     err_t error = ERR_MEM;
@@ -529,6 +584,7 @@ int mm_pico_mqtt_connect(const mm_pico_mqtt_options* options) {
         mqtt_set_inpub_callback(state.client, incoming_publish_cb, incoming_data_cb, NULL);
         error = mqtt_client_connect(state.client, &state.broker_address, options->port,
                                     connection_cb, NULL, &state.info);
+#if MM_PICO_MQTT_TLS_LEVEL > 0
         if (error == ERR_OK && state.tls_active && state.client->conn != NULL) {
             state.mqtt_err_cb = state.client->conn->err;
             altcp_err(state.client->conn, tls_err_cb);
@@ -559,10 +615,13 @@ int mm_pico_mqtt_connect(const mm_pico_mqtt_options* options) {
                 release_tls_locked();
             }
         }
+#endif
     }
     if (error != ERR_OK) release_tls_locked();
     cyw43_arch_lwip_end();
+#if MM_PICO_MQTT_TLS_LEVEL > 0
     if (tls_context_failed) return MM_PICO_MQTT_TLS_ERROR;
+#endif
     if (error != ERR_OK) {
         state.connecting = 0;
         return state.client == NULL ? MM_PICO_MQTT_TRANSPORT_ERROR : from_error(error);
@@ -595,8 +654,12 @@ int mm_pico_mqtt_connect(const mm_pico_mqtt_options* options) {
         case MQTT_CONNECT_REFUSED_NOT_AUTHORIZED_: return MM_PICO_MQTT_REFUSED;
         case MQTT_CONNECT_TIMEOUT: return MM_PICO_MQTT_TIMEOUT;
         default:
+#if MM_PICO_MQTT_TLS_LEVEL > 0
             return state.tls_handshake_failed ? MM_PICO_MQTT_TLS_ERROR
                                               : MM_PICO_MQTT_NETWORK_ERROR;
+#else
+            return MM_PICO_MQTT_NETWORK_ERROR;
+#endif
     }
 }
 

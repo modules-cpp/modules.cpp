@@ -29,6 +29,7 @@ public:
         port = options.port;
         tls_enabled = options.tls.enabled;
         tls_verify = options.tls.verify;
+        tls_version = options.tls.version;
         tls_server_name = std::string{options.tls.server_name};
         ca_size = options.tls.ca_pem.size();
         cert_size = options.tls.client_cert_pem.size();
@@ -79,6 +80,7 @@ public:
     unsigned int port = 0;
     bool tls_enabled = false;
     bool tls_verify = true;
+    mm::mqtt::TlsVersion tls_version = mm::mqtt::TlsVersion::Any;
     std::string tls_server_name;
     std::size_t ca_size = 0;
     std::size_t cert_size = 0;
@@ -163,10 +165,11 @@ void a_message_views_its_own_buffers() {
 
 void tls_options_and_status_are_carried() {
     mm::mqtt::Options defaults;
-    expect(!defaults.tls.enabled && defaults.tls.verify && defaults.tls.ca_pem.empty() &&
+    expect(!defaults.tls.enabled && defaults.tls.verify &&
+               defaults.tls.version == mm::mqtt::TlsVersion::Any && defaults.tls.ca_pem.empty() &&
                defaults.tls.client_cert_pem.empty() && defaults.tls.client_key_pem.empty() &&
                defaults.tls.server_name.empty(),
-           "TLS is disabled by default with verification enabled and empty credentials");
+           "TLS is disabled by default with verification enabled, Any version, and empty credentials");
 
     RecordingClient recording;
     mm::mqtt::set_client(recording);
@@ -183,13 +186,20 @@ void tls_options_and_status_are_carried() {
         .client_key_pem = std::as_bytes(std::span<const char>{key.data(), key.size()}),
         .server_name = "broker.example",
         .verify = false,
+        .version = mm::mqtt::TlsVersion::Tls1_3,
     };
     expect(mm::mqtt::selected_client().connect(options) == Status::Ok &&
                recording.port == 8883 && recording.tls_enabled && !recording.tls_verify &&
+               recording.tls_version == mm::mqtt::TlsVersion::Tls1_3 &&
                recording.tls_server_name == "broker.example" && recording.ca_size == ca.size() &&
                recording.cert_size == cert.size() && recording.key_size == key.size(),
            "TLS configuration reaches the selected client intact");
 
+    expect(mm::mqtt::selected_client().disconnect() == Status::Ok, "disconnects");
+    options.tls.version = mm::mqtt::TlsVersion::Tls1_2;
+    expect(mm::mqtt::selected_client().connect(options) == Status::Ok &&
+               recording.tls_version == mm::mqtt::TlsVersion::Tls1_2,
+           "pinned TLS 1.2 reaches the selected client");
     expect(mm::mqtt::selected_client().disconnect() == Status::Ok, "disconnects");
     recording.fail_tls = true;
     expect(mm::mqtt::selected_client().connect(options) == Status::TlsError,
